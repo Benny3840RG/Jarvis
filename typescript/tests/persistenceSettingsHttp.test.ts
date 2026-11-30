@@ -76,10 +76,16 @@ afterEach(async () => {
 });
 
 describe("Persistence settings HTTP", () => {
-  it("requires authentication", async () => {
+  // The browser HUD reads this tokenless on loopback (tests/hudLoopback.test.ts);
+  // a request from another website still needs the token.
+  it("requires authentication from another website", async () => {
     process.env.PERSISTENCE_PROVIDER = "json";
     const app = await makeApp("json");
-    const response = await app.inject({ method: "GET", url: "/api/v1/settings/persistence" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/settings/persistence",
+      headers: { "sec-fetch-site": "cross-site" },
+    });
     assert.equal(response.statusCode, 401);
   });
 

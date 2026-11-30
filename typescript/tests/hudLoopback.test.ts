@@ -440,3 +440,58 @@ describe("browser HUD errand Done button", () => {
     }
   });
 });
+
+describe("browser HUD read-only settings and quote reads", () => {
+  const reads = ["/api/v1/settings/general", "/api/v1/settings/persistence", "/api/v1/quotes/q-1"];
+
+  it("lets the HUD page read settings and a quote without a token", async () => {
+    const app = await open("127.0.0.1");
+    for (const url of reads) {
+      const response = await app.inject({
+        method: "GET",
+        url,
+        headers: { "sec-fetch-site": "same-origin" },
+      });
+      assert.notEqual(response.statusCode, 401, url);
+      assert.notEqual(response.statusCode, 403, url);
+    }
+    const general = await app.inject({
+      method: "GET",
+      url: "/api/v1/settings/general",
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(general.statusCode, 200, general.body);
+    assert.equal(
+      (general.json() as { timezone: { effectiveIana: string } }).timezone.effectiveIana,
+      "Australia/Melbourne",
+    );
+  });
+
+  it("refuses those reads from another website and off loopback", async () => {
+    const app = await open("127.0.0.1");
+    for (const url of reads) {
+      const response = await app.inject({
+        method: "GET",
+        url,
+        headers: { "sec-fetch-site": "cross-site" },
+      });
+      assert.equal(response.statusCode, 401, url);
+    }
+    const remote = await open("0.0.0.0");
+    for (const url of reads) {
+      const response = await remote.inject({ method: "GET", url });
+      assert.equal(response.statusCode, 401, url);
+    }
+  });
+
+  it("still requires a token to run a backup or restore", async () => {
+    const app = await open("127.0.0.1");
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/settings/persistence/actions",
+      headers: { "sec-fetch-site": "same-origin", "content-type": "application/json" },
+      payload: { action: "export-classic", file: "x.json" },
+    });
+    assert.equal(response.statusCode, 401);
+  });
+});

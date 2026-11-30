@@ -613,6 +613,11 @@
     "/api/v1/settings/general": {
       "get": {
         "operationId": "getOperatorGeneralSettings",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "summary": "Read operator general settings",
         "description": "Returns the effective IANA timezone used for local wall-clock reminder normalization, and whether it came from JARVIS_TIMEZONE or the machine. An invalid configured zone stays invalid: the machine zone is reported and is not applied. This read does not write timezone, durable preferences, display preferences, or authority. Console theme, contrast, and motion stay in the console. Phase A does not edit the timezone in-app.",
         "tags": ["System"],
@@ -1004,6 +1009,11 @@
     "/api/v1/settings/persistence": {
       "get": {
         "operationId": "getPersistenceSettings",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "summary": "Read Persistence settings",
         "description": "Returns the active persistence provider, a fail-closed health probe, and the classic and archive v4 backup commands. The provider is read from configuration. This operation does not switch providers or fall back from Convex to JSON.",
         "tags": ["System"],
@@ -3942,6 +3952,11 @@
       ],
       "get": {
         "operationId": "getQuote",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "summary": "Get one quote lifecycle snapshot",
         "description": "Returns the current aggregate and current revision for one quote. Requires the Convex persistence provider.",
         "tags": ["Quotes"],
