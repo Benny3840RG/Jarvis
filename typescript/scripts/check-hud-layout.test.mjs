@@ -178,6 +178,13 @@ test("only the expected read-only startup catalog gets a synthetic response", ()
   );
 });
 
+test("the start-up General settings read gets a synthetic timezone", () => {
+  const request = { url: "https://hud-layout.test/api/v1/settings/general", method: "GET" };
+  const response = responseForRequest(request, Buffer.from("html"), fixtureFor("empty"));
+  assert.equal(JSON.parse(response.body.toString()).timezone.effectiveIana, "Australia/Melbourne");
+  assert.equal(responseForRequest({ ...request, method: "POST" }), null);
+});
+
 test("browser exceptions and console errors fail the gate", () => {
   assert.match(
     browserError({

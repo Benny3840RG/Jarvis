@@ -70,6 +70,10 @@ const PUBLIC_OPERATIONS = new Set([
   "POST /api/v1/reminders",
   "POST /api/v1/errands",
   "POST /api/v1/errands/{errandId}/complete",
+  // Read-only routes behind the browser HUD's Settings and quote inspector (1 Dec 2026).
+  "GET /api/v1/settings/general",
+  "GET /api/v1/settings/persistence",
+  "GET /api/v1/quotes/{quoteId}",
 ]);
 
 function unusedPersistence(): PersistenceProvider {
@@ -218,6 +222,10 @@ describe("HTTP route contract", () => {
       ["/api/v1/tasks/{taskId}/complete", "post"],
       ["/api/v1/reminders", "get"],
       ["/api/v1/reminders", "post"],
+      // Read-only routes behind the browser HUD's Settings and quote inspector.
+      ["/api/v1/settings/general", "get"],
+      ["/api/v1/settings/persistence", "get"],
+      ["/api/v1/quotes/{quoteId}", "get"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

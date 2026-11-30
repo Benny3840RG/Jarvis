@@ -33,6 +33,7 @@ import {
   type QuotePdfArtifactRepository,
 } from "../quotes/quotePdfArtifactRepository.js";
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
+import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateQuoteRevision,
@@ -287,6 +288,8 @@ export class QuoteController {
     }
   }
 
+  // Read-only. The HUD page reads it without a token on a loopback bind (owner decision, 1 Dec 2026).
+  @LocalLoopbackRoute()
   @Get(":quoteId")
   async get(@Param("quoteId") quoteId: string) {
     let snapshot: QuoteSnapshot | null;

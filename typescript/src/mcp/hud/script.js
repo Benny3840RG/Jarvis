@@ -101,6 +101,20 @@
           // The HUD only ever ticks errands off; the tokenless route can do nothing else.
           update_errand: (args) => { if (args.status !== "done") throw new Error("Only ticking off an errand works here."); return { path: "/api/v1/errands/" + encodeURIComponent(String(args.errandId || "")) + "/complete" }; },
         };
+        // Read-only routes the browser HUD may call without a token (loopback, same origin only).
+        const HUD_HTTP_READS = {
+          get_general_settings: () => ({ path: "/api/v1/settings/general", wrap: (data) => ({ settings: data }) }),
+          show_persistence_settings: () => ({ path: "/api/v1/settings/persistence", wrap: (data) => ({ settings: data }) }),
+          get_quote: (args) => ({ path: "/api/v1/quotes/" + encodeURIComponent(String(args.quoteId || "")), wrap: (data) => ({ quote: data && data.data }) }),
+        };
+        function hudHttpRead(name, args) {
+          const call = HUD_HTTP_READS[name](args);
+          return fetch(call.path, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => {
+            if (response.status === 404) return { isError: true, content: [{ type: "text", text: "Not found." }] };
+            if (!response.ok) throw new Error("Request failed (" + response.status + ")");
+            return response.json().then((data) => ({ structuredContent: call.wrap(data) }));
+          });
+        }
         function hudJson(path, init) {
           return fetch(path, Object.assign({ credentials: "same-origin" }, init)).then((response) => {
             if (!response.ok) throw new Error("Request failed (" + response.status + ")");
@@ -128,6 +142,7 @@
               });
             }
             if (method === "tools/call" && params && HUD_HTTP_WRITES[params.name]) return hudHttpWrite(params.name, params.arguments || {});
+            if (method === "tools/call" && params && HUD_HTTP_READS[params.name]) return hudHttpRead(params.name, params.arguments || {});
             if (method === "tools/call") return Promise.reject(new Error("This preview is read-only."));
             return Promise.resolve({});
           }
@@ -766,7 +781,14 @@
             }
           }
           text(byId("waveform-state"), "No waveform signal.");
-          ["host", "mem", "store", "link"].forEach((name) => text(byId("dial-" + name), "UNKNOWN"));
+          // Real health from the snapshot: the service, Nolan's brain, the store, and how fresh this page's link is.
+          const dialWord = (value) => typeof value === "string" && value ? value.replace(/-/g, " ").toUpperCase() : "UNKNOWN";
+          const provider = status && status.provider && typeof status.provider === "object" ? status.provider : null;
+          const brain = status && status.voiceConversation && typeof status.voiceConversation === "object" ? status.voiceConversation : null;
+          text(byId("dial-host"), status ? dialWord(status.status) : "OFFLINE");
+          text(byId("dial-mem"), brain ? dialWord(brain.status === "configured" ? "ready" : brain.status) : "UNKNOWN");
+          text(byId("dial-store"), provider ? dialWord(provider.reachability) : "UNKNOWN");
+          text(byId("dial-link"), status && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS) ? "LIVE" : "STALE");
           const list = byId("data-list");
           if (list) {
             list.replaceChildren();
@@ -1788,6 +1810,8 @@
         applyConsoleDisplayPreferences(savedDisplay, document.documentElement);
         syncDisplayForm(savedDisplay);
         byId("persistence-refresh").addEventListener("click", () => { void loadPersistence(); });
+        // On the browser page (/hud) backup and restore stay with the token-guarded tools, so hide their buttons rather than leave them dead.
+        if (typeof location !== "undefined" && location.pathname === "/hud") { const card = byId("persistence-backup-card"); if (card) { card.querySelectorAll(".settings-actions").forEach((row) => { row.hidden = true; row.style.display = "none"; }); const note = byId("persistence-browser-note"); if (note) note.hidden = false; } }
         document.querySelectorAll("[data-persistence-cancel]").forEach((button) => button.addEventListener("click", () => { const dialog = button.closest("[data-persistence-dialog]"); if (dialog) dialog.hidden = true; }));
         byId("persistence-backup").addEventListener("click", () => openPersistenceDialog("persistence-dialog-export-classic"));
         byId("persistence-export-v4").addEventListener("click", () => { const blocked = byId("persistence-export-v4-blocked"); const refusal = persistenceView && persistenceView.backup.v4ExportRefusal; blocked.hidden = !refusal; text(blocked, refusal || ""); byId("persistence-export-v4-submit").disabled = Boolean(refusal); openPersistenceDialog("persistence-dialog-export-v4"); });

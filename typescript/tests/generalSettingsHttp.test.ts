@@ -76,9 +76,15 @@ afterEach(async () => {
 });
 
 describe("GET /api/v1/settings/general", () => {
-  it("requires the operator token", async () => {
+  // The browser HUD reads this tokenless on loopback (tests/hudLoopback.test.ts);
+  // a request from another website still needs the token.
+  it("requires the operator token from another website", async () => {
     const app = await makeApp({}, { count: 0 });
-    const response = await app.inject({ method: "GET", url: "/api/v1/settings/general" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/settings/general",
+      headers: { "sec-fetch-site": "cross-site" },
+    });
     assert.equal(response.statusCode, 401);
   });
 
