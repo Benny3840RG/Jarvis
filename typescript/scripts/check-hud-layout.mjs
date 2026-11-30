@@ -406,6 +406,22 @@ export function responseForRequest(request, html, fixture) {
     return { type: "application/json", body: Buffer.from(JSON.stringify(fixture)) };
   if (request.url === `${origin}/api/v1/voice/catalog`)
     return { type: "application/json", body: Buffer.from(JSON.stringify({ commands: [] })) };
+  // The browser HUD reads General settings at start-up (read-only, loopback).
+  if (request.url === `${origin}/api/v1/settings/general`)
+    return {
+      type: "application/json",
+      body: Buffer.from(
+        JSON.stringify({
+          timezone: {
+            effectiveIana: "Australia/Melbourne",
+            source: "env",
+            envRaw: "Australia/Melbourne",
+            valid: true,
+            machineIana: "Australia/Melbourne",
+          },
+        }),
+      ),
+    };
   if (request.url === `${origin}/favicon.ico`)
     return { type: "image/x-icon", body: Buffer.alloc(0) };
   return null;
