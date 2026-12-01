@@ -26,6 +26,8 @@ import type { Invoice, InvoiceStore } from "../invoices/invoice.js";
 import type { PersistenceProvider, Reminder, Task } from "../persistence/persistence.js";
 import type { Project, ProjectStore } from "../projects/project.js";
 import type { Quote, QuoteStore } from "../quotes/quote.js";
+import type { RegisterQuoteSummary } from "../briefs/lifecycleBriefQuotes.js";
+import { quoteFollowUps, type QuoteFollowUpItem } from "../quotes/quoteFollowUp.js";
 import { resolveReminderTimezone } from "../reminders/due.js";
 import type { VoiceQueryAnswer, VoiceQueryProvider, VoiceQueryRequest } from "./voiceQuery.js";
 import { DAILY_RUNDOWN_COMMAND_ID, TOMORROW_RUNDOWN_COMMAND_ID } from "./voiceRundown.js";
@@ -42,6 +44,12 @@ export type AuthoritativeVoiceQuerySources = {
   invoices: Pick<InvoiceStore, "list">;
   errands: Pick<ErrandStore, "list">;
   builds: Pick<BuildStore, "list">;
+  /**
+   * The quote lifecycle register with each row's send receipt. Absent when
+   * Convex quote persistence is not configured; quote follow-up is then
+   * unavailable rather than guessed from the daily-brief quote file.
+   */
+  quoteRegister?: () => Promise<readonly RegisterQuoteSummary[]>;
 };
 
 const HIGHLIGHT_LIMIT = 5;
@@ -52,7 +60,7 @@ const EQUIPMENT_STATUS_UNAVAILABLE =
 const TIMEZONE_UNAVAILABLE = "Jarvis timezone configuration is unavailable.";
 
 const QUOTE_FOLLOW_UP_UNAVAILABLE =
-  "Quote follow-up is unavailable: no owner-wide governed sent-quote read (lifecycle delivery ledger) is connected. The daily-brief quote file is not that register.";
+  "Quote follow-up is unavailable: the quote lifecycle register is not connected. The daily-brief quote file is not that register.";
 
 function unavailable(reason: string): VoiceQueryAnswer {
   return { status: "unavailable", reason };
@@ -381,7 +389,7 @@ async function dispatchQuery(
     case "client.open-enquiries":
       return fromEnquiries(sources, input.now);
     case "client.quote-follow-up":
-      return unavailable(QUOTE_FOLLOW_UP_UNAVAILABLE);
+      return fromQuoteFollowUps(sources, input.now);
     case "client.open-tasks":
       return fromTasks(sources, input.now);
     case "client.reminders":
@@ -413,6 +421,59 @@ async function dispatchQuery(
     default:
       return unavailable("No authoritative read is bound for this voice command.");
   }
+}
+
+function followUpLine(item: QuoteFollowUpItem): string {
+  const sent =
+    item.daysSinceSent === undefined ? "" : `, sent ${spokenCount(item.daysSinceSent, "day")} ago`;
+  const expiry =
+    item.daysToExpiry === undefined
+      ? ""
+      : item.daysToExpiry === 0
+        ? ", expires today"
+        : `, expires ${spokenDate(item.validUntil ?? "")}`;
+  return `${item.number}, ${AUD.format(item.total)}${sent}${expiry}`;
+}
+
+/** Spoken quote follow-up: quotes due a chase, then open quotes about to expire. */
+export function quoteFollowUpAnswer(followUps: {
+  due: readonly QuoteFollowUpItem[];
+  expiring: readonly QuoteFollowUpItem[];
+}): string {
+  const dueIds = new Set(followUps.due.map((item) => item.quoteId));
+  const expiringOnly = followUps.expiring.filter((item) => !dueIds.has(item.quoteId));
+  if (followUps.due.length === 0 && expiringOnly.length === 0) {
+    return "No quotes need a follow-up.";
+  }
+  const parts: string[] = [];
+  if (followUps.due.length > 0) {
+    const shown = followUps.due.slice(0, HIGHLIGHT_LIMIT).map(followUpLine);
+    const more = followUps.due.length - shown.length;
+    parts.push(
+      `${capitalise(spokenCount(followUps.due.length, "quote"))} ${followUps.due.length === 1 ? "needs" : "need"} a follow-up: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`,
+    );
+  }
+  if (expiringOnly.length > 0) {
+    const shown = expiringOnly.slice(0, HIGHLIGHT_LIMIT).map(followUpLine);
+    const more = expiringOnly.length - shown.length;
+    parts.push(
+      `${capitalise(spokenCount(expiringOnly.length, "open quote"))} ${expiringOnly.length === 1 ? "expires" : "expire"} within a week: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`,
+    );
+  }
+  return parts.join(" ");
+}
+
+async function fromQuoteFollowUps(
+  sources: AuthoritativeVoiceQuerySources,
+  now: number,
+): Promise<VoiceQueryAnswer> {
+  const timezone = resolveZone(sources);
+  if (isUnavailable(timezone)) return timezone;
+  const readRegister = sources.quoteRegister;
+  if (!readRegister) return unavailable(QUOTE_FOLLOW_UP_UNAVAILABLE);
+  const rows = await readList("Quote records", () => readRegister());
+  if (isUnavailable(rows)) return rows;
+  return answered(quoteFollowUpAnswer(quoteFollowUps(rows, now, { timezone })));
 }
 
 async function fromInvoices(
@@ -583,6 +644,24 @@ async function fromRundown(
           ),
       "errands",
     );
+  }
+  // Quotes join the rundown only when some are due a chase; "nothing to chase" stays unsaid.
+  const readRegister = sources.quoteRegister;
+  if (readRegister) {
+    const rows = await readList("Quote records", () => readRegister());
+    if (isUnavailable(rows)) said.push((rows as { reason: string }).reason);
+    else {
+      const due = quoteFollowUps(rows, now, { timezone }).due;
+      if (due.length > 0) {
+        said.push(
+          withList(
+            `${capitalise(spokenCount(due.length, "quote"))} to chase`,
+            due.map((item) => item.number),
+            due.length,
+          ),
+        );
+      }
+    }
   }
   if (said.length === 0) {
     return answered(

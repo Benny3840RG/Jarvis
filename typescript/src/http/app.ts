@@ -89,6 +89,7 @@ import {
   type CredentialsRuntime,
 } from "../settings/credentialsStatus.js";
 import { createAuthoritativeVoiceQueries } from "../voice/authoritativeVoiceQuery.js";
+import { readLifecycleQuoteRegister } from "../briefs/lifecycleBriefQuotes.js";
 import { AbsentHardwareProvider } from "../voice/voiceHardware.js";
 import { AuthoritativeVoiceCompletionResolver } from "../voice/voiceCompletion.js";
 import { reminderRescheduleEnabledFromEnv } from "../actions/taskReminderTools.js";
@@ -595,6 +596,13 @@ export async function createJarvisHttpApp(
             invoices: invoiceStore,
             errands: errandStore,
             builds: buildStore,
+            ...(quoteRepository
+              ? {
+                  quoteRegister: async () =>
+                    (await readLifecycleQuoteRegister(quoteRepository, quoteDeliveryRepository))
+                      .summaries,
+                }
+              : {}),
           }),
           // Natural speech the exact parser declines is interpreted and routed
           // into the spoken-confirmation path — never dispatched directly (#567).
