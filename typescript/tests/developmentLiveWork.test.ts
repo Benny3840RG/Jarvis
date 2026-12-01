@@ -40,6 +40,29 @@ function node(nodes: readonly LiveWorkNode[], key: LiveWorkNodeKey): LiveWorkNod
 }
 
 describe("foldLiveWorkPipeline", () => {
+  it("adds plain-English readiness lines beside the raw codes", () => {
+    const pipeline = foldLiveWorkPipeline(
+      snapshot({
+        omegaReadiness: {
+          allowed: false,
+          failures: [
+            "criterion-missing-passing-proof:issue-1",
+            "criterion-missing-passing-proof:issue-2",
+            "residual-uncertainty-not-recorded",
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(pipeline.omegaReadiness.failures.length, 3);
+    assert.deepEqual(pipeline.readinessSummary, [
+      "No passing proof yet for 2 acceptance criteria (issue-1, issue-2).",
+      "How certain the result is hasn't been recorded yet.",
+    ]);
+    const omega = pipeline.nodes.find((node) => node.key === "omega");
+    assert.match(omega!.detail, /^ΩΣ not ready: No passing proof yet/);
+    assert.doesNotMatch(omega!.detail, /criterion-missing/);
+  });
+
   it("emits the nine canonical nodes in pipeline order", () => {
     const pipeline = foldLiveWorkPipeline(snapshot());
     assert.deepEqual(

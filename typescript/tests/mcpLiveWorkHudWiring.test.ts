@@ -193,6 +193,20 @@ describe("Live Work HUD runtime wiring", () => {
       /npm run mission:close -- 838 552 --reason/,
     );
   });
+  it("shows the plain-English readiness lines, not the raw codes, when the server sends them", () => {
+    const data = pipeline("MERGED");
+    const h = render({
+      ...data,
+      pipeline: {
+        ...data.pipeline,
+        omegaReadiness: { allowed: false, failures: ["criterion-missing-passing-proof:issue-1"] },
+        readinessSummary: ["No passing proof yet for 1 acceptance criterion (issue-1)."],
+      },
+    });
+    const text = flattenText(h.byId("livework-omega-failures"));
+    assert.match(text, /No passing proof yet for 1 acceptance criterion \(issue-1\)\./);
+    assert.doesNotMatch(text, /criterion-missing-passing-proof/);
+  });
   it("leaves the open-mission list empty and the full pipeline visible while a mission runs", () => {
     const quiet = render({ status: "ready", pipeline: null });
     assert.equal(quiet.byId("view-livework").classList.contains("lw-quiet"), true);

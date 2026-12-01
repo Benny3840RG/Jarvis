@@ -490,7 +490,7 @@
           text(stateEl, pipeline.completionLabel || pipeline.state);
           fillList(byId("livework-pipeline"), pipeline.rail || [], liveWorkRailRow, "Mission stages not reported.");
           text(byId("livework-bindings"), `Subject version ${pipeline.subjectVersion ?? "unavailable"} · Run ${pipeline.orchestrationRunId ?? "unavailable"} · Node ${pipeline.orchestrationNodeId ?? "unavailable"} · Fence ${pipeline.fencingToken ?? "unavailable"}`);
-          fillList(byId("livework-omega-failures"), pipeline.omegaReadiness?.failures || [], (failure) => { const row = document.createElement("li"); text(row, failure); return row; }, pipeline.omegaReadiness ? "No readiness failures reported." : "Readiness not reported.");
+          fillList(byId("livework-omega-failures"), Array.isArray(pipeline.readinessSummary) ? pipeline.readinessSummary : pipeline.omegaReadiness?.failures || [], (failure) => { const row = document.createElement("li"); text(row, failure); return row; }, pipeline.omegaReadiness ? "No readiness failures reported." : "Readiness not reported.");
           const byKey = new Map((pipeline.nodes || []).map((node) => [node.key, node]));
           LIVE_WORK_KEYS.forEach((key) => { const node = byKey.get(key); if (node) liveWorkNodeApply(key, node.status, node.detail); else liveWorkNodeApply(key, "unavailable", "Not reported."); });
           text(eventsStatus, `${pipeline.events.length} EVENT${pipeline.events.length === 1 ? "" : "S"}`);
