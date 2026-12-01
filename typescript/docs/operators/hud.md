@@ -89,18 +89,40 @@ There is one limits NOW chip, `#limits-now-chip`, ranked
 `STOPPED > UNKNOWN > WARN > OK > NO LIMIT`. It links to `/settings/limits` and
 is not editable. While the quota store is unread the chip stays `UNKNOWN`.
 
-Console 02 plates that have no Jarvis meter stay parked. Predictor Core draws
-task counts by category only after `tasks` arrives. Waveform Analysis has no
-signal, so the line stays flat. Host, memory, store, and link dials, System
-Load, and System Efficiency have no host meter, so the needles stay parked and
-the face stays `UNKNOWN`. Longer honesty notes sit on the control title, not
-on the plate. System Overview uses layer readiness, persistence
-reachability, and `zState` as words, not invented percents. Data List is
-`status.integrations` stages. The numeric tiles are active tasks, reminders,
-and inbox item count. Network Integrity shows `status.version`. Tactical
-Overlay lists inbox item titles and does not invent facility names. Core
-Analyzer sliders show persistence, z-state, limits, presence, and live work
-as words, with thumbs parked.
+Every Console 02 plate reads something real; a reading that has not arrived
+shows `UNKNOWN`, never a guessed value. Longer honesty notes sit on the control
+title, not on the plate.
+
+- **Predictor Core**: dated reminders and booked jobs due on each of the next
+  7 days, plus overdue.
+- **Waveform Analysis**: NOLAN's response time over 10 minutes (`/healthz`
+  every 15 s on `/hud`).
+- **Stability Monitor**: HOST, BRAIN, STORE and LINK needles from the live status.
+- **System Load**: host CPU, the 1-minute load average across cores.
+- **System Efficiency**: tasks cleared out of all tasks.
+- **System Overview**: layer readiness, persistence reachability and `zState`,
+  as words rather than invented percents.
+- **Data List**: `status.integrations` stages.
+- **Tiles**: active tasks, reminders and inbox item count.
+- **Network Integrity**: internet (TCP connect to `1.1.1.1:443`), Convex (TCP
+  connect to the `CONVEX_URL` host), Wi-Fi quality and signal
+  (`/proc/net/wireless`), LAN address and gateway (default route), and
+  Tailscale. These are read on the host at most every 15 s.
+- **Dev Status**: the running commit (`JARVIS_SOURCE_VERSION`) against GitHub
+  `main`, plus CI on `main`, open pull requests, Live Work and the last merge.
+  These come from unauthenticated read-only GETs on fixed paths of the public
+  repository. They go through the GitHub read plane's egress guard
+  (`guardedGitHubFetch`: `api.github.com:443` only, redirects refused) and are
+  cached for 5 minutes, which is at most 36 calls an hour. No credential is used.
+- **AUX Telemetry**: temperature, fan, memory, disk, power and uptime from
+  `/proc` and `/sys`. A sensor the host lacks reads `no sensor`.
+- **Tactical Overlay**: inbox item titles; it does not invent facility names.
+- **Core Analyzer**: persistence, z-state, limits, presence and Live Work, as
+  words, with the slider thumbs parked.
+
+Host, network and development readings ride only on the loopback
+`GET /api/v1/hud/snapshot` (`host`, `network`, `development`). The MCP
+dashboard omits them.
 
 The instrument backdrop is separate. `deriveBackdropSeverity` uses the same
 rank on readings that actually arrived:

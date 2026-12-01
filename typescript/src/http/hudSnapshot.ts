@@ -23,6 +23,7 @@ import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import type { HudLimitsChip } from "../mcp/jarvisApiClient.js";
 import type { HudHostTelemetry } from "./hostTelemetry.js";
+import type { HudDevelopmentStatus, HudNetworkTelemetry } from "../mcp/jarvisApiClient.js";
 import type { HttpAppConfig } from "./config.js";
 import type { SystemStatusService } from "./systemStatusService.js";
 
@@ -54,6 +55,10 @@ export type HudSnapshotSources = {
   limits?: LimitsReader | null;
   /** Live readings from the machine NOLAN runs on (Focus gauges, AUX TELEMETRY). */
   host?: (() => Promise<HudHostTelemetry>) | null;
+  /** DEV STATUS: GitHub `main`, CI and open PRs against the running commit. */
+  development?: (() => Promise<HudDevelopmentStatus>) | null;
+  /** NETWORK INTEGRITY: internet, Convex, Wi-Fi, LAN and Tailscale. */
+  network?: (() => Promise<HudNetworkTelemetry>) | null;
   toolActions: ToolActionService | null;
 };
 
@@ -83,8 +88,8 @@ async function readLimitsChip(reader: LimitsReader): Promise<HudLimitsChip> {
   }
 }
 
-/** A failed host read is left off the snapshot, which the HUD shows as UNKNOWN. */
-async function readHost(read: () => Promise<HudHostTelemetry>): Promise<HudHostTelemetry | null> {
+/** A failed optional read is left off the snapshot, which the HUD shows as UNKNOWN. */
+async function readOptional<T>(read: () => Promise<T>): Promise<T | null> {
   try {
     return await read();
   } catch {
@@ -142,7 +147,11 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
   const liveWork = input.liveWork
     ? await readLiveWorkPipeline({ source: input.liveWork })
     : { status: "unavailable" as const, reason: LIVE_WORK_UNAVAILABLE };
-  const host = input.host ? await readHost(input.host) : null;
+  const [host, development, network] = await Promise.all([
+    input.host ? readOptional(input.host) : null,
+    input.development ? readOptional(input.development) : null,
+    input.network ? readOptional(input.network) : null,
+  ]);
   return {
     status: await input.status.inspect(),
     tasks,
@@ -156,6 +165,8 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
     approvals: await readApprovals(input.toolActions),
     ...(input.limits ? { limits: await readLimitsChip(input.limits) } : {}),
     ...(host ? { host } : {}),
+    ...(development ? { development } : {}),
+    ...(network ? { network } : {}),
     counts: {
       activeTasks: tasks.filter((task) => !task.completed).length,
       completedTasks: tasks.filter((task) => task.completed).length,

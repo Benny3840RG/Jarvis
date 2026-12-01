@@ -14,8 +14,10 @@ package-lock.json
 src/mcp/hud/dashboard-v1.template.html
 src/mcp/hud/script.js
 src/mcp/hud/styles/
+src/mcp/hud/scripts/
 **/src/mcp/hud/dashboard-v1.template.html
 **/src/mcp/hud/script.js
 **/src/mcp/hud/styles/
+**/src/mcp/hud/scripts/
 tests/mcpWidget.test.ts
 **/tests/mcpWidget.test.ts

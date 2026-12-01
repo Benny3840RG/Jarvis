@@ -10,6 +10,7 @@ import { HUD_DIR, bundleHud } from "../src/mcp/hud/bundle.mjs";
 function scratchHud(template: string, files: Record<string, string> = {}): URL {
   const root = mkdtempSync(join(tmpdir(), "hud-bundle-"));
   mkdirSync(join(root, "hud", "styles"), { recursive: true });
+  mkdirSync(join(root, "hud", "scripts"), { recursive: true });
   mkdirSync(join(root, "assets"));
   writeFileSync(join(root, "assets", "dot.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
   writeFileSync(join(root, "hud", "dashboard-v1.template.html"), template);
@@ -40,12 +41,25 @@ describe("HUD assembly", () => {
       "dashboard-v1.template.html",
       "script.js",
       ...readdirSync(new URL("styles/", HUD_DIR)).map((name) => `styles/${name}`),
+      ...readdirSync(new URL("scripts/", HUD_DIR)).map((name) => `scripts/${name}`),
     ];
     for (const piece of pieces)
       assert.ok(
         statSync(new URL(piece, HUD_DIR)).size <= 160 * 1024,
         `${piece} exceeds 160 KB; split it further`,
       );
+  });
+
+  it("joins script pieces into script.js in place", () => {
+    const dir = scratchHud("<script><!--hud:include script.js--></script>", {
+      "script.js": "(() => { const a = 1;\n/*hud:include scripts/01-a.js*/\n})();",
+      "scripts/01-a.js": "function piece() { return a; }",
+    });
+    assert.equal(
+      bundleHud(dir),
+      "<script>(() => { const a = 1;\nfunction piece() { return a; }\n})();</script>",
+    );
+    rmSync(new URL("../", dir), { recursive: true, force: true });
   });
 
   it("joins includes and assets byte for byte", () => {
@@ -73,6 +87,24 @@ describe("HUD assembly", () => {
         "<!--hud:include script.js-->",
         { "script.js": "<!--hud:include script.js-->" },
         /Unresolved HUD marker/,
+      ],
+      [
+        "<!--hud:include script.js-->",
+        { "script.js": "/*hud:include scripts/../secret.js*/" },
+        /Unresolved HUD marker/,
+      ],
+      [
+        "<!--hud:include script.js-->",
+        {
+          "script.js": "/*hud:include scripts/01-a.js*/",
+          "scripts/01-a.js": "/*hud:include scripts/02-b.js*/",
+        },
+        /Unresolved HUD marker/,
+      ],
+      [
+        "<!--hud:include scripts/01-a.js-->",
+        { "scripts/01-a.js": "x" },
+        /Invalid HUD include path/,
       ],
     ] as const) {
       const dir = scratchHud(template, files);
