@@ -70,3 +70,5 @@
         .today-view { padding: 0 12px 20px; }
         .today-add-actions button { flex: 1 1 140px; }
       }
+      .row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+      .remove-button.armed { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }

@@ -46,4 +46,15 @@ describe("browser HUD bridge", () => {
       /text\(byId\("dial-store"\), provider \? dialWord\(provider\.reachability\)/,
     );
   });
+
+  it("puts Delete on tasks and Dismiss on reminders, each needing a second tap", () => {
+    assert.match(script, /text\(button, "Sure\?"\)/);
+    assert.match(
+      script,
+      /li\.appendChild\(rowActions\(done, deleteTaskButton\(task, "today-done"\)\)\)/,
+    );
+    assert.match(script, /li\.appendChild\(dismissReminderButton\(reminder, "today-done"\)\)/);
+    assert.match(script, /rowActions\(chip, dismissReminderButton\(reminder\)\)/);
+    assert.match(script, /deleteTaskButton\(task\)\)\); return row; \}/);
+  });
 });

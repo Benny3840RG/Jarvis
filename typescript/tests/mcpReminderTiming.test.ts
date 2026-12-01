@@ -9,6 +9,7 @@ type Element = {
   children: Element[];
   className: string;
   setAttribute(name: string, value: string): void;
+  addEventListener(type: string, listener: () => void): void;
   append(...items: Element[]): void;
   replaceChildren(): void;
 };
@@ -19,6 +20,7 @@ function makeElement(): Element {
     children: [],
     className: "",
     setAttribute: () => {},
+    addEventListener: () => {},
     append(...items) {
       element.children.push(...items);
     },
@@ -76,6 +78,9 @@ const reminderSource = [
   // Older renderers sort inline. Permit their missing helper so regression
   // checks fail on real behaviour, rather than on a newly introduced symbol.
   widget.match(/(^\s*const reminderDue = .*;$)/m)?.[1] ?? "",
+  extractSource(/(^\s*function confirmButton\(.*\})$/m),
+  extractSource(/(^\s*function dismissReminderButton\(.*\})$/m),
+  extractSource(/(^\s*function rowActions\(.*\})$/m),
   extractSource(/(^\s*function reminderRow\(reminder\).*\})$/m),
   extractSource(/(^\s*function timingBuckets\(\).*\})$/m),
   extractSource(/(^\s*function renderReminderChart\(\).*\})$/m),
@@ -133,7 +138,7 @@ describe("HUD reminder timing", () => {
       fullList.children.map((row) => row.children[0]!.children[0]!.textContent),
       ["Epoch", "Later", "Open"],
     );
-    assert.equal(fullList.children[0]!.children[1]!.textContent, "OVERDUE");
+    assert.equal(fullList.children[0]!.children[1]!.children[0]!.textContent, "OVERDUE");
     assert.equal(
       fullList.children[0]!.children[0]!.children[1]!.textContent,
       new Date(0).toLocaleString("en-AU"),
@@ -158,7 +163,7 @@ describe("HUD reminder timing", () => {
     h.renderReminders();
 
     const list = h.elements.get("reminder-list")!;
-    assert.equal(list.children[1]!.children[1]!.textContent, "NO TIME");
+    assert.equal(list.children[1]!.children[1]!.children[0]!.textContent, "NO TIME");
     assert.equal(list.children[1]!.children[0]!.children[1]!.textContent, "No due time");
     assert.equal(list.children[0]!.children[0]!.children[0]!.textContent, "Epoch");
   });
@@ -206,7 +211,10 @@ describe("HUD reminder timing", () => {
       h.byId("right-reminder-list").children.map((row) => row.children[0]!.textContent),
       ["Epoch", "Later", "Far"],
     );
-    assert.equal(h.byId("reminder-list").children[4]!.children[1]!.textContent, "NO TIME");
+    assert.equal(
+      h.byId("reminder-list").children[4]!.children[1]!.children[0]!.textContent,
+      "NO TIME",
+    );
     assert.equal(
       h.byId("reminder-list").children[4]!.children[0]!.children[1]!.textContent,
       "No due time",

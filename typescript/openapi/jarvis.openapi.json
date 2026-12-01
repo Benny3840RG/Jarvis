@@ -1409,6 +1409,11 @@
       },
       "delete": {
         "operationId": "deleteTask",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "summary": "Delete a durable task",
         "description": "Permanently removes one task after explicit user confirmation.",
         "tags": ["Tasks"],
@@ -1769,6 +1774,11 @@
       },
       "delete": {
         "operationId": "deleteReminder",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "summary": "Delete a durable reminder",
         "description": "Permanently removes one reminder after explicit user confirmation.",
         "tags": ["Reminders"],
