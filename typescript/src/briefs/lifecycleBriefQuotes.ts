@@ -52,6 +52,38 @@ export function succeededDeliveryReceiptForRevision(
   return attempt.status === "reconciled" && attempt.reconciledOutcome === "succeeded";
 }
 
+/** When and to whom the current revision was sent, from its succeeded receipt. */
+export type QuoteSentReceipt = {
+  /** ISO time the send completed (or was reconciled as succeeded). */
+  at: string;
+  to: string;
+  /** Who recorded the send: Jarvis's own delivery. */
+  source: "jarvis";
+};
+
+/** A register row as the HUD reads it: the summary plus what follow-up needs. */
+export type RegisterQuoteSummary = QuoteSummary & {
+  validUntil?: string;
+  sent?: QuoteSentReceipt;
+};
+
+/** The latest succeeded receipt for this exact revision, as a send time and recipient. */
+export function sentReceiptForRevision(
+  attempts: readonly QuoteDeliveryAttempt[],
+  revision: QuoteRevision,
+): QuoteSentReceipt | null {
+  let latest: { at: number; to: string } | null = null;
+  for (const attempt of attempts) {
+    if (!succeededDeliveryReceiptForRevision(attempt, revision)) continue;
+    const at =
+      attempt.status === "reconciled"
+        ? (attempt.reconciledAt ?? attempt.updatedAt)
+        : (attempt.completedAt ?? attempt.updatedAt);
+    if (!latest || at > latest.at) latest = { at, to: attempt.recipient };
+  }
+  return latest ? { at: new Date(latest.at).toISOString(), to: latest.to, source: "jarvis" } : null;
+}
+
 export function quoteFromLifecycleSnapshot(
   snapshot: QuoteSnapshot,
   input: { hasSucceededDelivery: boolean },
@@ -120,7 +152,7 @@ export async function readLifecycleQuoteRegister(
   repository: QuoteRepository,
   deliveries: QuoteDeliveryRepository | null,
 ): Promise<{
-  summaries: QuoteSummary[];
+  summaries: RegisterQuoteSummary[];
   quotes: Quote[];
 }> {
   let summaries: QuoteSummary[];
@@ -134,7 +166,7 @@ export async function readLifecycleQuoteRegister(
   // Each row is two or three Convex round trips; reading them one after another
   // made the HUD snapshot take ~8 s. Rows are read in parallel (bounded) and
   // kept in register order; any failed or inconsistent row still fails the whole read.
-  const quotes = await mapInOrder(summaries, LIFECYCLE_READ_CONCURRENCY, async (summary) => {
+  const rows = await mapInOrder(summaries, LIFECYCLE_READ_CONCURRENCY, async (summary) => {
     let snapshot: QuoteSnapshot | null;
     try {
       snapshot = await repository.getQuote(summary.quoteId);
@@ -155,21 +187,30 @@ export async function readLifecycleQuoteRegister(
         `Quote ${summary.quoteId} is not a consistent row of the lifecycle register.`,
       );
     }
-    return quoteFromLifecycleSnapshot(snapshot, {
-      hasSucceededDelivery: await succeededDeliveryForSnapshot(deliveries, snapshot),
-    });
+    const sent = await sentReceiptForSnapshot(deliveries, snapshot);
+    const row: RegisterQuoteSummary = {
+      ...summary,
+      ...(snapshot.revision.validUntil === undefined
+        ? {}
+        : { validUntil: snapshot.revision.validUntil }),
+      ...(sent ? { sent } : {}),
+    };
+    return {
+      row,
+      quote: quoteFromLifecycleSnapshot(snapshot, { hasSucceededDelivery: sent !== null }),
+    };
   });
-  return { summaries, quotes };
+  return { summaries: rows.map((entry) => entry.row), quotes: rows.map((entry) => entry.quote) };
 }
 
-async function succeededDeliveryForSnapshot(
+async function sentReceiptForSnapshot(
   deliveries: QuoteDeliveryRepository | null,
   snapshot: QuoteSnapshot,
-): Promise<boolean> {
+): Promise<QuoteSentReceipt | null> {
   if (snapshot.revision.status !== "finalized" || snapshot.aggregate.commercialStatus !== "open") {
-    return false;
+    return null;
   }
-  if (!deliveries) return false;
+  if (!deliveries) return null;
   let attempts: QuoteDeliveryAttempt[];
   try {
     attempts = await deliveries.listForQuote({
@@ -181,7 +222,5 @@ async function succeededDeliveryForSnapshot(
       error instanceof Error ? error.message : "The quote delivery ledger could not be read.",
     );
   }
-  return attempts.some((attempt) =>
-    succeededDeliveryReceiptForRevision(attempt, snapshot.revision),
-  );
+  return sentReceiptForRevision(attempts, snapshot.revision);
 }

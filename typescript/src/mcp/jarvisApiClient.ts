@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import type { DailyBrief } from "../briefs/brief.js";
+import type { RegisterQuoteSummary } from "../briefs/lifecycleBriefQuotes.js";
 import type { ActivityTimelineResult } from "../operations/activityTimeline.js";
 import type { LiveWorkResult } from "../development/liveWork.js";
 import type { OperationsInbox } from "../operations/operationsInbox.js";
@@ -64,7 +65,8 @@ export type DashboardSnapshot = {
   brief: DailyBrief;
   quoteRegister: {
     status: "ready" | "unavailable";
-    quotes: QuoteSummary[];
+    /** The loopback HUD snapshot adds `validUntil` and `sent`; the MCP path carries plain summaries. */
+    quotes: RegisterQuoteSummary[];
   };
   /** `null` means the inbox endpoint itself could not be reached — distinct from an empty inbox. */
   inbox: OperationsInbox | null;
