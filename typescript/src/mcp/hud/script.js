@@ -99,8 +99,24 @@
           create_errand: (args) => ({ path: "/api/v1/errands", body: { title: args.title } }),
           complete_task: (args) => ({ path: "/api/v1/tasks/" + encodeURIComponent(String(args.taskId || "")) + "/complete" }),
           // The HUD only ever ticks errands off; the tokenless route can do nothing else.
+          delete_task: (args) => ({ method: "DELETE", path: "/api/v1/tasks/" + encodeURIComponent(String(args.taskId || "")) }),
+          delete_reminder: (args) => ({ method: "DELETE", path: "/api/v1/reminders/" + encodeURIComponent(String(args.reminderId || "")) }),
           update_errand: (args) => { if (args.status !== "done") throw new Error("Only ticking off an errand works here."); return { path: "/api/v1/errands/" + encodeURIComponent(String(args.errandId || "")) + "/complete" }; },
         };
+        // Read-only routes the browser HUD may call without a token (loopback, same origin only).
+        const HUD_HTTP_READS = {
+          get_general_settings: () => ({ path: "/api/v1/settings/general", wrap: (data) => ({ settings: data }) }),
+          show_persistence_settings: () => ({ path: "/api/v1/settings/persistence", wrap: (data) => ({ settings: data }) }),
+          get_quote: (args) => ({ path: "/api/v1/quotes/" + encodeURIComponent(String(args.quoteId || "")), wrap: (data) => ({ quote: data && data.data }) }),
+        };
+        function hudHttpRead(name, args) {
+          const call = HUD_HTTP_READS[name](args);
+          return fetch(call.path, { credentials: "same-origin", headers: { accept: "application/json" } }).then((response) => {
+            if (response.status === 404) return { isError: true, content: [{ type: "text", text: "Not found." }] };
+            if (!response.ok) throw new Error("Request failed (" + response.status + ")");
+            return response.json().then((data) => ({ structuredContent: call.wrap(data) }));
+          });
+        }
         function hudJson(path, init) {
           return fetch(path, Object.assign({ credentials: "same-origin" }, init)).then((response) => {
             if (!response.ok) throw new Error("Request failed (" + response.status + ")");
@@ -115,7 +131,7 @@
           const call = HUD_HTTP_WRITES[name](args);
           const headers = { "content-type": "application/json", accept: "application/json" };
           if (call.idempotent) headers["idempotency-key"] = hudIdempotencyKey();
-          const written = await hudJson(call.path, { method: "POST", headers, body: JSON.stringify(call.body || {}) });
+          const written = call.method === "DELETE" ? await hudJson(call.path, { method: "DELETE", headers: { accept: "application/json" } }) : await hudJson(call.path, { method: "POST", headers, body: JSON.stringify(call.body || {}) });
           const lists = await Promise.all([hudJson("/api/v1/tasks", { headers: { accept: "application/json" } }), hudJson("/api/v1/reminders", { headers: { accept: "application/json" } })]);
           return { structuredContent: { tasks: (lists[0] && lists[0].data) || [], reminders: (lists[1] && lists[1].data) || [], created: (written && written.data) || null } };
         }
@@ -128,6 +144,7 @@
               });
             }
             if (method === "tools/call" && params && HUD_HTTP_WRITES[params.name]) return hudHttpWrite(params.name, params.arguments || {});
+            if (method === "tools/call" && params && HUD_HTTP_READS[params.name]) return hudHttpRead(params.name, params.arguments || {});
             if (method === "tools/call") return Promise.reject(new Error("This preview is read-only."));
             return Promise.resolve({});
           }
@@ -168,7 +185,7 @@
             healthCheckInFlight = false;
           }
         }
-        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks; state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders; state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
+        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
         window.addEventListener("message", (event) => { if (event.source !== window.parent) return; const message = event.data; if (!message || message.jsonrpc !== "2.0") return; if (typeof message.id === "number") { const waiting = pending.get(message.id); if (!waiting) return; pending.delete(message.id); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; } if (message.method === "ui/notifications/tool-result") update(message.params); }, { passive: true });
         const bridgeReady = (async () => { await request("ui/initialize", { appInfo: { name: "jarvis-dashboard", version: "0.2.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }); notify("ui/notifications/initialized", {}); bridgeInitialised = true; void checkConnectionHealth(true); activity("HUD bridge online", "MCP Apps connection initialised"); })();
         async function callTool(name, args = {}) { await bridgeReady; const result = await request("tools/call", { name, arguments: args }); update(result); return result; }
@@ -179,8 +196,14 @@
         const reminderDue = (reminder) => reminder.dueAt != null ? reminder.dueAt : Number.MAX_SAFE_INTEGER;
         function empty(message, className = "empty") { const el = document.createElement("div"); el.className = className; text(el, message); return el; }
         function completeButton(task, compact = false) { const button = document.createElement("button"); button.className = compact ? "ghost" : "primary-button"; button.type = "button"; text(button, compact ? "CLEAR" : "✓ CLEAR TASK"); button.addEventListener("click", async () => { button.disabled = true; try { await callTool("complete_task", { taskId: task.id }); activity("Task cleared", task.title); toast(`Completed ${task.title}`); } catch { toast("Could not complete that task.", true); } finally { button.disabled = false; } }); return button; }
-        function taskRow(task, compact = false, allowComplete = true) { const row = document.createElement(compact ? "li" : "div"); row.className = compact ? "priority-row" : `board-row${task.completed ? " done" : ""}`; const copy = document.createElement("div"); const title = document.createElement("strong"); const meta = document.createElement("small"); text(title, task.title); text(meta, subtitle(task)); copy.append(title, meta); row.append(copy); if (allowComplete && !task.completed) row.append(completeButton(task, true)); return row; }
-        function reminderRow(reminder) { const row = document.createElement("div"); row.className = "reminder-row"; const copy = document.createElement("div"); const title = document.createElement("strong"); const meta = document.createElement("small"); text(title, reminder.title); text(meta, reminderTime(reminder)); copy.append(title, meta); const chip = document.createElement("span"); chip.className = "chip"; text(chip, reminder.dueAt == null ? "NO TIME" : reminder.dueAt < Date.now() ? "OVERDUE" : "SET"); row.append(copy, chip); return row; }
+        function taskRow(task, compact = false, allowComplete = true) { const row = document.createElement(compact ? "li" : "div"); row.className = compact ? "priority-row" : `board-row${task.completed ? " done" : ""}`; const copy = document.createElement("div"); const title = document.createElement("strong"); const meta = document.createElement("small"); text(title, task.title); text(meta, subtitle(task)); copy.append(title, meta); row.append(copy); if (compact) { if (allowComplete && !task.completed) row.append(completeButton(task, true)); return row; } row.append(rowActions(...(allowComplete && !task.completed ? [completeButton(task, true)] : []), deleteTaskButton(task))); return row; }
+        // Two taps to remove: the first arms the button ("Sure?") for 4 s, the second removes. A stray tap on the phone does nothing.
+        function confirmButton(label, ariaLabel, className, onConfirm) { const button = document.createElement("button"); button.type = "button"; button.className = className; text(button, label); button.setAttribute("aria-label", ariaLabel); let armed = null; button.addEventListener("click", async () => { if (!armed) { text(button, "Sure?"); button.classList.add("armed"); armed = setTimeout(() => { armed = null; text(button, label); button.classList.remove("armed"); }, 4000); return; } clearTimeout(armed); armed = null; button.disabled = true; try { await onConfirm(); } catch { button.disabled = false; text(button, label); button.classList.remove("armed"); } }); return button; }
+        function dropLocally(kind, id) { /* A refresh already in flight can still carry this id; update() must not bring it back. */ (state.removedIds = state.removedIds || new Set()).add(id); if (kind === "task") state.tasks = state.tasks.filter((item) => item.id !== id); else state.reminders = state.reminders.filter((item) => item.id !== id); recalc(); render(); callTool("show_jarvis_dashboard").catch(() => { /* the next poll catches up */ }); }
+        function deleteTaskButton(task, className = "ghost") { return confirmButton("Delete", "Delete " + task.title, className + " remove-button", async () => { try { await callTool("delete_task", { taskId: task.id }); } catch (error) { toast("Could not delete that task.", true); throw error; } dropLocally("task", task.id); toast("Deleted " + task.title + "."); }); }
+        function dismissReminderButton(reminder, className = "ghost") { return confirmButton("Dismiss", "Dismiss reminder " + reminder.title, className + " remove-button", async () => { try { await callTool("delete_reminder", { reminderId: reminder.id }); } catch (error) { toast("Could not dismiss that reminder.", true); throw error; } dropLocally("reminder", reminder.id); toast("Dismissed " + reminder.title + "."); }); }
+        function rowActions(...buttons) { const span = document.createElement("span"); span.className = "row-actions"; buttons.forEach((button) => span.append(button)); return span; }
+        function reminderRow(reminder) { const row = document.createElement("div"); row.className = "reminder-row"; const copy = document.createElement("div"); const title = document.createElement("strong"); const meta = document.createElement("small"); text(title, reminder.title); text(meta, reminderTime(reminder)); copy.append(title, meta); const chip = document.createElement("span"); chip.className = "chip"; text(chip, reminder.dueAt == null ? "NO TIME" : reminder.dueAt < Date.now() ? "OVERDUE" : "SET"); row.append(copy, rowActions(chip, dismissReminderButton(reminder))); return row; }
         function fillList(el, items, renderer, message) { el.replaceChildren(); if (!items.length) { el.append(empty(message)); return; } items.forEach((item) => el.append(renderer(item))); }
         function layerEntries() { return Object.entries(state.status?.layers || {}); }
         function layerWeight(status) { return status === "ready" ? 1 : status === "partial" ? 0.68 : status === "inactive" ? 0.34 : 0.08; }
@@ -583,14 +606,14 @@
           tasksEl.replaceChildren();
           if (!state.tasksLoaded) todayEmpty(tasksEl, "Loading…");
           else if (!open.length) todayEmpty(tasksEl, "Nothing on your list. Nice.");
-          open.forEach((task) => { const li = todayItem(task.title, task.category && task.category !== "personal" ? task.category : ""); const done = document.createElement("button"); done.type = "button"; done.className = "today-done"; text(done, "Done"); done.setAttribute("aria-label", "Mark " + task.title + " done"); done.addEventListener("click", async () => { done.disabled = true; try { await callTool("complete_task", { taskId: task.id }); toast("Nice. " + task.title + " is done."); } catch { toast("Could not mark that done.", true); done.disabled = false; } }); li.appendChild(done); tasksEl.appendChild(li); });
+          open.forEach((task) => { const li = todayItem(task.title, task.category && task.category !== "personal" ? task.category : ""); const done = document.createElement("button"); done.type = "button"; done.className = "today-done"; text(done, "Done"); done.setAttribute("aria-label", "Mark " + task.title + " done"); done.addEventListener("click", async () => { done.disabled = true; try { await callTool("complete_task", { taskId: task.id }); toast("Nice. " + task.title + " is done."); } catch { toast("Could not mark that done.", true); done.disabled = false; } }); li.appendChild(rowActions(done, deleteTaskButton(task, "today-done"))); tasksEl.appendChild(li); });
           text(byId("today-task-count"), state.tasksLoaded ? plural(open.length, "open", "open") : "");
           const reminders = state.reminders.slice().sort((a, b) => (typeof a.dueAt === "number" ? a.dueAt : Infinity) - (typeof b.dueAt === "number" ? b.dueAt : Infinity));
           const remindersEl = byId("today-reminders"); remindersEl.replaceChildren();
           if (!state.remindersLoaded) todayEmpty(remindersEl, "Loading…");
           else if (!reminders.length) todayEmpty(remindersEl, "No reminders.");
           let overdue = 0;
-          reminders.forEach((reminder) => { const late = typeof reminder.dueAt === "number" && reminder.dueAt < now; if (late) overdue += 1; remindersEl.appendChild(todayItem(reminder.title, (late ? "Overdue · " : "") + todayDue(reminder), late ? "today-overdue" : "")); });
+          reminders.forEach((reminder) => { const late = typeof reminder.dueAt === "number" && reminder.dueAt < now; if (late) overdue += 1; const li = todayItem(reminder.title, (late ? "Overdue · " : "") + todayDue(reminder), late ? "today-overdue" : ""); li.appendChild(dismissReminderButton(reminder, "today-done")); remindersEl.appendChild(li); });
           text(byId("today-reminder-count"), state.remindersLoaded ? plural(reminders.length, "reminder", "reminders") : "");
           const errandsEl = byId("today-errands"); errandsEl.replaceChildren();
           const errands = state.brief && state.brief.errands && Array.isArray(state.brief.errands.open) ? state.brief.errands.open : null;
@@ -766,7 +789,14 @@
             }
           }
           text(byId("waveform-state"), "No waveform signal.");
-          ["host", "mem", "store", "link"].forEach((name) => text(byId("dial-" + name), "UNKNOWN"));
+          // Real health from the snapshot: the service, Nolan's brain, the store, and how fresh this page's link is.
+          const dialWord = (value) => typeof value === "string" && value ? value.replace(/-/g, " ").toUpperCase() : "UNKNOWN";
+          const provider = status && status.provider && typeof status.provider === "object" ? status.provider : null;
+          const brain = status && status.voiceConversation && typeof status.voiceConversation === "object" ? status.voiceConversation : null;
+          text(byId("dial-host"), status ? dialWord(status.status) : "OFFLINE");
+          text(byId("dial-mem"), brain ? dialWord(brain.status === "configured" ? "ready" : brain.status) : "UNKNOWN");
+          text(byId("dial-store"), provider ? dialWord(provider.reachability) : "UNKNOWN");
+          text(byId("dial-link"), status && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS) ? "LIVE" : "STALE");
           const list = byId("data-list");
           if (list) {
             list.replaceChildren();
@@ -1788,6 +1818,8 @@
         applyConsoleDisplayPreferences(savedDisplay, document.documentElement);
         syncDisplayForm(savedDisplay);
         byId("persistence-refresh").addEventListener("click", () => { void loadPersistence(); });
+        // On the browser page (/hud) backup and restore stay with the token-guarded tools, so hide their buttons rather than leave them dead.
+        if (typeof location !== "undefined" && location.pathname === "/hud") { const card = byId("persistence-backup-card"); if (card) { card.querySelectorAll(".settings-actions").forEach((row) => { row.hidden = true; row.style.display = "none"; }); const note = byId("persistence-browser-note"); if (note) note.hidden = false; } }
         document.querySelectorAll("[data-persistence-cancel]").forEach((button) => button.addEventListener("click", () => { const dialog = button.closest("[data-persistence-dialog]"); if (dialog) dialog.hidden = true; }));
         byId("persistence-backup").addEventListener("click", () => openPersistenceDialog("persistence-dialog-export-classic"));
         byId("persistence-export-v4").addEventListener("click", () => { const blocked = byId("persistence-export-v4-blocked"); const refusal = persistenceView && persistenceView.backup.v4ExportRefusal; blocked.hidden = !refusal; text(blocked, refusal || ""); byId("persistence-export-v4-submit").disabled = Boolean(refusal); openPersistenceDialog("persistence-dialog-export-v4"); });

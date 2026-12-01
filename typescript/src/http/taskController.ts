@@ -248,6 +248,8 @@ export class TaskController {
     }
   }
 
+  // The HUD page's Delete button (owner request, 1 Dec 2026): loopback, same-origin only.
+  @LocalLoopbackRoute()
   @Delete(":taskId")
   async remove(@Param("taskId") taskId: string) {
     try {
