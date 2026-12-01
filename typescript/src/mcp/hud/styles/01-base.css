@@ -781,12 +781,8 @@
       .dial { text-align: center; font-size: 10px; letter-spacing: 0.06em; color: #ffb15a; }
       .dial svg { width: 100%; height: 64px; }
       .dial b { display: block; color: #ffb15a; text-shadow: 0 0 6px rgba(255, 122, 24, 0.45); }
-      .data-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(0, 72px); gap: 6px; align-items: center; min-height: 22px; font-size: 11px; }
-      .data-row span, .data-row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .data-row i { display: block; height: 6px; border-radius: 99px; background: var(--brass); min-width: 0; }
       .data-chrome { display: grid; gap: 7px; margin: 6px 0 2px; }
       .data-chrome i, .hex-ticks i, .dev-bars i { display: block; height: 5px; border-radius: 2px; background: repeating-linear-gradient(90deg, rgba(255,122,24,0.42) 0 1px, transparent 1px 7px); box-shadow: none; opacity: 0.8; }
-      .plate:has(#data-list .data-row) .data-chrome { display: none; }
       .tile-row { display: grid; grid-template-columns: 1fr; gap: 4px; }
       .tile { min-width: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; background: rgba(8, 10, 14, 0.4); border: 1px solid rgba(255, 186, 120, 0.22); border-radius: 8px; padding: 4px 8px; text-align: left; }
       .tile b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
