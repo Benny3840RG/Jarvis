@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { VOICE_COMMANDS, VOICE_PROFILES } from "../src/voice/voiceCommands.js";
-import { buildMarkdown } from "./support/generateVoiceIntentReport.js";
+import { BASELINE_EDITION, buildMarkdown } from "./support/generateVoiceIntentReport.js";
 import { VOICE_INTENT_DATASET } from "./support/voiceIntentDataset.js";
 import { evaluate } from "./support/voiceIntentScoring.js";
 
@@ -160,7 +160,7 @@ describe("voice-intent evaluation failure accounting", () => {
 describe("voice-intent report provenance", () => {
   it("regenerates the archived evidence byte for byte from this checkout", () => {
     const archived = readFileSync(
-      new URL("../../docs/evidence/voice-intent-baseline-2026-11-10.md", import.meta.url),
+      new URL(`../../docs/evidence/voice-intent-baseline-${BASELINE_EDITION}.md`, import.meta.url),
       "utf8",
     );
     const generated = buildMarkdown(evaluate());

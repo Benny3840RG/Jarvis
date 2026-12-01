@@ -20,7 +20,7 @@ import { evaluate, formatPct, type EvaluationReport } from "./voiceIntentScoring
 import { evaluateInterpreter } from "./voiceIntentInterpreterScoring.js";
 
 // This is the baseline edition, not the time of regeneration.
-const BASELINE_EDITION = "2026-11-10";
+export const BASELINE_EDITION = "2026-12-02";
 const TYPESCRIPT_ROOT = new URL("../../", import.meta.url);
 const INPUT_SOURCES = [
   "src/voice/voiceParser.ts",

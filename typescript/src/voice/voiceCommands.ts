@@ -409,7 +409,7 @@ export const VOICE_COMMANDS: readonly VoiceCommand[] = Object.freeze([
     criticality: "routine",
     requiresSpokenConfirmation: false,
     summary:
-      "Quote follow-up stays unavailable until an owner-wide governed sent-quote read (lifecycle delivery ledger) exists. The daily-brief quote file is not that register.",
+      "Report open quotes sent at least 7 days ago with no answer, and open quotes expiring within a week, from the quote lifecycle register and its delivery receipts.",
   }),
   command({
     id: "client.open-tasks",
