@@ -422,6 +422,12 @@ export function responseForRequest(request, html, fixture) {
         }),
       ),
     };
+  // The Focus waveform times a health check every 15 seconds.
+  if (request.url === `${origin}/healthz`)
+    return {
+      type: "application/json",
+      body: Buffer.from(JSON.stringify({ status: "ok", service: "jarvis" })),
+    };
   if (request.url === `${origin}/favicon.ico`)
     return { type: "image/x-icon", body: Buffer.alloc(0) };
   return null;

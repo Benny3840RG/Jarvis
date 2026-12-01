@@ -185,6 +185,13 @@ test("the start-up General settings read gets a synthetic timezone", () => {
   assert.equal(responseForRequest({ ...request, method: "POST" }), null);
 });
 
+test("the Focus waveform's health check gets a synthetic ok", () => {
+  const request = { url: "https://hud-layout.test/healthz", method: "GET" };
+  const response = responseForRequest(request, Buffer.from("html"), fixtureFor("empty"));
+  assert.equal(JSON.parse(response.body.toString()).status, "ok");
+  assert.equal(responseForRequest({ ...request, method: "POST" }), null);
+});
+
 test("browser exceptions and console errors fail the gate", () => {
   assert.match(
     browserError({

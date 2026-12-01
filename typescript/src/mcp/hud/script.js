@@ -164,6 +164,13 @@
         function structured(result) { return result && typeof result === "object" && result.structuredContent ? result.structuredContent : result; }
         function recalc() { state.counts = { activeTasks: state.tasks.filter((task) => !task.completed).length, completedTasks: state.tasks.filter((task) => task.completed).length, reminders: state.reminders.length }; }
         function isConnectionStale(lastUpdateAt, now, thresholdMs) { return lastUpdateAt === 0 || now - lastUpdateAt > thresholdMs; }
+        const LATENCY_WINDOW_MS = 600000;
+        function recordLatency(ms, ok, now = Date.now()) { const samples = (state.latency || []).concat({ at: now, ms: ok ? Math.max(0, Math.round(ms)) : null, ok: !!ok }); state.latency = samples.filter((sample) => sample.at > now - LATENCY_WINDOW_MS).slice(-80); }
+        function waveformScale(samples) { const worst = Math.max(0, ...samples.filter((sample) => sample.ok).map((sample) => sample.ms)); return Math.max(100, Math.ceil((worst * 1.2) / 50) * 50); }
+        function waveformPoints(samples, now, scaleMs) { const span = Math.max(120000, Math.min(LATENCY_WINDOW_MS, samples.length ? now - samples[0].at : LATENCY_WINDOW_MS)); return samples.map((sample) => { const x = 8 + Math.max(0, Math.min(1, (sample.at - (now - span)) / span)) * 284; const y = sample.ok ? 64 - (Math.min(sample.ms, scaleMs) / scaleMs) * 56 : 8; return x.toFixed(1) + "," + y.toFixed(1); }).join(" "); }
+        function waveformSummary(samples) { if (!samples.length) return "No waveform signal."; const last = samples[samples.length - 1]; const answered = samples.filter((sample) => sample.ok); const missed = samples.length - answered.length; const peak = answered.length ? Math.max(...answered.map((sample) => sample.ms)) : null; return "Response time · now " + (last.ok ? last.ms + " ms" : "no answer") + (peak === null ? "" : " · peak " + peak + " ms") + " · " + samples.length + (samples.length === 1 ? " check" : " checks") + " in 10 min" + (missed ? " · " + missed + " missed" : ""); }
+        function renderWaveform(now = Date.now()) { const samples = (state.latency || []).filter((sample) => sample.at > now - LATENCY_WINDOW_MS); const line = byId("waveform-line"); const flat = byId("waveform-flat"); const scaleMs = waveformScale(samples); if (line) line.setAttribute("points", samples.length > 1 ? waveformPoints(samples, now, scaleMs) : ""); if (flat) flat.setAttribute("opacity", samples.length > 1 ? "0.2" : "1"); text(byId("waveform-axis-top"), samples.length ? String(scaleMs) : "100"); text(byId("waveform-axis-mid"), samples.length ? String(scaleMs / 2) : "50"); text(byId("waveform-state"), waveformSummary(samples)); }
+        async function sampleLatency() { if (typeof location === "undefined" || location.pathname !== "/hud" || document.visibilityState !== "visible") return; const started = performance.now(); try { const response = await fetch("/healthz", { cache: "no-store", headers: { accept: "application/json" } }); recordLatency(performance.now() - started, response.ok); } catch { recordLatency(0, false); } renderWaveform(); }
         async function checkConnectionHealth(force = false) {
           if (!bridgeInitialised || document.visibilityState !== "visible" || healthCheckInFlight) return;
           if (!force && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS)) return;
@@ -171,7 +178,9 @@
           const observedAt = state.lastStatusAt;
           const observedStatus = state.status;
           try {
+            const started = typeof performance !== "undefined" ? performance.now() : Date.now();
             const result = await request("tools/call", { name: "show_jarvis_dashboard", arguments: {} }, 10000);
+            if (typeof location === "undefined" || location.pathname !== "/hud") recordLatency((typeof performance !== "undefined" ? performance.now() : Date.now()) - started, true);
             const data = structured(result);
             if (!data?.status || typeof data.status !== "object") throw new Error("Status unavailable");
             if (state.lastStatusAt === observedAt && state.status === observedStatus) update(result);
@@ -799,7 +808,7 @@
               }
             }
           }
-          text(byId("waveform-state"), "No waveform signal.");
+          renderWaveform();
           // Real health from the snapshot: the service, Nolan's brain, the store, and how fresh this page's link is.
           const dialWord = (value) => typeof value === "string" && value ? value.replace(/-/g, " ").toUpperCase() : "UNKNOWN";
           const provider = status && status.provider && typeof status.provider === "object" ? status.provider : null;
@@ -1860,6 +1869,6 @@
         bridgeReady.then(async () => { try { update(await request("tools/call", { name: "get_general_settings", arguments: {} }, 10000)); } catch { state.generalSettings = null; renderGeneral(); } }).catch(() => {});
         bridgeReady.catch(() => { activity("HUD bridge failed","ChatGPT Apps bridge did not initialise"); toast("The ChatGPT app bridge did not initialise.",true); });
         document.addEventListener("visibilitychange",() => { if (document.visibilityState !== "visible") return; void checkConnectionHealth(true); });
-        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkConnectionHealth,15000);
+        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkConnectionHealth,15000); window.setInterval(sampleLatency,15000); void sampleLatency();
       })();
     

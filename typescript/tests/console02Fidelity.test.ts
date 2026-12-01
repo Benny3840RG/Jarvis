@@ -24,7 +24,8 @@ describe("Console 02 presentation regressions", () => {
   it("labels decorative charts instead of presenting invented readings", () => {
     assert.match(widget, /class="ornament" aria-hidden="true"/);
     assert.match(widget, /Ornament traces are not a reading\./);
-    assert.match(widget, /The wave is ornament, not a signal\./);
+    assert.match(widget, /How long NOLAN takes to answer a health check/);
+    assert.doesNotMatch(widget, /The wave is ornament, not a signal\./);
     assert.match(widget, /id="predictor-state">UNKNOWN<\/p>/);
     assert.match(widget, /id="waveform-state">No waveform signal\.<\/p>/);
     assert.match(widget, /id="predictor-line" points=""/);

@@ -118,7 +118,10 @@ describe("Console 02 polish", () => {
 
   it("keeps honesty notes on titles and shows a short tag", () => {
     assert.match(widget, /title="Ornament traces are not a reading\."/);
-    assert.match(widget, /title="The wave is ornament, not a signal\."/);
+    assert.match(
+      widget,
+      /title="How long NOLAN takes to answer a health check, over the last 10 minutes \(milliseconds\)\."/,
+    );
     assert.match(widget, /title="Host meters are not exposed\. Needles stay parked\."/);
     assert.match(widget, /Facility names are not invented\./);
     assert.doesNotMatch(
