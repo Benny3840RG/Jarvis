@@ -1,4 +1,14 @@
-import { Controller, Get, Header, Inject, Optional, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Optional,
+  Post,
+  Res,
+} from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 
 import type { ToolActionService } from "../actions/toolActions.js";
@@ -17,6 +27,8 @@ import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { HttpAppConfig } from "./config.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
+import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import { createElevenLabsSpeechFromEnv, type NolanSpeech } from "../voice/elevenLabsSpeech.js";
 import { guardedGitHubFetch } from "../development/githubReadEgress.js";
 import {
   cachedReader,
@@ -55,8 +67,13 @@ import { bundleHud } from "../mcp/hud/bundle.mjs";
 
 const HUD_HTML = bundleHud();
 
+// media-src blob: lets the page play NOLAN's ElevenLabs reply, fetched same-origin and played from a blob URL.
 const HUD_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: 'self'; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: 'self'; font-src data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+function speechProblem(status: number, slug: string, detail: string): JarvisProblem {
+  return new JarvisProblem(status, slug, "Speech Unavailable", detail);
+}
 
 function loopbackOnly(): JarvisProblem {
   return new JarvisProblem(
@@ -151,5 +168,46 @@ export class HudController {
       development: this.developmentStatus,
       network: this.networkTelemetry,
     });
+  }
+
+  /** ElevenLabs voice for NOLAN; null when no key or voice id is configured. */
+  private readonly speech: NolanSpeech | null = createElevenLabsSpeechFromEnv();
+
+  /**
+   * NOLAN's spoken reply as MP3, in the configured ElevenLabs voice (owner
+   * request, 2 Dec 2026). The HUD posts the text it is about to speak; with no
+   * voice configured this answers 503 and the page keeps the browser voice.
+   * Loopback and same-origin only, like the HUD's other buttons.
+   */
+  @LocalLoopbackRoute()
+  @Post("api/v1/hud/speech")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async speak(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<Buffer> {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    if (!this.speech) {
+      throw speechProblem(503, "speech-not-configured", "No ElevenLabs voice is configured.");
+    }
+    const text =
+      body && typeof body === "object" && typeof (body as { text?: unknown }).text === "string"
+        ? (body as { text: string }).text
+        : null;
+    if (text === null) throw speechProblem(400, "invalid-speech-request", "Send { text }.");
+    const result = await this.speech.synthesize(text);
+    if (!result.ok) {
+      if (result.reason === "empty" || result.reason === "too-long") {
+        throw speechProblem(400, "invalid-speech-request", `The text is ${result.reason}.`);
+      }
+      if (result.reason === "rate-limited") {
+        throw speechProblem(429, "speech-rate-limited", "The hourly speech limit is reached.");
+      }
+      throw speechProblem(502, "speech-provider-failed", "ElevenLabs did not return audio.");
+    }
+    reply.header("Content-Type", result.contentType);
+    reply.header("X-Nolan-Voice", "elevenlabs");
+    return result.audio;
   }
 }

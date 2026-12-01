@@ -1215,8 +1215,49 @@
             }
             return best;
           }
+          // NOLAN's own voice (ElevenLabs, owner request 2 Dec 2026), with the browser voice as the fallback.
+          var nolanVoice = "unknown";
+          var nolanVoiceRetryAt = 0;
+          var nolanAudio = null;
+          function stopNolanAudio() {
+            if (!nolanAudio) return;
+            try { nolanAudio.pause(); } catch (error) { /* best-effort */ }
+            nolanAudio = null;
+          }
           function speak(label) {
             var generation = ++speechGeneration;
+            speechInFlight = false;
+            stopNolanAudio();
+            var text = String(label || "");
+            if ((nolanVoice === "browser" && Date.now() < nolanVoiceRetryAt) || text.length > 900 || typeof fetch !== "function" || typeof window.Audio !== "function" || !window.URL || typeof window.URL.createObjectURL !== "function") {
+              browserSpeak(text, generation);
+              return;
+            }
+            speechInFlight = true;
+            speechStatus("Fetching NOLAN's voice.");
+            // Any failure keeps the browser voice for 5 minutes before ElevenLabs is tried again.
+            var fallBack = function () { nolanVoice = "browser"; nolanVoiceRetryAt = Date.now() + 300000; if (generation === speechGeneration) browserSpeak(text, generation); };
+            fetch("/api/v1/hud/speech", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: text }) })
+              .then(function (response) {
+                if (!response.ok) throw new Error("speech " + response.status);
+                return response.blob();
+              })
+              .then(function (blob) {
+                if (generation !== speechGeneration) return;
+                nolanVoice = "elevenlabs";
+                var url = window.URL.createObjectURL(blob);
+                var audio = new window.Audio(url);
+                nolanAudio = audio;
+                var done = function () { try { window.URL.revokeObjectURL(url); } catch (error) { /* best-effort */ } if (nolanAudio === audio) nolanAudio = null; };
+                audio.onended = function () { done(); if (generation === speechGeneration) { speechInFlight = false; speechStatus("NOLAN finished speaking."); } };
+                audio.onerror = function () { done(); fallBack(); };
+                speechStatus("NOLAN is speaking.");
+                var played = audio.play();
+                if (played && typeof played.catch === "function") played.catch(function () { done(); fallBack(); });
+              })
+              .catch(fallBack);
+          }
+          function browserSpeak(label, generation) {
             speechInFlight = false;
             if (!caps.synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
               speechStatus("Spoken output unavailable in this browser. Text remains available.");
@@ -1392,6 +1433,7 @@
             speechGeneration += 1;
             if (speechInFlight) speechStatus("Spoken output stopped.");
             speechInFlight = false;
+            stopNolanAudio();
             if (caps.synthesis) try { window.speechSynthesis.cancel(); } catch (error) { /* best-effort */ }
           }
           function settledWithin(promise, ms) {
