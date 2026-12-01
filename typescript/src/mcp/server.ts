@@ -482,6 +482,7 @@ const liveWorkPipelineSchema = z.object({
   ),
   completionLabel: z.string(),
   omegaReadiness: z.object({ allowed: z.boolean(), failures: z.array(z.string()) }),
+  readinessSummary: z.array(z.string()).optional(),
   subjectVersion: z.number().nullable(),
   orchestrationRunId: z.string().nullable(),
   orchestrationNodeId: z.string().nullable(),

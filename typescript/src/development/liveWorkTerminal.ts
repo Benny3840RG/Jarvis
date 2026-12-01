@@ -230,8 +230,8 @@ function renderPipelinePanel(
       : style.amber(`ΩΣ readiness: NOT READY (${readiness.failures.length})`),
   );
   if (!readiness.allowed) {
-    for (const failure of readiness.failures.slice(0, 4)) {
-      panel.row(style.grey(`  · ${failure}`));
+    for (const line of (pipeline.readinessSummary ?? readiness.failures).slice(0, 4)) {
+      panel.row(style.grey(`  · ${line}`));
     }
   }
 

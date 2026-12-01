@@ -1,6 +1,7 @@
 /** Read-only projection of authoritative Development state. ΩΣ readiness is
  * supplied by the shared durable completion derivation, never completion authority. */
 import type { OmegaCompletionDecision } from "../omega/policy.js";
+import { describeReadinessFailures } from "./readinessText.js";
 import type { DevelopmentState } from "./transitionRegistry.js";
 
 /** Development states from which no further pipeline progress is possible. */
@@ -52,6 +53,8 @@ export interface LiveWorkPipeline {
    */
   readonly completionLabel: string;
   readonly omegaReadiness: OmegaCompletionDecision;
+  /** Plain-English lines for `omegaReadiness.failures`, grouped for people. */
+  readonly readinessSummary: readonly string[];
   readonly subjectVersion: number | null;
   readonly orchestrationRunId: string | null;
   readonly orchestrationNodeId: string | null;
@@ -448,7 +451,7 @@ export function foldLiveWorkPipeline(snapshot: LiveWorkSnapshot): LiveWorkPipeli
           ? "CONTRADICTED — completion evidence requires reconciliation."
           : snapshot.omegaReadiness?.allowed
             ? "ΩΣ READY — awaiting authoritative completion"
-            : `ΩΣ NOT READY: ${(snapshot.omegaReadiness?.failures ?? ["omega-readiness-unavailable"]).join(", ")}`,
+            : `ΩΣ not ready: ${describeReadinessFailures(snapshot.omegaReadiness?.failures ?? ["omega-readiness-unavailable"]).join(" ")}`,
     },
   ];
 
@@ -493,6 +496,7 @@ export function foldLiveWorkPipeline(snapshot: LiveWorkSnapshot): LiveWorkPipeli
     rail,
     completionLabel,
     omegaReadiness,
+    readinessSummary: describeReadinessFailures(omegaReadiness.failures),
     subjectVersion: subject.subjectVersion ?? null,
     orchestrationRunId: subject.orchestrationRunId ?? null,
     orchestrationNodeId: subject.orchestrationNodeId ?? null,
