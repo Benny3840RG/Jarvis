@@ -347,6 +347,56 @@ describe("lifecycle quotes in the daily brief", () => {
     assert.equal(reconciled.quotes[0]?.status, "sent");
   });
 
+  it("keeps when and to whom the current revision was sent, and its valid-until", async () => {
+    const register = await readLifecycleQuoteRegister(
+      repositoryFor([snapshot()]),
+      deliveryRepository([
+        deliveryAttempt({ completedAt: Date.parse("2026-11-20T03:00:00Z") }),
+        deliveryAttempt({
+          deliveryAttemptId: "delivery-2",
+          recipient: "later@example.com",
+          completedAt: Date.parse("2026-11-25T03:00:00Z"),
+        }),
+        deliveryAttempt({
+          deliveryAttemptId: "delivery-3",
+          recipient: "failed@example.com",
+          status: "failed",
+          completedAt: Date.parse("2026-11-30T03:00:00Z"),
+        }),
+      ]),
+    );
+    assert.deepEqual(register.summaries[0]?.sent, {
+      at: "2026-11-25T03:00:00.000Z",
+      to: "later@example.com",
+      source: "jarvis",
+    });
+    assert.equal(register.summaries[0]?.validUntil, "2026-11-01");
+  });
+
+  it("dates a reconciled send by when it was reconciled", async () => {
+    const register = await readLifecycleQuoteRegister(
+      repositoryFor([snapshot()]),
+      deliveryRepository([
+        deliveryAttempt({
+          status: "reconciled",
+          reconciledOutcome: "succeeded",
+          completedAt: undefined,
+          reconciledAt: Date.parse("2026-11-21T00:00:00Z"),
+        }),
+      ]),
+    );
+    assert.equal(register.summaries[0]?.sent?.at, "2026-11-21T00:00:00.000Z");
+  });
+
+  it("carries no send on a row without a succeeded receipt", async () => {
+    const register = await readLifecycleQuoteRegister(
+      repositoryFor([snapshot()]),
+      deliveryRepository([deliveryAttempt({ status: "failed" })]),
+    );
+    assert.equal(register.summaries[0]?.sent, undefined);
+    assert.equal(register.quotes[0]?.status, "draft");
+  });
+
   it("fails closed when a listed quote has no matching snapshot", async () => {
     const row = snapshot();
     await assert.rejects(
