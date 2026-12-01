@@ -129,6 +129,7 @@
     "@nestjs/platform-fastify": {
       "fastify": "$fastify"
     },
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.10",
+    "ws": "^8.23.1"
   }
 }
