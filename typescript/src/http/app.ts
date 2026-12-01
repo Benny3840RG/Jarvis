@@ -120,6 +120,11 @@ import {
 import { evaluateRemoteGatewayRequest } from "./remoteGateway.js";
 import { createOidcVerifier, type OidcVerifier } from "./oidcVerifier.js";
 import { JarvisHttpModule } from "./jarvisHttpModule.js";
+import {
+  createLimitsReader,
+  createModelBudgetReaderFromEnv,
+  type LimitsReader,
+} from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
 import { FileHaltStore, HALT_FILE_BASENAME } from "../security/haltControl.js";
 import {
@@ -205,6 +210,7 @@ export type CreateJarvisHttpAppOptions = (
    * does not depend on environment variables shared with other cases.
    */
   httpRateLimit?: HttpRateLimitConfig;
+  limits?: LimitsReader;
   /**
    * Fingerprint read model captured at process start. Tests inject this so a
    * fixture token never has to live in `process.env`.
@@ -438,7 +444,19 @@ export async function createJarvisHttpApp(
   });
   const httpRateLimit =
     options.httpRateLimit ?? resolveHttpRateLimitConfig(process.env, remoteGateway);
-  await registerHttpRateLimit(adapter.getInstance(), httpRateLimit);
+  const httpRateObserver = await registerHttpRateLimit(adapter.getInstance(), httpRateLimit);
+  const voiceConversation =
+    options.voiceConversation === undefined
+      ? resolvedVoiceConversation.service
+      : options.voiceConversation;
+  const limits =
+    options.limits ??
+    createLimitsReader({
+      http: httpRateObserver,
+      voice: voiceConversation,
+      modelBudget:
+        usesEnvironment && providerName === "convex" ? createModelBudgetReaderFromEnv() : null,
+    });
   if (remoteGateway !== undefined) {
     adapter.getInstance().addHook("onRequest", async (request, reply) => {
       const contentLengthHeader = request.headers["content-length"];
@@ -582,10 +600,8 @@ export async function createJarvisHttpApp(
           // into the spoken-confirmation path — never dispatched directly (#567).
           interpretNaturalLanguage: true,
         }),
-      voiceConversation:
-        options.voiceConversation === undefined
-          ? resolvedVoiceConversation.service
-          : options.voiceConversation,
+      voiceConversation,
+      limits,
       voiceConversationStatus: resolvedVoiceConversation.status,
       securityHaltStatus:
         options.securityHaltStatus ??

@@ -20,6 +20,8 @@ import type { QuoteDeliveryRepository } from "../quotes/quoteDeliveryRepository.
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import { resolveReminderTimezone } from "../reminders/due.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
+import type { LimitsReader } from "../settings/limits/liveLimits.js";
+import type { HudLimitsChip } from "../mcp/jarvisApiClient.js";
 import type { HttpAppConfig } from "./config.js";
 import type { SystemStatusService } from "./systemStatusService.js";
 
@@ -47,6 +49,8 @@ export type HudSnapshotSources = {
   activity: ActivityEventReader | null;
   liveWork: DevelopmentLiveWorkSource | null;
   credentials: CredentialsRuntime;
+  /** Settings → Limits reader; only its NOW chip rides on the snapshot. */
+  limits?: LimitsReader | null;
   toolActions: ToolActionService | null;
 };
 
@@ -66,6 +70,16 @@ async function readApprovals(service: ToolActionService | null): Promise<HudAppr
  * A failed inbox read is `null`. A missing activity or live-work source is the
  * same unavailable body those HTTP routes already return.
  */
+/** The NOW chip only. A failed read is UNKNOWN, never OK. */
+async function readLimitsChip(reader: LimitsReader): Promise<HudLimitsChip> {
+  try {
+    const { nowChip } = await reader();
+    return { state: nowChip.state, label: nowChip.label };
+  } catch {
+    return { state: "UNKNOWN", label: "Limits · UNKNOWN" };
+  }
+}
+
 export async function readHudSnapshot(input: HudSnapshotSources): Promise<DashboardSnapshot> {
   const timezone = resolveReminderTimezone(input.config.timezone);
   const now = Date.now();
@@ -127,6 +141,7 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
     liveWork,
     credentials: input.credentials.status,
     approvals: await readApprovals(input.toolActions),
+    ...(input.limits ? { limits: await readLimitsChip(input.limits) } : {}),
     counts: {
       activeTasks: tasks.filter((task) => !task.completed).length,
       completedTasks: tasks.filter((task) => task.completed).length,

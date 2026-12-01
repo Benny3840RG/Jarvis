@@ -52,6 +52,11 @@ export type ReminderRequestUpdate = {
   due?: { text: string; timezone?: string } | null;
 };
 
+export type HudLimitsChip = {
+  state: "OK" | "WARN" | "STOPPED" | "UNKNOWN" | "NO LIMIT";
+  label: string;
+};
+
 export type DashboardSnapshot = {
   status: SystemStatus;
   tasks: PublicTask[];
@@ -74,6 +79,8 @@ export type DashboardSnapshot = {
    * snapshot reads this; the MCP dashboard omits it, which the HUD shows as unknown.
    */
   approvals?: HudApprovalsSummary;
+  /** Settings → Limits NOW chip. Only the loopback HUD snapshot reads this. */
+  limits?: HudLimitsChip;
   counts: {
     activeTasks: number;
     completedTasks: number;

@@ -81,6 +81,7 @@ import { ToolActionController } from "./toolActionController.js";
 import { TotalityController } from "./totalityController.js";
 import { VoiceController } from "./voiceController.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
+import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
 import type { VoiceConversationStatus } from "../voice/voiceConversationFactory.js";
 import type { VoiceDirectWriter } from "../voice/voiceDirectWrite.js";
@@ -115,6 +116,7 @@ import {
   HTTP_MEMORY_CHANGE_SETS,
   HTTP_PERSISTENCE,
   HTTP_PROVIDER_NAME,
+  HTTP_LIMITS,
   HTTP_RECONCILIATION_HEALTH,
   HTTP_EXTERNAL_RECONCILIATION_READ_STORE,
   HTTP_TOOL_ACTIONS,
@@ -164,6 +166,7 @@ export type JarvisHttpModuleOptions = {
   ownerDecisions: OwnerDecisionService;
   voiceSessionRegistry: VoiceSessionRegistry;
   voiceConversation: VoiceConversationService | null;
+  limits: LimitsReader;
   voiceConversationStatus: VoiceConversationStatus;
   /** `nolan sec halt` read model for `GET /api/v1/status` (#839). */
   securityHaltStatus: () => Promise<SecurityHaltStatus>;
@@ -251,6 +254,7 @@ export class JarvisHttpModule {
         { provide: HTTP_DANGER_ZONE, useValue: options.dangerZone },
         { provide: HTTP_OWNER_DECISIONS, useValue: options.ownerDecisions },
         { provide: HTTP_PROVIDER_NAME, useValue: options.providerName },
+        { provide: HTTP_LIMITS, useValue: options.limits },
         {
           provide: PersistenceSettingsService,
           useFactory: (

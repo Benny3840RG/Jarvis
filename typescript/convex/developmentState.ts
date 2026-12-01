@@ -28,7 +28,7 @@ import { findLatestDevelopmentEvidence } from "./developmentEvidence.js";
 import { evaluateOmegaCompletion } from "../src/omega/policy.js";
 import type { OmegaCompletionInput } from "../src/omega/policy.js";
 import { resolveTrustedModelProfile } from "../src/development/modelResourceGovernance.js";
-import { consumeModelInvocationBudget } from "./rateLimits.js";
+import { consumeModelInvocationBudget, readModelInvocationUsage } from "./rateLimits.js";
 import { collectBounded, requireOwner } from "./authHelpers.js";
 import {
   developmentActorRefValidator,
@@ -757,6 +757,23 @@ export const listPage = query({
       .paginate(args.paginationOpts);
     return { page, isDone, continueCursor };
   },
+});
+
+/**
+ * Settings → Limits: the model-invocation budget per trusted provider (calls
+ * used in the current window and its cap). Read-only; consumes nothing.
+ */
+export const modelInvocationUsage = query({
+  args: { serviceToken: v.string() },
+  returns: v.array(
+    v.object({
+      provider: v.string(),
+      used: v.number(),
+      limit: v.number(),
+      periodMs: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => readModelInvocationUsage(ctx, requireOwner(args.serviceToken)),
 });
 
 export const listEvents = query({
