@@ -127,6 +127,22 @@ describe("Focus DEV STATUS plate", () => {
     );
   });
 
+  it("says when GitHub's rate limit is spent and when it comes back", () => {
+    const { api } = load({});
+    const limited = {
+      ...dev,
+      main: null,
+      ci: null,
+      openPullRequests: null,
+      error: "GitHub rate limit reached",
+      rateLimitedUntil: "2026-12-02T02:30:00Z",
+    };
+    assert.match(
+      api.devSummary(limited, api.devReadings(limited, null, NOW)),
+      /^UNKNOWN · GitHub rate limit, back \S/,
+    );
+  });
+
   it("reads relative ages plainly", () => {
     const { api } = load({});
     assert.equal(api.relativeAge("2026-12-02T01:59:50Z", NOW), "just now");

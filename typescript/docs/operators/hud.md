@@ -118,7 +118,11 @@ title, not on the plate.
   These come from unauthenticated read-only GETs on fixed paths of the public
   repository. They go through the GitHub read plane's egress guard
   (`guardedGitHubFetch`: `api.github.com:443` only, redirects refused) and are
-  cached for 5 minutes, which is at most 36 calls an hour. No credential is used.
+  cached for 5 minutes. No credential is used. GitHub allows 60 unauthenticated
+  calls an hour per address, shared with anything else on the same connection,
+  so repeat reads send `If-None-Match` and reuse the cached body on a `304`,
+  which GitHub does not count. If the limit is still spent, the plate says
+  "GitHub rate limit, back <time>" and no call is made until GitHub's reset time.
 - **AUX Telemetry**: temperature, fan, memory, disk, power and uptime from
   `/proc` and `/sys`. A sensor the host lacks reads `no sensor`.
 - **Tactical Overlay**: inbox item titles; it does not invent facility names.
