@@ -55,7 +55,13 @@ describe("Team Board HUD", () => {
   });
 
   it("does not add widget write paths for delete or approval", () => {
-    assert.doesNotMatch(widget, /delete_task|delete_reminder|innerHTML/);
+    assert.doesNotMatch(widget, /innerHTML/);
+    // Owner request (1 Dec 2026): Delete and Dismiss exist, but only behind the
+    // two-tap confirm button, never as a one-tap write.
+    const deletes = [...widget.matchAll(/callTool\("(delete_task|delete_reminder)"/g)];
+    assert.equal(deletes.length, 2);
+    assert.match(widget, /function deleteTaskButton\([^)]*\) \{ return confirmButton\(/);
+    assert.match(widget, /function dismissReminderButton\([^)]*\) \{ return confirmButton\(/);
     assert.doesNotMatch(widget, /approve_tool_action|reject_tool_action|\/approve|\/execute/);
     assert.doesNotMatch(widget, /JARVIS_APPROVAL_TOKEN\s*=/);
     assert.match(widget, /does not approve, reject, or execute/);

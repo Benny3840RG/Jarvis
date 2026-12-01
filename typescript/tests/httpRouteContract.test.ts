@@ -74,6 +74,9 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /api/v1/settings/general",
   "GET /api/v1/settings/persistence",
   "GET /api/v1/quotes/{quoteId}",
+  // The HUD's Delete (task) and Dismiss (reminder) buttons (owner request, 1 Dec 2026).
+  "DELETE /api/v1/tasks/{taskId}",
+  "DELETE /api/v1/reminders/{reminderId}",
 ]);
 
 function unusedPersistence(): PersistenceProvider {
@@ -226,6 +229,8 @@ describe("HTTP route contract", () => {
       ["/api/v1/settings/general", "get"],
       ["/api/v1/settings/persistence", "get"],
       ["/api/v1/quotes/{quoteId}", "get"],
+      ["/api/v1/tasks/{taskId}", "delete"],
+      ["/api/v1/reminders/{reminderId}", "delete"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

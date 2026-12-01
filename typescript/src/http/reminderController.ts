@@ -251,6 +251,8 @@ export class ReminderController {
     }
   }
 
+  // The HUD page's Dismiss button (owner request, 1 Dec 2026): loopback, same-origin only.
+  @LocalLoopbackRoute()
   @Delete(":reminderId")
   async remove(@Param("reminderId") reminderId: string) {
     try {

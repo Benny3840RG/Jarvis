@@ -348,6 +348,8 @@ test("a stale digest, a moved subject and an expired request are refused", async
     manifest,
     ledger: unprobedLedger,
     approvalConfigured: () => true,
+    // The fixed test clock: the fixture's request expires 2026-12-01.
+    clock: () => NOW,
   });
   assert.equal((await unprobed.inspect()).subjectVerification, "none");
   await assert.rejects(
