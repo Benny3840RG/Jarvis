@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 
-import { ConvexDevelopmentLiveWorkSource } from "../src/persistence/convexDevelopmentLiveWork.js";
+import {
+  ConvexDevelopmentLiveWorkSource,
+  developmentStateFunctions,
+  LIVE_WORK_AMBIGUOUS_REASON,
+  openMissionLabel,
+} from "../src/persistence/convexDevelopmentLiveWork.js";
 import type { ConvexClientLike } from "../src/persistence/convexPersistence.js";
 import { readLiveWorkPipeline } from "../src/development/liveWork.js";
 
@@ -66,7 +72,7 @@ describe("Convex live-work projection validation", () => {
     for (const [error, expected] of [
       [
         new ConvexError({ code: "DEVELOPMENT_LIVE_WORK_AMBIGUOUS", detail: "SECRET" }),
-        "Multiple Development subjects are active; live work is ambiguous.",
+        LIVE_WORK_AMBIGUOUS_REASON,
       ],
       [new Error("SECRET"), "Live-work state is temporarily unavailable."],
     ] as const) {
@@ -85,6 +91,89 @@ describe("Convex live-work projection validation", () => {
         { status: "unavailable", reason: expected },
       );
     }
+  });
+
+  it("lists the still-open missions behind an ambiguous read, newest first", async () => {
+    const queried: unknown[] = [];
+    const client: ConvexClientLike = {
+      query: (async (fn: unknown, args: unknown) => {
+        queried.push(args);
+        if (getFunctionName(fn as never) === getFunctionName(developmentStateFunctions.liveWork)) {
+          throw new ConvexError({ code: "DEVELOPMENT_LIVE_WORK_AMBIGUOUS" });
+        }
+        assert.equal(
+          getFunctionName(fn as never),
+          getFunctionName(developmentStateFunctions.listRecent),
+        );
+        return [
+          {
+            subjectId: "github-development:o/r:550",
+            state: "REPAIR_REQUIRED",
+            updatedAt: 1_000,
+            ownerId: "SECRET",
+          },
+          { subjectId: "github-development:o/r:493", state: "COMPLETE", updatedAt: 3_000 },
+          {
+            subjectId: "github-development:o/r:838",
+            state: "VERIFYING",
+            updatedAt: 2_000,
+            fencingToken: 9,
+          },
+        ];
+      }) as ConvexClientLike["query"],
+      mutation: async () => {
+        throw new Error("Unexpected mutation");
+      },
+    };
+    const result = await readLiveWorkPipeline({
+      source: new ConvexDevelopmentLiveWorkSource(client, "test-token"),
+    });
+    assert.deepEqual(result, {
+      status: "unavailable",
+      reason: LIVE_WORK_AMBIGUOUS_REASON,
+      openMissions: [
+        {
+          subjectId: "github-development:o/r:838",
+          label: "#838",
+          state: "VERIFYING",
+          updatedAt: new Date(2_000).toISOString(),
+        },
+        {
+          subjectId: "github-development:o/r:550",
+          label: "#550",
+          state: "REPAIR_REQUIRED",
+          updatedAt: new Date(1_000).toISOString(),
+        },
+      ],
+    });
+    assert.ok(!JSON.stringify(result).includes("SECRET"));
+    assert.deepEqual(queried, [{ serviceToken: "test-token" }, { serviceToken: "test-token" }]);
+  });
+
+  it("drops a malformed open-mission listing instead of guessing", async () => {
+    const client: ConvexClientLike = {
+      query: (async (fn: unknown) => {
+        if (getFunctionName(fn as never) === getFunctionName(developmentStateFunctions.liveWork)) {
+          throw new ConvexError({ code: "DEVELOPMENT_LIVE_WORK_AMBIGUOUS" });
+        }
+        return [{ subjectId: "a", state: "NOT_A_STATE", updatedAt: 1 }];
+      }) as ConvexClientLike["query"],
+      mutation: async () => {
+        throw new Error("Unexpected mutation");
+      },
+    };
+    assert.deepEqual(
+      await readLiveWorkPipeline({
+        source: new ConvexDevelopmentLiveWorkSource(client, "test-token"),
+      }),
+      { status: "unavailable", reason: LIVE_WORK_AMBIGUOUS_REASON },
+    );
+  });
+
+  it("labels GitHub issue subjects by number and bounds anything else", () => {
+    assert.equal(openMissionLabel("github-development:Benny3840RG/Jarvis:838"), "#838");
+    assert.equal(openMissionLabel("mission-1"), "mission-1");
+    assert.equal(openMissionLabel("x".repeat(60)), `${"x".repeat(39)}…`);
   });
 
   it("fails closed on malformed state, bounds, timestamps and readiness", async () => {

@@ -148,6 +148,33 @@ describe("Operations inbox / activity timeline / integration health HUD wiring",
     assert.equal(sourceList.children.length, 2);
   });
 
+  it("shows inbox due dates as readable dates, not raw ISO timestamps", () => {
+    const h = harness();
+    runInboxRenderers(
+      {
+        inbox: {
+          generatedAt: "2026-12-01T00:00:00.000Z",
+          items: [
+            {
+              itemId: "maintenance-overdue:a",
+              kind: "maintenance-overdue",
+              severity: "elevated",
+              title: "Angle grinder",
+              explanation:
+                "Service was due 2026-07-12T13:06:55.930Z and has not been recorded since.",
+            },
+          ],
+          sources: [],
+        },
+        activity: null,
+      },
+      h,
+    );
+    const row = h.registry.get("inbox-item-list")!.children[0]!;
+    const meta = row.children[1]!.textContent;
+    assert.match(meta, /^Service was due 1[23] July? 2026 and has not been recorded since\.$/);
+  });
+
   it("reports the inbox as unavailable rather than an empty list when the fetch itself failed", () => {
     const h = harness();
     const state = { inbox: null, activity: null };
