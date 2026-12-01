@@ -6618,6 +6618,79 @@
         }
       }
     },
+    "/api/v1/development/missions/{subjectId}/abort": {
+      "post": {
+        "operationId": "abortDevelopmentMission",
+        "summary": "Close a stale development mission (owner only)",
+        "description": "Moves one non-terminal Development subject to ABORTED through the governed DEV_TRANSITION_ANY_ACTIVE_TO_ABORTED transition. Requires the service token (never loopback-public) and, separately, the owner approval token in the body, checked on the server. The reason is recorded as abort evidence. Refused with 409 when the mission is already closed, or is INDETERMINATE or READY_TO_MERGE, where an abort could hide an unknown or in-flight merge. Not exposed as an MCP tool: run `npm run mission:close` yourself.",
+        "tags": ["Operations"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": false,
+            "idempotentHint": false
+          }
+        },
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopmentMissionAbortRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The mission is now ABORTED.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentMissionAbortResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProblemResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/development/live-work": {
       "get": {
         "operationId": "getDevelopmentLiveWork",
@@ -17377,6 +17450,42 @@
                   }
                 }
               }
+            }
+          }
+        }
+      },
+      "DevelopmentMissionAbortRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["approvalToken", "reason"],
+        "properties": {
+          "approvalToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "writeOnly": true
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "DevelopmentMissionAbortResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subjectId", "from", "state", "subjectVersion"],
+            "properties": {
+              "subjectId": { "type": "string" },
+              "from": { "type": "string" },
+              "state": { "type": "string", "enum": ["ABORTED"] },
+              "subjectVersion": { "type": "integer", "minimum": 0 }
             }
           }
         }

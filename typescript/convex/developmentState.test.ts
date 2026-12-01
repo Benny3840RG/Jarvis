@@ -496,6 +496,52 @@ describe("developmentState.listEvents", () => {
   });
 });
 
+describe("developmentState.commit owner abort", () => {
+  function abortArgs(overrides: Record<string, unknown> = {}) {
+    return {
+      serviceToken: SERVICE_TOKEN,
+      subjectId: "mission-1",
+      eventId: "abort-1",
+      requestId: "abort-1",
+      correlationId: "abort-1",
+      transitionId: "DEV_TRANSITION_ANY_ACTIVE_TO_ABORTED" as const,
+      to: "ABORTED" as const,
+      requestedBy: { actorType: "operator" as const, actorId: "approval-token-holder" },
+      committedBy: { actorType: "controller" as const, actorId: "development-controller" },
+      effectPayload: { abortAuthority: "owner-approval-token", abortReason: "Issue closed." },
+      expectedSubjectVersion: 0,
+      ...overrides,
+    };
+  }
+
+  it("closes a stale mission and records the reason as evidence", async () => {
+    const t = harness();
+    await seedSubject(t, { state: "VERIFYING" });
+    const outcome = await t.mutation(api.developmentState.commit, abortArgs());
+    expect(outcome.kind).toBe("COMMITTED");
+    expect(outcome.subject.state).toBe("ABORTED");
+  });
+
+  it("refuses an abort without the owner marker and from a merge that may be in flight", async () => {
+    const t = harness();
+    await seedSubject(t, { state: "VERIFYING" });
+    const unmarked = await t.mutation(
+      api.developmentState.commit,
+      abortArgs({ effectPayload: { abortReason: "x" } }),
+    );
+    expect(unmarked.kind).toBe("REJECTED");
+    expect(unmarked.reasons).toContain("ABORT_AUTHORITY_REQUIRED");
+    expect(unmarked.subject.state).toBe("VERIFYING");
+
+    const merging = harness();
+    await seedSubject(merging, { state: "READY_TO_MERGE" });
+    const refused = await merging.mutation(api.developmentState.commit, abortArgs());
+    expect(refused.kind).toBe("REJECTED");
+    expect(refused.reasons).toContain("ABORT_WOULD_HIDE_EXTERNAL_EFFECT");
+    expect(refused.subject.state).toBe("READY_TO_MERGE");
+  });
+});
+
 describe("developmentState.commit", () => {
   it("derives the active lease and mission scope from existing durable orchestration records", async () => {
     const t = harness();

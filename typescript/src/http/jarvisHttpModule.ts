@@ -29,6 +29,7 @@ import type { ExternalReconciliationReadStore } from "../reconciliation/external
 import type { RuntimeReconciliationHealth } from "../reconciliation/runtimeReconciliationHost.js";
 import type { ActivityEventReader } from "../operations/activityTimeline.js";
 import type { DevelopmentLiveWorkSource } from "../development/liveWork.js";
+import type { DevelopmentMissionAborter } from "../development/missionAbort.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import {
   createPersistenceSettingsService,
@@ -44,6 +45,7 @@ import { SituationController } from "./situationController.js";
 import { ApprovalsPageController } from "./approvalsPageController.js";
 import type { OwnerDecisionService } from "../ownerGate/ownerDecisionService.js";
 import { DevelopmentLiveWorkController } from "./developmentLiveWorkController.js";
+import { DevelopmentMissionController } from "./developmentMissionController.js";
 import { BusinessSettingsController } from "./businessSettingsController.js";
 import { EnquiryController } from "./enquiryController.js";
 import { InvoiceController } from "./invoiceController.js";
@@ -107,6 +109,7 @@ import {
   HTTP_NOTE_STORE,
   HTTP_ACTIVITY_EVENTS,
   HTTP_DEVELOPMENT_LIVE_WORK,
+  HTTP_DEVELOPMENT_MISSIONS,
   HTTP_DANGER_ZONE,
   HTTP_OWNER_DECISIONS,
   HTTP_MEMORY_CHANGE_SETS,
@@ -155,6 +158,7 @@ export type JarvisHttpModuleOptions = {
   noteStore: NoteStore;
   activityEventReader: ActivityEventReader | null;
   developmentLiveWorkSource: DevelopmentLiveWorkSource | null;
+  developmentMissionAborter: DevelopmentMissionAborter | null;
   credentials: CredentialsRuntime;
   dangerZone: DangerZoneService;
   ownerDecisions: OwnerDecisionService;
@@ -206,6 +210,7 @@ export class JarvisHttpModule {
         OperationsInboxController,
         ActivityTimelineController,
         DevelopmentLiveWorkController,
+        DevelopmentMissionController,
         DangerZoneController,
         OwnerDecisionController,
         SituationController,
@@ -242,6 +247,7 @@ export class JarvisHttpModule {
           provide: HTTP_DEVELOPMENT_LIVE_WORK,
           useValue: options.developmentLiveWorkSource,
         },
+        { provide: HTTP_DEVELOPMENT_MISSIONS, useValue: options.developmentMissionAborter },
         { provide: HTTP_DANGER_ZONE, useValue: options.dangerZone },
         { provide: HTTP_OWNER_DECISIONS, useValue: options.ownerDecisions },
         { provide: HTTP_PROVIDER_NAME, useValue: options.providerName },
