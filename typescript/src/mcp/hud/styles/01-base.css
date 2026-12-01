@@ -639,7 +639,6 @@
       .next-caption { margin: 0; padding: 0 12px 8px; color: var(--muted); font-size: 13px; }
       #focus-queue .priority-row { min-height: var(--touch); }
       #focus-queue .priority-row strong { font-size: 16px; }
-      .crew-detail { margin: 0; padding: 12px 14px 16px; color: var(--muted); font-size: 14px; line-height: 1.4; }
       #approvals-source { padding: 0 12px 12px; }
       .footer { font-size: 12px; min-height: 40px; }
       @media (min-width: 1400px) {
@@ -685,7 +684,7 @@
       @media (max-width: 780px) {
         .bezel { border-width: 8px; border-radius: 0; }
         .shell { padding: 16px 12px 24px; }
-        .left-core, .left-priorities, #panel-crew, .right-rail, .bottom-band { display: block; }
+        .left-core, .left-priorities, .right-rail, .bottom-band { display: block; }
         .right-rail, .bottom-band { display: grid; grid-template-columns: 1fr; }
         .hud-grid { display: flex; flex-direction: column; gap: 12px; }
         .workspace { order: -1; min-height: 0; }

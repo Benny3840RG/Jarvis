@@ -22,6 +22,7 @@ import { resolveReminderTimezone } from "../reminders/due.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import type { HudLimitsChip } from "../mcp/jarvisApiClient.js";
+import type { HudHostTelemetry } from "./hostTelemetry.js";
 import type { HttpAppConfig } from "./config.js";
 import type { SystemStatusService } from "./systemStatusService.js";
 
@@ -51,6 +52,8 @@ export type HudSnapshotSources = {
   credentials: CredentialsRuntime;
   /** Settings → Limits reader; only its NOW chip rides on the snapshot. */
   limits?: LimitsReader | null;
+  /** Live readings from the machine NOLAN runs on (Focus gauges, AUX TELEMETRY). */
+  host?: (() => Promise<HudHostTelemetry>) | null;
   toolActions: ToolActionService | null;
 };
 
@@ -77,6 +80,15 @@ async function readLimitsChip(reader: LimitsReader): Promise<HudLimitsChip> {
     return { state: nowChip.state, label: nowChip.label };
   } catch {
     return { state: "UNKNOWN", label: "Limits · UNKNOWN" };
+  }
+}
+
+/** A failed host read is left off the snapshot, which the HUD shows as UNKNOWN. */
+async function readHost(read: () => Promise<HudHostTelemetry>): Promise<HudHostTelemetry | null> {
+  try {
+    return await read();
+  } catch {
+    return null;
   }
 }
 
@@ -130,6 +142,7 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
   const liveWork = input.liveWork
     ? await readLiveWorkPipeline({ source: input.liveWork })
     : { status: "unavailable" as const, reason: LIVE_WORK_UNAVAILABLE };
+  const host = input.host ? await readHost(input.host) : null;
   return {
     status: await input.status.inspect(),
     tasks,
@@ -142,6 +155,7 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
     credentials: input.credentials.status,
     approvals: await readApprovals(input.toolActions),
     ...(input.limits ? { limits: await readLimitsChip(input.limits) } : {}),
+    ...(host ? { host } : {}),
     counts: {
       activeTasks: tasks.filter((task) => !task.completed).length,
       completedTasks: tasks.filter((task) => task.completed).length,

@@ -34,7 +34,7 @@ describe("HUD declutter", () => {
     assert.match(viewMarkup("systems"), /id="provider-reachability"/);
     assert.match(viewMarkup("systems"), /id="activity-list"/);
     assert.match(viewMarkup("systems"), /id="approvals-stage"/);
-    assert.match(viewMarkup("livework"), /id="panel-crew" data-hud-panel="crew"/);
+    assert.doesNotMatch(viewMarkup("livework"), /id="panel-crew"/);
   });
 
   it("opens command capture as a drawer from any view", () => {

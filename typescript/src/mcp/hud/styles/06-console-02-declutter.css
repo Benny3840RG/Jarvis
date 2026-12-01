@@ -69,13 +69,12 @@
         .livework-view {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           grid-template-rows: minmax(0, 0.8fr) auto minmax(0, 1fr);
-          grid-template-areas: "mission pipeline" "details details" "events crew";
+          grid-template-areas: "mission pipeline" "details details" "events events";
           gap: 9px; padding: 9px; align-content: stretch; height: 100%; overflow: hidden;
         }
         .livework-view > .panel:nth-child(1) { grid-area: mission; }
         .livework-view > .panel:nth-child(2) { grid-area: pipeline; }
         .livework-view > :has(#livework-details) { grid-area: details; }
-        .livework-view > #panel-crew { grid-area: crew; }
         .livework-view > :has(#livework-events) { grid-area: events; }
         .livework-view #livework-details { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); }
         .livework-view > .panel { overflow-y: auto; }

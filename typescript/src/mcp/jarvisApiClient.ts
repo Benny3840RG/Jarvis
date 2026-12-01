@@ -81,11 +81,36 @@ export type DashboardSnapshot = {
   approvals?: HudApprovalsSummary;
   /** Settings → Limits NOW chip. Only the loopback HUD snapshot reads this. */
   limits?: HudLimitsChip;
+  /** Live host readings for the Focus gauges. Only the loopback HUD snapshot reads this. */
+  host?: HudHostTelemetry;
   counts: {
     activeTasks: number;
     completedTasks: number;
     reminders: number;
   };
+};
+
+/**
+ * Readings from the machine NOLAN runs on, for the HUD Focus gauges and the
+ * AUX TELEMETRY plate. Every field is read live; a sensor this host does not
+ * expose is `null` (shown as "no sensor"), never a guessed number.
+ */
+export type HudHostTelemetry = {
+  readAt: string;
+  /** 1-minute load average as a share of CPU cores, clamped to 0–100. */
+  cpu: { percent: number; load1: number; cores: number };
+  /** Used = total − available (MemAvailable on Linux). */
+  memory: { percent: number; usedBytes: number; totalBytes: number };
+  /** Hottest CPU/board thermal reading, °C. */
+  temperatureC: number | null;
+  fanRpm: number | null;
+  disk: { percent: number; freeBytes: number; totalBytes: number } | null;
+  power: {
+    source: "ac" | "battery" | null;
+    batteryPercent: number | null;
+    batteryStatus: string | null;
+  };
+  uptimeSeconds: number;
 };
 
 export type HudApprovalsSummary =
