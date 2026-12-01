@@ -576,6 +576,46 @@ function omegaGateReasons(
  * as the canonical rejection reason — this evaluator never accumulates
  * multiple reason codes for one request.
  */
+/**
+ * Abort can never hide an unreconciled external effect: from INDETERMINATE a
+ * merge outcome is still unknown, and from READY_TO_MERGE a merge may be in
+ * flight, so both stay refused until reconciliation moves them on.
+ */
+export const ABORT_REFUSED_STATES: readonly DevelopmentState[] = [
+  "INDETERMINATE",
+  "READY_TO_MERGE",
+];
+
+/** Marker an owner-approved abort carries; the HTTP route checks the approval token before sending it. */
+export const OWNER_ABORT_AUTHORITY = "owner-approval-token";
+
+export const MAX_ABORT_REASON_LENGTH = 500;
+
+/**
+ * `deterministic_abort_safety_gate`: the registry's `abort_authority_present`
+ * and `no_unreconciled_external_effect_can_be_hidden_by_abort` gates, with
+ * `abort_reason` as required evidence.
+ */
+function abortGateReason(
+  definition: TransitionDefinition,
+  request: TransitionRequest,
+): string | undefined {
+  if (definition.evaluator !== "deterministic_abort_safety_gate") return undefined;
+  if (ABORT_REFUSED_STATES.includes(request.from)) return "ABORT_WOULD_HIDE_EXTERNAL_EFFECT";
+  if (request.effectPayload?.abortAuthority !== OWNER_ABORT_AUTHORITY) {
+    return "ABORT_AUTHORITY_REQUIRED";
+  }
+  const reason = request.effectPayload?.abortReason;
+  if (
+    typeof reason !== "string" ||
+    reason.trim().length === 0 ||
+    reason.length > MAX_ABORT_REASON_LENGTH
+  ) {
+    return "ABORT_REASON_REQUIRED";
+  }
+  return undefined;
+}
+
 export function evaluateDevelopmentTransition(request: TransitionRequest): TransitionEvaluation {
   const definition = DEVELOPMENT_TRANSITIONS[request.transitionId] as
     TransitionDefinition | undefined;
@@ -610,6 +650,9 @@ export function evaluateDevelopmentTransition(request: TransitionRequest): Trans
 
   const approvalReason = approvalGateReason(definition, request);
   if (approvalReason) return rejected(request, approvalReason);
+
+  const abortReason = abortGateReason(definition, request);
+  if (abortReason) return rejected(request, abortReason);
 
   if (
     request.expectedSubjectVersion !== undefined &&

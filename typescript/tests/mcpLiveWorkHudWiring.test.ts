@@ -188,6 +188,10 @@ describe("Live Work HUD runtime wiring", () => {
     assert.equal(list.children.length, 2);
     assert.match(flattenText(list.children[0]!), /#838 Repair required · last moved 15 Nov 2026/);
     assert.match(flattenText(list.children[1]!), /#552 Verifying/);
+    assert.match(
+      h.byId("livework-close-hint").textContent,
+      /npm run mission:close -- 838 552 --reason/,
+    );
   });
   it("leaves the open-mission list empty and the full pipeline visible while a mission runs", () => {
     const quiet = render({ status: "ready", pipeline: null });

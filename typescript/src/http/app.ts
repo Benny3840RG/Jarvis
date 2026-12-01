@@ -70,6 +70,10 @@ import type { ActivityEventReader } from "../operations/activityTimeline.js";
 import { createDevelopmentLiveWorkSourceFromEnv } from "../development/liveWorkFactory.js";
 import type { DevelopmentLiveWorkSource } from "../development/liveWork.js";
 import {
+  createDevelopmentMissionAborterFromEnv,
+  type DevelopmentMissionAborter,
+} from "../development/missionAbort.js";
+import {
   createPersistenceFromEnv,
   resolvePersistenceProviderName,
   type PersistenceProvider,
@@ -179,6 +183,7 @@ export type CreateJarvisHttpAppOptions = (
   noteStore?: NoteStore;
   activityEventReader?: ActivityEventReader | null;
   developmentLiveWorkSource?: DevelopmentLiveWorkSource | null;
+  developmentMissionAborter?: DevelopmentMissionAborter | null;
   dangerZone?: DangerZoneService;
   /** Owner decision queue (#801). Defaults to the reviewed manifest. */
   ownerDecisions?: OwnerDecisionService;
@@ -340,6 +345,12 @@ export async function createJarvisHttpApp(
       ? options.developmentLiveWorkSource
       : usesEnvironment
         ? createDevelopmentLiveWorkSourceFromEnv()
+        : null;
+  const developmentMissionAborter =
+    options.developmentMissionAborter !== undefined
+      ? options.developmentMissionAborter
+      : usesEnvironment
+        ? createDevelopmentMissionAborterFromEnv()
         : null;
   const businessSettingsStore =
     options.businessSettingsStore ??
@@ -530,6 +541,7 @@ export async function createJarvisHttpApp(
       noteStore,
       activityEventReader,
       developmentLiveWorkSource,
+      developmentMissionAborter,
       credentials,
       dangerZone:
         options.dangerZone ??
