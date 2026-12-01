@@ -594,7 +594,10 @@ async function runScenario(cdp, html, fixtureName, viewport, outputDir) {
       await inspect("#current-task");
       await inspect(".queue-panel .panel-header h3");
       await inspect("#dev-status");
-      await inspect("#data-list .empty");
+      await inspect("#dev-merge-value");
+      await inspect("#src-store-value");
+      await inspect("#src-feeds-value");
+      await inspect("#data-sources-state");
       for (const selector of [
         "#predictor-state",
         "#waveform-state",

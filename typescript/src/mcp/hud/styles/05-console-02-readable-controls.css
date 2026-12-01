@@ -125,6 +125,10 @@
           flex: 0 0 auto;
           min-height: min-content;
         }
+        /* The column scrolls, so reading rows keep their full height instead of shrinking to nothing. */
+        body[data-console-view="focus"] .console-deck .col-right .status-rows {
+          flex: 0 0 auto;
+        }
         body[data-console-view="focus"] .col-left > .plate:last-child {
           flex: 0 0 auto;
           min-height: min-content;

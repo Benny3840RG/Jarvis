@@ -98,6 +98,10 @@
       .aux-row .aux-text > b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none; }
       .aux-row[data-state="unknown"] .slot { opacity: 0.35; box-shadow: none; }
       .aux-row[data-state="unknown"] .aux-text > b { color: rgba(214, 196, 160, 0.55); }
+      /* Reading values: room for the glyphs so the 10px text is never cut at its top or bottom. */
+      .src-rows { padding-top: 2px; }
+      .aux-rows .aux-text { line-height: 1.35; }
+      .aux-rows .aux-text > b { padding: 1px 1px 1px 0; line-height: 1.5; }
       .aux-row[data-state="ok"] .check { background: rgba(120, 220, 140, 0.75); border-color: rgba(140, 230, 160, 0.9); }
       .aux-row[data-state="warn"] .slot { background: radial-gradient(circle at 35% 30%, #ffd27a, #8a5a10 70%); box-shadow: 0 0 6px rgba(255, 190, 60, 0.7); }
       .aux-row[data-state="warn"] .aux-text > b { color: #ffc65a; }

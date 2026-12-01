@@ -10,19 +10,7 @@ const source = widget.match(
 
 const NOW = Date.parse("2026-12-02T02:00:00Z");
 const STALE_MS = 45_000;
-const KEYS = [
-  "store",
-  "tasks",
-  "reminders",
-  "quotes",
-  "inbox",
-  "activity",
-  "approvals",
-  "quotesend",
-  "github",
-  "network",
-  "host",
-];
+const KEYS = ["store", "tasks", "reminders", "quotes", "inbox", "activity", "approvals", "feeds"];
 type Rows = Record<string, { text: string; state: string }>;
 type Api = {
   dataSourceReadings(state: unknown, now: number, staleMs: number): Rows;
@@ -99,11 +87,8 @@ describe("HUD DATA LIST shows every source the HUD reads", () => {
     assert.deepEqual(rows.inbox, { text: "1 item", state: "ok" });
     assert.deepEqual(rows.activity, { text: "last 30 min ago", state: "ok" });
     assert.deepEqual(rows.approvals, { text: "1 waiting", state: "ok" });
-    assert.deepEqual(rows.quotesend, { text: "not commissioned", state: "unknown" });
-    assert.deepEqual(rows.github, { text: "read · 2 min ago", state: "ok" });
-    assert.deepEqual(rows.network, { text: "read · 10 s ago", state: "ok" });
-    assert.deepEqual(rows.host, { text: "read · 5 s ago", state: "ok" });
-    assert.equal(api.dataSourcesSummary(state, rows, NOW), "All 10 live sources healthy · 4 s ago");
+    assert.deepEqual(rows.feeds, { text: "3 of 3 fresh", state: "ok", look: [] });
+    assert.equal(api.dataSourcesSummary(state, rows, NOW), "All 8 live sources healthy · 4 s ago");
   });
 
   it("is UNKNOWN before the first snapshot, never healthy", () => {
@@ -135,9 +120,11 @@ describe("HUD DATA LIST shows every source the HUD reads", () => {
     const rows = api.dataSourceReadings(state, NOW, STALE_MS);
     assert.deepEqual(rows.store, { text: "unreachable", state: "bad" });
     assert.deepEqual(rows.inbox, { text: "read failed", state: "bad" });
-    assert.deepEqual(rows.github, { text: "unreachable", state: "bad" });
-    assert.deepEqual(rows.network, { text: "stale · 10 min ago", state: "warn" });
-    assert.equal(rows.quotesend!.state, "unknown");
+    assert.deepEqual(rows.feeds, {
+      text: "github unreachable +1",
+      state: "bad",
+      look: ["GITHUB", "NETWORK"],
+    });
     assert.equal(
       api.dataSourcesSummary(state, rows, NOW),
       "Check STORE, INBOX, GITHUB, NETWORK · 4 s ago",
@@ -160,8 +147,27 @@ describe("HUD DATA LIST shows every source the HUD reads", () => {
     delete state.development;
     const { api } = load(state);
     const rows = api.dataSourceReadings(state, NOW, STALE_MS);
-    assert.deepEqual(rows.host, { text: "not read here", state: "unknown" });
+    assert.deepEqual(rows.feeds, { text: "not read here", state: "unknown", look: [] });
     assert.equal(api.dataSourcesSummary(state, rows, NOW), "All 7 live sources healthy · 4 s ago");
+  });
+
+  it("treats a store that needs no authentication as healthy", () => {
+    const state = healthy();
+    (state.status as { provider: Record<string, string> }).provider.authentication = "not-required";
+    const { api } = load(state);
+    assert.deepEqual(api.dataSourceReadings(state, NOW, STALE_MS).store, {
+      text: "convex · healthy",
+      state: "ok",
+    });
+  });
+
+  it("names a single stale live feed", () => {
+    const state = healthy();
+    state.host = { readAt: "2026-12-02T01:55:00Z" };
+    const { api } = load(state);
+    const rows = api.dataSourceReadings(state, NOW, STALE_MS);
+    assert.deepEqual(rows.feeds, { text: "host stale · 5 min ago", state: "warn", look: ["HOST"] });
+    assert.equal(api.dataSourcesSummary(state, rows, NOW), "Check HOST · 4 s ago");
   });
 
   it("renders every row and the summary tag", () => {
@@ -170,10 +176,10 @@ describe("HUD DATA LIST shows every source the HUD reads", () => {
     api.renderDataSources(NOW);
     assert.equal(elements.get("src-tasks-value")!.textContent, "1 open task");
     assert.equal(elements.get("src-store")!.attrs.get("data-state"), "ok");
-    assert.equal(elements.get("src-quotesend")!.attrs.get("data-state"), "unknown");
+    assert.equal(elements.get("src-feeds-value")!.textContent, "3 of 3 fresh");
     assert.equal(
       elements.get("data-sources-state")!.textContent,
-      "All 10 live sources healthy · 4 s ago",
+      "All 8 live sources healthy · 4 s ago",
     );
   });
 

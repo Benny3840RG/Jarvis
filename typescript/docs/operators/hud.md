@@ -103,12 +103,11 @@ title, not on the plate.
 - **System Overview**: layer readiness, persistence reachability and `zState`,
   as words rather than invented percents.
 - **Data List**: one row per source the HUD reads (store, tasks, reminders,
-  quotes, inbox, activity, approvals, quote send, GitHub, network, host), with
-  whether its last read worked and how fresh it is. Snapshot rows turn amber
-  once the snapshot is older than 45 s; GitHub, network and host readings turn
-  amber at 15 min, 90 s and 90 s. Red means the read failed. A source this view
-  does not carry reads "not read here". Quote send shows the `quote-delivery`
-  integration status and is never counted as unhealthy.
+  quotes, inbox, activity, approvals), with whether its last read worked and how
+  fresh it is. A last LIVE FEEDS row reports whether the cached GitHub, network
+  and host readings are fresh (amber after 15 min, 90 s and 90 s). Snapshot rows
+  turn amber once the snapshot is older than 45 s, and red means the read failed.
+  A source this view does not carry reads "not read here".
 - **Tiles**: active tasks, reminders and inbox item count.
 - **Network Integrity**: internet (TCP connect to `1.1.1.1:443`), Convex (TCP
   connect to the `CONVEX_URL` host), Wi-Fi quality and signal
