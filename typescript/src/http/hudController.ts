@@ -15,6 +15,7 @@ import type { QuoteDeliveryRepository } from "../quotes/quoteDeliveryRepository.
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { HttpAppConfig } from "./config.js";
+import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { PublicRoute } from "./publicRoute.js";
@@ -25,6 +26,7 @@ import {
   HTTP_ASSET_STORE,
   HTTP_CREDENTIALS,
   HTTP_DEVELOPMENT_LIVE_WORK,
+  HTTP_LIMITS,
   HTTP_ENQUIRY_STORE,
   HTTP_ERRAND_STORE,
   HTTP_INVOICE_STORE,
@@ -73,6 +75,9 @@ export class HudController {
     @Optional()
     @Inject(HTTP_TOOL_ACTIONS)
     private readonly toolActions?: ToolActionService | null,
+    @Optional()
+    @Inject(HTTP_LIMITS)
+    private readonly limits?: LimitsReader,
   ) {}
 
   @PublicRoute()
@@ -108,6 +113,7 @@ export class HudController {
       liveWork: this.liveWork,
       credentials: this.credentials,
       toolActions: this.toolActions ?? null,
+      limits: this.limits ?? null,
     });
   }
 }

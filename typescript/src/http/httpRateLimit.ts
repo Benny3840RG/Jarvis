@@ -89,6 +89,19 @@ export class FailClosedRateLimitStore {
     );
   }
 
+  /** Highest request count in any live window, and how many callers are over `max`. */
+  usage(timeWindow: number, max: number): { peak: number; overLimit: number } {
+    const now = this.now();
+    let peak = 0;
+    let overLimit = 0;
+    for (const bucket of this.buckets.values()) {
+      if (bucket.iterationStartMs + Math.max(timeWindow, bucket.ttl) <= now) continue;
+      peak = Math.max(peak, bucket.current);
+      if (bucket.current > max) overLimit += 1;
+    }
+    return { peak, overLimit };
+  }
+
   private pruneExpired(now: number, timeWindow: number): void {
     for (const [key, bucket] of this.buckets) {
       if (bucket.iterationStartMs + timeWindow <= now) this.buckets.delete(key);
@@ -159,16 +172,49 @@ function retryAfterSeconds(header: ReturnType<FastifyReply["getHeader"]>): numbe
   return undefined;
 }
 
+/** Read-only view of the live HTTP request-rate windows for Settings → Limits. */
+export class HttpRateLimitObserver {
+  readonly #stores = new Set<FailClosedRateLimitStore>();
+
+  constructor(
+    readonly max: number,
+    readonly timeWindowMs: number,
+  ) {}
+
+  attach(store: FailClosedRateLimitStore): void {
+    this.#stores.add(store);
+  }
+
+  usage(): { peak: number; overLimit: number; max: number; timeWindowMs: number } {
+    let peak = 0;
+    let overLimit = 0;
+    for (const store of this.#stores) {
+      const reading = store.usage(this.timeWindowMs, this.max);
+      peak = Math.max(peak, reading.peak);
+      overLimit += reading.overLimit;
+    }
+    return { peak, overLimit, max: this.max, timeWindowMs: this.timeWindowMs };
+  }
+}
+
 export async function registerHttpRateLimit(
   fastify: FastifyInstance,
   config: HttpRateLimitConfig,
-): Promise<void> {
+): Promise<HttpRateLimitObserver> {
   const maxKeys = config.maxKeys ?? HTTP_RATE_LIMIT_MAX_KEYS;
+  const observer = new HttpRateLimitObserver(config.max, config.timeWindowMs);
   // The plugin constructs a custom store with its global options object, which
   // does not carry `cache`. Keep the cap on the instance explicitly.
   class BoundedRateLimitStore extends FailClosedRateLimitStore {
     constructor(options: RateLimitStoreOptions = {}) {
       super({ ...options, cache: options.cache ?? maxKeys });
+      observer.attach(this);
+    }
+
+    override child(routeOptions: object): FailClosedRateLimitStore {
+      const store = super.child(routeOptions);
+      observer.attach(store);
+      return store;
     }
   }
   await fastify.register(rateLimit, {
@@ -192,4 +238,5 @@ export async function registerHttpRateLimit(
     if (seconds < 1) reply.header("retry-after", "1");
     return payload;
   });
+  return observer;
 }

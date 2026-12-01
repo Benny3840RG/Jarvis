@@ -88,3 +88,6 @@
       }
       /* The mission card's text sat flush against (and clipped by) the panel edge. */
       #view-livework .livework-view > .panel:first-child > :not(.panel-header) { margin-inline: 14px; }
+      /* Limits NOW chip follows the worst enforced limit. */
+      .limits-now[data-state="WARN"] { border-color: var(--brass, #d7a15f); color: var(--brass, #d7a15f); }
+      .limits-now[data-state="STOPPED"] { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }

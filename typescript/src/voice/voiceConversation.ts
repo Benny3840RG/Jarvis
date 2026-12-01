@@ -94,6 +94,7 @@ export class VoiceConversationService {
   readonly #historyLimit: number;
   readonly #clock: () => number;
   readonly #calls: number[] = [];
+  #lastRateLimitedAt: number | null = null;
   readonly #contexts = new WeakMap<VoiceSession, SessionContext>();
 
   constructor(options: VoiceConversationOptions) {
@@ -143,7 +144,10 @@ export class VoiceConversationService {
     }
     if (context.controller) return { status: "unavailable", reason: "rate-limited" };
     if (input.signal?.aborted) return { status: "unavailable", reason: "unavailable" };
-    if (!this.#reserveCall()) return { status: "unavailable", reason: "rate-limited" };
+    if (!this.#reserveCall()) {
+      this.#lastRateLimitedAt = this.#clock();
+      return { status: "unavailable", reason: "rate-limited" };
+    }
     const activeContext = context;
     const controller = new AbortController();
     activeContext.controller = controller;
@@ -190,6 +194,9 @@ export class VoiceConversationService {
     } finally {
       if (activeContext.controller === controller) activeContext.controller = undefined;
     }
+    if (result.status === "unavailable" && result.reason === "rate-limited") {
+      this.#lastRateLimitedAt = this.#clock();
+    }
     if (!stillLive()) return { status: "unavailable", reason: "unavailable" };
     // Attempt count outranks every reasoner outcome (provider-error, unavailable, order).
     if (attempts.length > 1) return { status: "unavailable", reason: "tool-limit" };
@@ -222,6 +229,22 @@ export class VoiceConversationService {
       Math.max(0, activeContext.messages.length - this.#historyLimit),
     );
     return decision;
+  }
+
+  /**
+   * Voice-brain call budget for Settings → Limits: calls in the last hour, the
+   * hourly cap, and when a turn was last refused for rate (the local budget or
+   * the provider's own 429). Process-local, like the budget itself.
+   */
+  usage(): { used: number; limit: number; windowMs: number; lastRateLimitedAt: number | null } {
+    const now = this.#clock();
+    while (this.#calls.length && this.#calls[0]! <= now - 3_600_000) this.#calls.shift();
+    return {
+      used: this.#calls.length,
+      limit: this.#maxCallsPerHour,
+      windowMs: 3_600_000,
+      lastRateLimitedAt: this.#lastRateLimitedAt,
+    };
   }
 
   #reserveCall(): boolean {

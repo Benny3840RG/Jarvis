@@ -802,15 +802,16 @@
                   <div class="settings-panel" data-settings-panel="limits" id="view-limits">
                     <div class="settings-layout">
                       <h2>Limits</h2>
-                      <p class="settings-banner" role="status">Limits are not durably enforced yet. The quota store is pending Benny's choice. This page is a read model only. Partial OK.</p>
-                      <p class="settings-status">UNKNOWN. Remaining is not invented.</p>
+                      <p class="settings-banner" role="status">Enforced now shows the limits Jarvis really enforces, with live usage. The quota types below have no quota set: no quota store has been chosen. Read-only. Partial OK.</p>
+                      <p class="settings-status" id="limits-settings-status">UNKNOWN until the first reading. Usage is never invented.</p>
                       <p>Operator only. There is no team-admin path. The NOW chip on this console is not editable.</p>
+                      <p>Enforced now: HTTP request rate per caller, voice brain calls per hour, and development model calls per provider. Open Limits for live usage.</p>
                       <ul>
-                        <li>API / provider rate — Soft UNKNOWN — Hard No hard stop — Reset period Unknown</li>
-                        <li>Concurrency — Soft UNKNOWN — Hard No hard stop — Reset period Unknown</li>
-                        <li>Storage / backup — Soft UNKNOWN — Hard No hard stop — Reset period Unknown</li>
-                        <li>Retention — Soft UNKNOWN — Hard No hard stop — Reset period Unknown</li>
-                        <li>Delivery — Soft UNKNOWN — Hard No hard stop — Reset period Unknown</li>
+                        <li>API / provider rate — NO LIMIT — No hard stop — No quota set</li>
+                        <li>Concurrency — NO LIMIT — No hard stop — No quota set</li>
+                        <li>Storage / backup — NO LIMIT — No hard stop — No quota set</li>
+                        <li>Retention — NO LIMIT — No hard stop — No quota set</li>
+                        <li>Delivery — NO LIMIT — No hard stop — No quota set</li>
                       </ul>
                       <p class="settings-actions"><a href="/settings/limits">Open Limits</a></p>
                     </div>

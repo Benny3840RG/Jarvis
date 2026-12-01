@@ -2,6 +2,7 @@ import { PERSISTENCE_BACKUP_HREF } from "../dangerZone/confirm.js";
 import {
   CHANGE_LIMIT_PHRASE,
   LIMITS_PAGE_HREF,
+  type EnforcedLimit,
   type ProviderQuotaReadModel,
   type ProviderQuotaResource,
 } from "./readModel.js";
@@ -14,16 +15,30 @@ function escapeHtml(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
+function amount(value: number | null): string {
+  return value === null ? "Unknown" : String(value);
+}
+
+function enforcedCard(limit: EnforcedLimit): string {
+  return `<article class="card" id="${escapeHtml(limit.id)}" data-enforced="${escapeHtml(limit.id)}">
+    <h2>${escapeHtml(limit.title)}</h2>
+    <p class="status"><span class="chip" data-chip="${escapeHtml(limit.chip)}">${escapeHtml(limit.chip)}</span></p>
+    <dl>
+      <dt>Used</dt><dd>${escapeHtml(amount(limit.used))}</dd>
+      <dt>Limit</dt><dd>${escapeHtml(amount(limit.limit))}</dd>
+      <dt>Reset period</dt><dd>${escapeHtml(limit.resetPeriod)}</dd>
+    </dl>
+    <p>${escapeHtml(limit.detail)}</p>
+  </article>`;
+}
+
 function resourceCard(resource: ProviderQuotaResource): string {
   return `<article class="card" id="${escapeHtml(resource.id)}" data-resource="${escapeHtml(resource.id)}">
     <h2>${escapeHtml(resource.title)}</h2>
     <p class="status"><span class="kind">Soft</span> <span class="chip" data-chip="${escapeHtml(resource.chip)}">${escapeHtml(resource.chip)}</span></p>
     <p class="status"><span class="kind">Hard</span> <span class="hard-stop">${escapeHtml(resource.hardStop)}</span></p>
     <dl>
-      <dt>Used</dt><dd>Unknown</dd>
-      <dt>Limit</dt><dd>Unknown</dd>
-      <dt>Remaining</dt><dd>Unknown</dd>
-      <dt>Reset period</dt><dd>${escapeHtml(resource.resetPeriod)}</dd>
+      <dt>Limit</dt><dd>No quota set</dd>
     </dl>
     <h3>If a hard stop is hit</h3>
     <p>${escapeHtml(resource.hitHard)}</p>
@@ -73,6 +88,7 @@ export const SETTINGS_PAGE_STYLE = `
  * blast radius and then refuses to save.
  */
 export function renderLimitsPage(model: ProviderQuotaReadModel): string {
+  const enforced = model.enforcedLimits.map((limit) => enforcedCard(limit)).join("\n");
   const cards = model.resources.map((resource) => resourceCard(resource)).join("\n");
   return `<!doctype html>
 <html lang="en-AU">
@@ -95,9 +111,11 @@ export function renderLimitsPage(model: ProviderQuotaReadModel): string {
     </nav>
     <h1>Limits</h1>
     <p class="banner" role="status">${escapeHtml(model.banner)}</p>
-    <p class="lede">Operator only. There is no team-admin path. The console shows one NOW chip, ${escapeHtml(model.nowChip.label)}. That chip is not editable.</p>
-    <p class="status">Chip states: OK, WARN, STOPPED, UNKNOWN, NO LIMIT. The store is unread, so every resource is UNKNOWN. Remaining is not invented.</p>
-    <p class="status">Reset period ${escapeHtml(model.resetPeriod)}.</p>
+    <p class="lede">Operator only. There is no team-admin path. The console shows one NOW chip, ${escapeHtml(model.nowChip.label)}: the worst of the limits enforced now. That chip is not editable.</p>
+    <p class="status">Chip states: OK below 80% of a cap, WARN from 80%, STOPPED at the cap, UNKNOWN when a reading fails, NO LIMIT where no quota is set. Usage is never invented.</p>
+    <h2>Enforced now</h2>
+    ${enforced || '<p class="note">No limits are being read on this runtime.</p>'}
+    <h2>No quota set</h2>
     ${cards}
     <section class="card">
       <h2>Not on this page</h2>
@@ -109,7 +127,7 @@ export function renderLimitsPage(model: ProviderQuotaReadModel): string {
     </section>
     <dialog id="change-limit" data-confirm="${escapeHtml(CHANGE_LIMIT_PHRASE)}">
       <h2>Change limit</h2>
-      <p>Changing a limit does not save. The durable quota store is pending. Nothing is enforced.</p>
+      <p>Changing a limit does not save. No quota store has been chosen, so these quotas are not set or enforced.</p>
       <h3>If a hard stop is hit</h3>
       <ul>
         <li>New provider calls, overlapping work, backup writes, retention expiry, or delivery sends for that resource would be refused.</li>
@@ -145,7 +163,7 @@ export function renderLimitsPage(model: ProviderQuotaReadModel): string {
     input.addEventListener("input", () => { submit.disabled = input.value !== phrase; });
     submit.addEventListener("click", () => {
       if (input.value !== phrase) return;
-      result.textContent = "Not saved. Durable quota store is pending. Nothing was enforced.";
+      result.textContent = "Not saved. No quota store has been chosen. Nothing was enforced.";
     });
   </script>
 </body>

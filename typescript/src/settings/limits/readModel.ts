@@ -1,8 +1,11 @@
 /**
  * Settings → Limits read model.
  *
- * Benny has not selected a durable quota store. This module does not read or
- * write Convex, JSON, or environment limits, and it does not invent usage.
+ * Two parts. "Enforced now" lists the limits Jarvis really enforces today
+ * (HTTP request rate, the voice-brain call budget, the store's model-call
+ * budget) with live usage read from where they are enforced. The provider
+ * quota types below have no quota set: no durable quota store has been chosen,
+ * so they are a known absence (NO LIMIT), never invented usage.
  */
 
 export const LIMITS_PAGE_HREF = "/settings/limits" as const;
@@ -54,7 +57,7 @@ export type ProviderQuotaResource = {
   softLabel: "Soft";
   hardLabel: "Hard";
   hardStop: "No hard stop";
-  chip: "UNKNOWN";
+  chip: "NO LIMIT";
   used: null;
   limit: null;
   remaining: null;
@@ -71,9 +74,21 @@ export type NowChip = {
   label: string;
 };
 
+/** A limit Jarvis enforces today, read from where it is enforced. */
+export type EnforcedLimit = {
+  id: string;
+  title: string;
+  chip: QuotaChipState;
+  used: number | null;
+  limit: number | null;
+  resetPeriod: string;
+  detail: string;
+};
+
 export type ProviderQuotaReadModel = {
   store: "unread";
   enforced: false;
+  enforcedLimits: readonly EnforcedLimit[];
   partial: "Partial OK";
   operatorOnly: true;
   banner: string;
@@ -91,10 +106,10 @@ const SEVERITY: Record<QuotaChipState, number> = {
 };
 
 const CHANGE_LIMIT_COPY =
-  "Changing this limit is not saved. The durable quota store is pending Benny's choice. Nothing is enforced.";
+  "Changing this limit is not saved. No quota store has been chosen, so no quota is set or enforced for it.";
 
 export const LIMITS_STORE_BANNER =
-  "Limits are not durably enforced yet. The quota store is pending Benny's choice. This page is a read model only. Partial OK.";
+  "Enforced now shows the limits Jarvis really enforces, with live usage. The quota types below have no quota set: no quota store has been chosen. This page is read-only. Partial OK.";
 
 /**
  * One HUD projection. Fail closed: STOPPED outranks UNKNOWN, then WARN, then OK.
@@ -118,15 +133,20 @@ export function projectNowChip(states: readonly QuotaChipState[]): NowChip {
   };
 }
 
-/** No durable store is selected, so every provider quota stays unread. */
-export function readProviderQuotaLimits(): ProviderQuotaReadModel {
+/**
+ * The provider quota types have no quota set (NO LIMIT). The NOW chip is the
+ * worst state across the enforced limits; with none it is UNKNOWN.
+ */
+export function readProviderQuotaLimits(
+  enforcedLimits: readonly EnforcedLimit[] = [],
+): ProviderQuotaReadModel {
   const resources: ProviderQuotaResource[] = PROVIDER_QUOTA_RESOURCES.map((resource) => ({
     id: resource.id,
     title: resource.title,
     softLabel: "Soft",
     hardLabel: "Hard",
     hardStop: "No hard stop",
-    chip: "UNKNOWN",
+    chip: "NO LIMIT",
     used: null,
     limit: null,
     remaining: null,
@@ -141,7 +161,97 @@ export function readProviderQuotaLimits(): ProviderQuotaReadModel {
     operatorOnly: true,
     banner: LIMITS_STORE_BANNER,
     resetPeriod: "Unknown",
+    enforcedLimits,
     resources,
-    nowChip: projectNowChip(resources.map((resource) => resource.chip)),
+    nowChip: projectNowChip(enforcedLimits.map((limit) => limit.chip)),
   };
+}
+
+const WARN_RATIO = 0.8;
+
+/** OK below 80% of the cap, WARN from 80%, STOPPED at or over the cap. */
+export function usageState(used: number, limit: number): QuotaChipState {
+  if (limit <= 0) return "UNKNOWN";
+  if (used >= limit) return "STOPPED";
+  if (used >= limit * WARN_RATIO) return "WARN";
+  return "OK";
+}
+
+function period(ms: number): string {
+  if (ms % 3_600_000 === 0)
+    return ms === 3_600_000 ? "Rolling hour" : `Every ${ms / 3_600_000} hours`;
+  if (ms % 60_000 === 0) return ms === 60_000 ? "Every minute" : `Every ${ms / 60_000} minutes`;
+  return `Every ${Math.round(ms / 1000)} seconds`;
+}
+
+export function httpRateLimitEntry(reading: {
+  peak: number;
+  overLimit: number;
+  max: number;
+  timeWindowMs: number;
+}): EnforcedLimit {
+  return {
+    id: "http-request-rate",
+    title: "HTTP request rate (per caller)",
+    chip: reading.overLimit > 0 ? "STOPPED" : usageState(reading.peak, reading.max),
+    used: reading.peak,
+    limit: reading.max,
+    resetPeriod: period(reading.timeWindowMs),
+    detail:
+      reading.overLimit > 0
+        ? `${reading.overLimit} caller${reading.overLimit === 1 ? " is" : "s are"} over the limit right now and get "Too Many Requests".`
+        : `The busiest caller has made ${reading.peak} of ${reading.max} requests in this window.`,
+  };
+}
+
+const RECENT_RATE_LIMIT_MS = 10 * 60_000;
+
+export function voiceBrainEntry(
+  reading: { used: number; limit: number; windowMs: number; lastRateLimitedAt: number | null },
+  now: number,
+): EnforcedLimit {
+  let chip = usageState(reading.used, reading.limit);
+  const recent =
+    reading.lastRateLimitedAt !== null && now - reading.lastRateLimitedAt < RECENT_RATE_LIMIT_MS;
+  if (recent && chip === "OK") chip = "WARN";
+  const when =
+    reading.lastRateLimitedAt === null
+      ? "No voice turn has been refused for rate since Jarvis started."
+      : `A voice turn was last refused for rate at ${new Date(reading.lastRateLimitedAt).toISOString().slice(11, 16)} UTC.`;
+  return {
+    id: "voice-brain-calls",
+    title: "Voice brain calls",
+    chip,
+    used: reading.used,
+    limit: reading.limit,
+    resetPeriod: period(reading.windowMs),
+    detail: `${reading.used} of ${reading.limit} model calls used in the last hour. ${when}`,
+  };
+}
+
+export function modelBudgetEntries(
+  rows: ReadonlyArray<{ provider: string; used: number; limit: number; periodMs: number }> | null,
+): EnforcedLimit[] {
+  if (rows === null) {
+    return [
+      {
+        id: "model-calls",
+        title: "Development model calls",
+        chip: "UNKNOWN",
+        used: null,
+        limit: null,
+        resetPeriod: "Unknown",
+        detail: "The store's model-call budget could not be read.",
+      },
+    ];
+  }
+  return rows.map((row) => ({
+    id: `model-calls-${row.provider}`,
+    title: `Development model calls · ${row.provider}`,
+    chip: usageState(row.used, row.limit),
+    used: row.used,
+    limit: row.limit,
+    resetPeriod: period(row.periodMs),
+    detail: `${row.used} of ${row.limit} development model calls used in this window, enforced by the store.`,
+  }));
 }

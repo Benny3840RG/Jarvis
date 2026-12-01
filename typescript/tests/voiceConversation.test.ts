@@ -472,3 +472,36 @@ it("classifies a lone malformed request provider-error and any second request to
   );
   assert.equal(reads, 1);
 });
+
+it("reports its hourly call budget and when a turn was last refused for rate", async () => {
+  let now = 10_000;
+  const service = new VoiceConversationService({
+    reasoner: { reply: async () => ({ status: "answered", reply: "Hello." }) },
+    maxCallsPerHour: 2,
+    clock: () => now,
+  });
+  assert.deepEqual(service.usage(), {
+    used: 0,
+    limit: 2,
+    windowMs: 3_600_000,
+    lastRateLimitedAt: null,
+  });
+  await service.respond({ session: session(), transcript: "one" });
+  await service.respond({ session: session(), transcript: "two" });
+  assert.equal(service.usage().used, 2);
+  now += 5;
+  assert.deepEqual(await service.respond({ session: session(), transcript: "three" }), {
+    status: "unavailable",
+    reason: "rate-limited",
+  });
+  assert.equal(service.usage().lastRateLimitedAt, now);
+  now += 3_600_001;
+  assert.equal(service.usage().used, 0);
+
+  const providerLimited = new VoiceConversationService({
+    reasoner: { reply: async () => ({ status: "unavailable", reason: "rate-limited" }) },
+    clock: () => 42,
+  });
+  await providerLimited.respond({ session: session(), transcript: "hi" });
+  assert.equal(providerLimited.usage().lastRateLimitedAt, 42);
+});

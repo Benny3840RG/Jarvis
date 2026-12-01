@@ -2,8 +2,9 @@ import { RateLimiter } from "@convex-dev/rate-limiter";
 import type { ComponentApi } from "@convex-dev/rate-limiter/_generated/component.js";
 import { ConvexError } from "convex/values";
 
+import { MODEL_PROFILES } from "../src/development/modelResourceGovernance.js";
 import { components } from "./_generated/api.js";
-import type { MutationCtx } from "./_generated/server.js";
+import type { MutationCtx, QueryCtx } from "./_generated/server.js";
 
 const MODEL_INVOCATION_LIMIT = "modelInvocation";
 const DEFAULT_MODEL_INVOCATION_RATE = 120;
@@ -97,4 +98,32 @@ export async function consumeModelInvocationBudget(
     name: MODEL_INVOCATION_LIMIT,
     retryAfter: status.retryAfter,
   });
+}
+
+/**
+ * Read-only model-invocation budget for Settings → Limits: per trusted
+ * provider, calls used in the current window and the window's cap. Reading
+ * consumes nothing.
+ */
+export async function readModelInvocationUsage(
+  ctx: QueryCtx,
+  ownerId: string,
+): Promise<Array<{ provider: string; used: number; limit: number; periodMs: number }>> {
+  const config = modelInvocationLimitConfig();
+  const providers = [...new Set(MODEL_PROFILES.map((profile) => profile.provider))].sort();
+  const rows = [];
+  for (const provider of providers) {
+    const reading = await rateLimiter.getValue(ctx, MODEL_INVOCATION_LIMIT, {
+      key: `${ownerId}:${provider}`,
+      config,
+    });
+    const remaining = Math.max(0, Math.min(config.rate, Math.floor(reading.value)));
+    rows.push({
+      provider,
+      used: config.rate - remaining,
+      limit: config.rate,
+      periodMs: config.period,
+    });
+  }
+  return rows;
 }
