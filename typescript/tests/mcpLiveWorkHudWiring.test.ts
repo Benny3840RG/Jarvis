@@ -100,9 +100,12 @@ describe("Live Work HUD runtime wiring", () => {
   function render(liveWork: unknown) {
     const h = harness();
     const source = extractSource(/(const LIVE_WORK_KEYS =[\s\S]*?)\n\s+function render\(\)/);
-    const eventSource = extractSource(
-      /(function friendlyTimes\(value\)[^\n]*\n\s+function friendlyActivitySummary\(event\)[^\n]*\n\s+function activityEventRow\(event\)[^\n]*)/,
-    );
+    const eventSource = [
+      extractSource(/(function friendlyTimes\(value\)[^\n]*)/),
+      extractSource(
+        /(function friendlyActivitySummary\(event\)[^\n]*\n\s+function activityEventRow\(event\)[^\n]*)/,
+      ),
+    ].join("\n");
     new Function(
       "document",
       "state",
@@ -196,9 +199,10 @@ describe("Live Work HUD runtime wiring", () => {
     assert.equal(h.byId("livework-open-missions").children.length, 0);
   });
   it("turns raw activity event types and long ids into readable lines", () => {
-    const eventSource = extractSource(
-      /(function friendlyTimes\(value\)[^\n]*\n\s+function friendlyActivitySummary\(event\)[^\n]*)/,
-    );
+    const eventSource = [
+      extractSource(/(function friendlyTimes\(value\)[^\n]*)/),
+      extractSource(/(function friendlyActivitySummary\(event\)[^\n]*)/),
+    ].join("\n");
     const friendly = new Function(`${eventSource}; return friendlyActivitySummary;`)() as (
       event: unknown,
     ) => string;
