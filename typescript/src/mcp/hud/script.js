@@ -194,7 +194,7 @@
             healthCheckInFlight = false;
           }
         }
-        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
+        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) state.host = data.host && typeof data.host === "object" ? data.host : null; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
         window.addEventListener("message", (event) => { if (event.source !== window.parent) return; const message = event.data; if (!message || message.jsonrpc !== "2.0") return; if (typeof message.id === "number") { const waiting = pending.get(message.id); if (!waiting) return; pending.delete(message.id); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; } if (message.method === "ui/notifications/tool-result") update(message.params); }, { passive: true });
         const bridgeReady = (async () => { await request("ui/initialize", { appInfo: { name: "jarvis-dashboard", version: "0.2.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }); notify("ui/notifications/initialized", {}); bridgeInitialised = true; void checkConnectionHealth(true); activity("HUD bridge online", "MCP Apps connection initialised"); })();
         async function callTool(name, args = {}) { await bridgeReady; const result = await request("tools/call", { name, arguments: args }); update(result); return result; }
@@ -745,9 +745,6 @@
           text(source, toolActions.reason || "No proposal list is attached to the dashboard snapshot. This console does not approve, reject, or execute.");
         }
         function renderTeamBoard() {
-          text(byId("crew-status"), "UNKNOWN");
-          text(byId("chip-crew"), "Crew · UNKNOWN");
-          text(byId("crew-detail"), "No crew roster is on this NOLAN. Names are not invented.");
           if (!state.tasksLoaded) text(byId("chip-load"), "Load · UNKNOWN");
           else text(byId("chip-load"), "Load · " + state.counts.activeTasks);
           if (!state.remindersLoaded) text(byId("chip-next"), "Next · UNKNOWN");
@@ -774,6 +771,13 @@
           if (caption) text(caption, "Showing " + shown + " of " + queued);
           renderConsole();
         }
+        function gaugeNeedleTip(percent) { const angle = ((-130 + (260 * Math.max(0, Math.min(100, percent))) / 100) * Math.PI) / 180; return { x2: (80 + 40 * Math.sin(angle)).toFixed(1), y2: (80 - 40 * Math.cos(angle)).toFixed(1) }; }
+        function setGaugeNeedle(id, percent) { const needle = byId(id); if (!needle) return; const tip = percent === null || percent === undefined ? { x2: "57", y2: "113" } : gaugeNeedleTip(percent); needle.setAttribute("x2", tip.x2); needle.setAttribute("y2", tip.y2); }
+        function taskClearance(counts) { const done = Number(counts && counts.completedTasks) || 0; const open = Number(counts && counts.activeTasks) || 0; const total = done + open; return total ? { percent: Math.round((done / total) * 100), done, total } : null; }
+        function formatBytes(bytes) { const gb = bytes / 1024 ** 3; return (gb >= 100 ? String(Math.round(gb)) : gb.toFixed(1)) + " GB"; }
+        function formatUptime(seconds) { const d = Math.floor(seconds / 86400); const h = Math.floor((seconds % 86400) / 3600); const m = Math.floor((seconds % 3600) / 60); return d ? d + " d " + h + " h" : h ? h + " h " + m + " min" : m + " min"; }
+        function auxReadings(host) { if (!host || typeof host !== "object") return null; const level = (value, warn, bad) => (value >= bad ? "bad" : value >= warn ? "warn" : "ok"); const none = { text: "no sensor", state: "unknown" }; const power = host.power || {}; const battery = typeof power.batteryPercent === "number" ? power.batteryPercent : null; let powerReading = none; if (power.source === "ac") powerReading = { text: "Mains" + (battery === null ? "" : " · battery " + battery + "%"), state: "ok" }; else if (power.source === "battery") powerReading = { text: "On battery" + (battery === null ? "" : " " + battery + "%"), state: battery !== null && battery < 10 ? "bad" : "warn" }; else if (battery !== null) powerReading = { text: "Battery " + battery + "%", state: battery < 10 ? "bad" : battery < 20 ? "warn" : "ok" }; return { temp: typeof host.temperatureC === "number" ? { text: host.temperatureC + " °C", state: level(host.temperatureC, 80, 90) } : none, fan: typeof host.fanRpm === "number" ? { text: host.fanRpm + " rpm", state: "ok" } : none, memory: host.memory ? { text: host.memory.percent + "% · " + formatBytes(host.memory.usedBytes) + " of " + formatBytes(host.memory.totalBytes), state: level(host.memory.percent, 85, 95) } : none, disk: host.disk ? { text: host.disk.percent + "% · " + formatBytes(host.disk.freeBytes) + " free", state: level(host.disk.percent, 85, 95) } : none, power: powerReading }; }
+        function renderHostGauges() { const host = state.host && typeof state.host === "object" && state.host.cpu ? state.host : null; text(byId("gauge-load"), host ? host.cpu.percent + "% CPU" : "UNKNOWN"); setGaugeNeedle("gauge-load-needle", host ? host.cpu.percent : null); const cleared = state.tasksLoaded ? taskClearance(state.counts) : null; text(byId("gauge-efficiency"), !state.tasksLoaded ? "UNKNOWN" : cleared ? cleared.done + " of " + cleared.total + " cleared" : "No tasks yet"); setGaugeNeedle("gauge-efficiency-needle", cleared ? cleared.percent : null); const rows = auxReadings(host); ["temp", "fan", "memory", "disk", "power"].forEach((key) => { const reading = rows ? rows[key] : { text: "—", state: "unknown" }; const row = byId("aux-" + key); if (row) row.setAttribute("data-state", reading.state); text(byId("aux-" + key + "-value"), reading.text); }); const warnings = rows ? ["temp", "memory", "disk", "power"].filter((key) => rows[key].state === "warn" || rows[key].state === "bad") : []; text(byId("aux-state"), !host ? "UNKNOWN · no host reading" : (warnings.length ? "Check " + warnings.map((key) => key.toUpperCase()).join(", ") + " · " : "") + "Up " + formatUptime(host.uptimeSeconds)); }
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -854,7 +858,7 @@
           let liveWord = "UNKNOWN";
           if (live && live.status === "unavailable") liveWord = "UNAVAILABLE";
           else if (live && live.pipeline && live.pipeline.state) liveWord = String(live.pipeline.state);
-          else if (live && live.status === "ready") liveWord = "NONE";
+          else if (live && (live.status === "ready" || live.status === "available")) liveWord = "NONE";
           text(byId("analyzer-live"), liveWord);
           const bar = byId("totality-bar");
           if (bar) {
@@ -869,8 +873,7 @@
               text(byId("totality-bar-label"), ready + "/" + layers.length + " layers ready");
             }
           }
-          text(byId("gauge-load"), "UNKNOWN");
-          text(byId("gauge-efficiency"), "UNKNOWN");
+          renderHostGauges();
         }
         // BEGIN voice-console (#567)
         function normalizeVoicePhrase(raw) {
@@ -1627,7 +1630,6 @@
         function seedHudPanels() {
           [
             { id: "readiness", zone: "rail", mount: "ready-layer-count", title: "Readiness" },
-            { id: "crew", zone: "rail", mount: "panel-crew", title: "Crew" },
             { id: "now", zone: "now", mount: "current-task", title: "Now" },
             { id: "next", zone: "next", mount: "focus-queue", title: "Next 3" },
             { id: "ops", zone: "rail", mount: "right-provider", title: "Ops" },

@@ -11,14 +11,12 @@ function extract(marker: string): string {
 }
 
 describe("Team Board HUD", () => {
-  it("keeps the single limits NOW chip and does not invent a crew", () => {
+  it("keeps the single limits NOW chip and shows no crew chip (owner removed it, 2 Dec 2026)", () => {
     assert.deepEqual(
       [...widget.matchAll(/data-now-chip="([^"]+)"/g)].map((match) => match[1]),
       ["limits"],
     );
-    assert.match(widget, /id="chip-crew"/);
-    assert.match(widget, /Crew · UNKNOWN/);
-    assert.match(widget, /Names are not invented/);
+    assert.doesNotMatch(widget, /id="chip-crew"|Crew · UNKNOWN/);
     assert.doesNotMatch(widget, /Maya|Jordan|Alex|Sam/);
     assert.match(widget, /id="hud-backdrop"/);
     assert.match(widget, /data-hud-panel="now"/);

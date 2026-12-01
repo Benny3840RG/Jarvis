@@ -91,3 +91,15 @@
       /* Limits NOW chip follows the worst enforced limit. */
       .limits-now[data-state="WARN"] { border-color: var(--brass, #d7a15f); color: var(--brass, #d7a15f); }
       .limits-now[data-state="STOPPED"] { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }
+
+      /* AUX TELEMETRY: live host readings. The lamp and check follow each reading's state. */
+      .aux-row .aux-text { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; min-width: 0; font-size: 10px; letter-spacing: 0.08em; line-height: 1.1; }
+      .aux-row .aux-text > span { color: rgba(214, 196, 160, 0.72); }
+      .aux-row .aux-text > b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none; }
+      .aux-row[data-state="unknown"] .slot { opacity: 0.35; box-shadow: none; }
+      .aux-row[data-state="unknown"] .aux-text > b { color: rgba(214, 196, 160, 0.55); }
+      .aux-row[data-state="ok"] .check { background: rgba(120, 220, 140, 0.75); border-color: rgba(140, 230, 160, 0.9); }
+      .aux-row[data-state="warn"] .slot { background: radial-gradient(circle at 35% 30%, #ffd27a, #8a5a10 70%); box-shadow: 0 0 6px rgba(255, 190, 60, 0.7); }
+      .aux-row[data-state="warn"] .aux-text > b { color: #ffc65a; }
+      .aux-row[data-state="bad"] .slot { background: radial-gradient(circle at 35% 30%, #ff7a6a, #7a1010 70%); box-shadow: 0 0 6px rgba(255, 60, 40, 0.8); }
+      .aux-row[data-state="bad"] .aux-text > b { color: #ff6a5a; }

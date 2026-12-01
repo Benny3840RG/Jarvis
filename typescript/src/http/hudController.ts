@@ -17,6 +17,7 @@ import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { HttpAppConfig } from "./config.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
+import { nodeHostTelemetryDeps, readHostTelemetry } from "./hostTelemetry.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { PublicRoute } from "./publicRoute.js";
 import { SystemStatusService } from "./systemStatusService.js";
@@ -114,6 +115,7 @@ export class HudController {
       credentials: this.credentials,
       toolActions: this.toolActions ?? null,
       limits: this.limits ?? null,
+      host: () => readHostTelemetry(nodeHostTelemetryDeps()),
     });
   }
 }
