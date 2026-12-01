@@ -344,19 +344,26 @@
                       </div>
                       <div>
                         <h2>NETWORK INTEGRITY</h2>
-                        <p id="network-version" title="Runtime version. No invented integrity percent.">UNKNOWN</p>
+                        <p id="network-version" title="Live reachability from this host: internet, Convex, Wi-Fi, LAN and Tailscale.">UNKNOWN</p>
+                        <div class="status-rows aux-rows net-rows">
+                          <span class="tick-row aux-row" id="net-internet" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>INTERNET</span><b id="net-internet-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                          <span class="tick-row aux-row" id="net-convex" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>CONVEX</span><b id="net-convex-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                          <span class="tick-row aux-row" id="net-wifi" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>WI-FI</span><b id="net-wifi-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                          <span class="tick-row aux-row" id="net-lan" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>LAN</span><b id="net-lan-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                          <span class="tick-row aux-row" id="net-tailscale" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>TAILSCALE</span><b id="net-tailscale-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        </div>
                       </div>
                     </section>
                     <section class="plate">
                       <h2>DEV STATUS</h2>
-                      <div class="status-rows" aria-hidden="true">
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i><i class="check" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i><i class="check" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i><i class="check" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i><i class="check" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i><i class="check" aria-hidden="true"></i></span>
+                      <div class="status-rows aux-rows">
+                        <span class="tick-row aux-row" id="dev-deployed" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>DEPLOYED</span><b id="dev-deployed-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="dev-ci" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>CI ON MAIN</span><b id="dev-ci-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="dev-prs" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>OPEN PRS</span><b id="dev-prs-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="dev-livework" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>LIVE WORK</span><b id="dev-livework-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="dev-merge" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>MERGED</span><b id="dev-merge-value">—</b></span><i class="check" aria-hidden="true"></i></span>
                       </div>
-                      <p id="dev-status">DEVELOPMENT · NOT AUTHORISED</p>
+                      <p id="dev-status" title="GitHub main, its checks and open pull requests, against the commit this NOLAN runs. Read every 5 minutes.">UNKNOWN</p>
                     </section>
                     <section class="plate">
                       <h2>AUX TELEMETRY</h2>

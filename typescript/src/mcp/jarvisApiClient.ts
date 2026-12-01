@@ -83,6 +83,10 @@ export type DashboardSnapshot = {
   limits?: HudLimitsChip;
   /** Live host readings for the Focus gauges. Only the loopback HUD snapshot reads this. */
   host?: HudHostTelemetry;
+  /** DEV STATUS plate. Only the loopback HUD snapshot reads this. */
+  development?: HudDevelopmentStatus;
+  /** NETWORK INTEGRITY plate. Only the loopback HUD snapshot reads this. */
+  network?: HudNetworkTelemetry;
   counts: {
     activeTasks: number;
     completedTasks: number;
@@ -111,6 +115,31 @@ export type HudHostTelemetry = {
     batteryStatus: string | null;
   };
   uptimeSeconds: number;
+};
+
+/** DEV STATUS plate: `main`, its CI and open PRs from GitHub, against the commit this NOLAN runs. */
+export type HudDevelopmentStatus = {
+  repository: string;
+  readAt: string;
+  deployed: { sha: string; matchesMain: boolean | null; behindBy: number | null };
+  main: { sha: string; title: string; committedAt: string } | null;
+  ci: { state: "passing" | "failing" | "running" | "none"; failing: string[] } | null;
+  openPullRequests: number | null;
+  /** Set when GitHub could not be read; the unread fields stay null. */
+  error?: string;
+};
+
+/** NETWORK INTEGRITY plate: live reachability and link readings from the host. */
+export type HudNetworkTelemetry = {
+  readAt: string;
+  internet: { reachable: boolean; ms: number | null };
+  /** Null when persistence is not Convex. */
+  convex: { reachable: boolean; ms: number | null; host: string } | null;
+  /** Null on a wired link or when the host reports no wireless stats. */
+  wifi: { interface: string; qualityPercent: number; signalDbm: number } | null;
+  lan: { interface: string; address: string | null; gateway: string } | null;
+  /** Null when Tailscale is not installed on this host. */
+  tailscale: { up: boolean; address: string | null } | null;
 };
 
 export type HudApprovalsSummary =

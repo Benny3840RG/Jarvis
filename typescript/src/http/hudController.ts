@@ -17,7 +17,19 @@ import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { HttpAppConfig } from "./config.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
+import { guardedGitHubFetch } from "../development/githubReadEgress.js";
+import {
+  cachedReader,
+  DEVELOPMENT_STATUS_TTL_MS,
+  HUD_GITHUB_REPOSITORY,
+  readDevelopmentStatus,
+} from "./developmentStatus.js";
 import { nodeHostTelemetryDeps, readHostTelemetry } from "./hostTelemetry.js";
+import {
+  NETWORK_TELEMETRY_TTL_MS,
+  nodeNetworkTelemetryDeps,
+  readNetworkTelemetry,
+} from "./networkTelemetry.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { PublicRoute } from "./publicRoute.js";
 import { SystemStatusService } from "./systemStatusService.js";
@@ -56,6 +68,23 @@ function loopbackOnly(): JarvisProblem {
 
 @Controller()
 export class HudController {
+  /** Cached per controller: GitHub is read at most every 5 minutes, the network every 15 s. */
+  private readonly developmentStatus = cachedReader(
+    () =>
+      readDevelopmentStatus({
+        // Same egress guard as the GitHub read plane: fixed api.github.com origin, no redirects.
+        fetch: (url, init) => guardedGitHubFetch(globalThis.fetch, url, init),
+        repository: HUD_GITHUB_REPOSITORY,
+        sourceVersion: this.config.sourceVersion,
+        now: () => new Date(),
+      }),
+    DEVELOPMENT_STATUS_TTL_MS,
+  );
+  private readonly networkTelemetry = cachedReader(
+    () => readNetworkTelemetry(nodeNetworkTelemetryDeps()),
+    NETWORK_TELEMETRY_TTL_MS,
+  );
+
   constructor(
     @Inject(HTTP_CREDENTIALS) private readonly credentials: CredentialsRuntime,
     @Inject(SystemStatusService) private readonly status: SystemStatusService,
@@ -116,6 +145,8 @@ export class HudController {
       toolActions: this.toolActions ?? null,
       limits: this.limits ?? null,
       host: () => readHostTelemetry(nodeHostTelemetryDeps()),
+      development: this.developmentStatus,
+      network: this.networkTelemetry,
     });
   }
 }
