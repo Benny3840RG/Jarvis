@@ -399,6 +399,7 @@
           retry.hidden = phase !== "error" && phase !== "not-found";
           retry.onclick = state.selectedQuoteSummary ? () => openQuote(state.selectedQuoteSummary) : null;
           status.classList?.toggle("error",phase === "error" || phase === "not-found");
+          status.classList?.toggle("idle",!phase || phase === "empty");
           if (phase !== "ready" || !quote) {
             const labels = { empty:"SELECT A REGISTER QUOTE",loading:"LOADING QUOTE","not-found":"QUOTE NOT FOUND",error:"QUOTE READ FAILED" };
             text(status,labels[phase] || labels.empty);
@@ -434,16 +435,21 @@
         function inboxHasDegradedSource(inbox) { return inbox.sources.some((source) => source.status === "unavailable" || source.status === "degraded"); }
         function inboxSummaryLabel(inbox) { if (!inbox) return "INBOX UNAVAILABLE"; if (inbox.items.length) return inbox.items.length === 1 ? "1 ITEM NEEDS ATTENTION" : `${inbox.items.length} ITEMS NEED ATTENTION`; return inboxHasDegradedSource(inbox) ? "NO ITEMS FROM AVAILABLE SOURCES" : "NOTHING NEEDS ATTENTION"; }
         function inboxEmptyMessage(inbox) { return inboxHasDegradedSource(inbox) ? "No items from available sources — see source status below for what could not be checked." : "Nothing needs attention right now."; }
-        function inboxItemRow(item) { const row = document.createElement("li"); row.className = "inbox-row"; const head = document.createElement("div"); const sev = document.createElement("span"); sev.className = `sev sev-${item.severity}`; text(sev,item.severity); const title = document.createElement("strong"); text(title,item.title); head.append(sev,title); const meta = document.createElement("small"); text(meta,item.explanation); row.append(head,meta); return row; }
+        function inboxItemRow(item) { const row = document.createElement("li"); row.className = "inbox-row"; const head = document.createElement("div"); const sev = document.createElement("span"); sev.className = `sev sev-${item.severity}`; text(sev,item.severity); const title = document.createElement("strong"); text(title,item.title); head.append(sev,title); const meta = document.createElement("small"); text(meta,friendlyTimes(item.explanation)); row.append(head,meta); return row; }
         function sourceStatusRow(source) { const row = document.createElement("div"); row.className = "source-status-row"; const name = document.createElement("span"); text(name,source.source); const stateChip = document.createElement("span"); stateChip.className = `state ${source.status}`; text(stateChip,source.status); row.append(name,stateChip); return row; }
         function renderInbox() { const inbox = state.inbox; text(byId("inbox-summary"),inboxSummaryLabel(inbox)); const sourceList = byId("inbox-source-list"); sourceList.replaceChildren(); if (!inbox) { fillList(byId("inbox-item-list"),[],() => empty(""),"Operations inbox could not be reached."); return; } fillList(byId("inbox-item-list"),inbox.items,inboxItemRow,inboxEmptyMessage(inbox)); inbox.sources.forEach((source) => sourceList.append(sourceStatusRow(source))); }
-        function activityEventRow(event) { const row = document.createElement("li"); row.className = "activity-row"; const title = document.createElement("strong"); text(title,event.summary); const meta = document.createElement("small"); text(meta,`${event.actor} · ${new Date(event.occurredAt).toLocaleString("en-AU")}`); row.append(title,meta); return row; }
+        function friendlyTimes(value) { return String(value ?? "").replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})\b/g, (stamp) => { const when = new Date(stamp); return Number.isNaN(when.getTime()) ? stamp : when.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }); }); }
+        function friendlyActivitySummary(event) { let summary = String(event.summary ?? ""); if (event.eventType && summary === `${event.eventType} event.`) { const words = String(event.eventType).replace(/[._-]+/g, " ").trim(); if (words) summary = `${words[0].toUpperCase()}${words.slice(1)}.`; } return friendlyTimes(summary.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "$1…").replace(/\b([0-9a-f]{8})[0-9a-f]{16,}\b/gi, "$1…").replace(/\.{2,}$/, ".")); }
+        function activityEventRow(event) { const row = document.createElement("li"); row.className = "activity-row"; const title = document.createElement("strong"); text(title,friendlyActivitySummary(event)); const meta = document.createElement("small"); text(meta,`${event.actor} · ${new Date(event.occurredAt).toLocaleString("en-AU")}`); row.append(title,meta); return row; }
         function renderActivityTimeline() { const activity = state.activity; const statusEl = byId("activity-timeline-status"); if (!activity || activity.status === "unavailable") { text(statusEl,"DURABLE · UNAVAILABLE"); fillList(byId("activity-timeline-list"),[],() => empty(""),!activity ? "Activity timeline could not be reached." : activity.reason || "Activity timeline unavailable."); return; } text(statusEl,`DURABLE · ${activity.events.length} EVENT${activity.events.length === 1 ? "" : "S"}`); fillList(byId("activity-timeline-list"),activity.events,activityEventRow,"No recent activity."); }
         function renderCounts() { recalc(); text(byId("active-count"),state.counts.activeTasks); text(byId("done-count"),state.counts.completedTasks); text(byId("reminder-count"),state.counts.reminders); text(byId("telemetry-queue"),`${state.counts.activeTasks} TASKS`); text(byId("nav-focus-count"),state.counts.activeTasks ? 1 : 0); text(byId("nav-board-count"),state.tasks.length); text(byId("nav-reminder-count"),state.counts.reminders); }
         const LIVE_WORK_KEYS = ["mission", "stage", "issue", "pr", "worker", "review", "ci", "merge", "omega"];
         function liveWorkNodeApply(key, status, detail) { const node = byId(`lw-node-${key}`); ["done", "active", "pending", "blocked", "unavailable"].forEach((name) => node.classList.toggle(name, name === status)); text(byId(`lw-status-${key}`), status ? String(status).toUpperCase() : "—"); text(byId(`lw-detail-${key}`), detail); }
         function liveWorkRailRow(stage) { const node = document.createElement("div"); node.className = "lw-node"; ["done", "active", "pending", "blocked", "unavailable"].forEach((name) => node.classList.toggle(name, name === stage.status)); const label = document.createElement("span"); label.className = "lw-label"; const dot = document.createElement("span"); dot.className = "lw-dot"; const title = document.createElement("span"); text(title, stage.label); label.append(dot, title); const status = document.createElement("b"); status.className = "lw-status"; text(status, stage.status); node.append(label, status); return node; }
         function clearLiveWorkRail(message) { fillList(byId("livework-pipeline"), [], () => empty(""), message); text(byId("livework-bindings"), ""); fillList(byId("livework-omega-failures"), [], () => empty(""), "Readiness not reported."); }
+        function plainMissionState(value) { const words = String(value || "").toLowerCase().replace(/_/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : "Unknown"; }
+        function openMissionRow(mission) { const row = document.createElement("li"); row.className = "compact-row"; const title = document.createElement("strong"); const meta = document.createElement("small"); const when = new Date(mission.updatedAt); text(title, mission.label); text(meta, `${plainMissionState(mission.state)} · last moved ${Number.isNaN(when.getTime()) ? "at an unknown time" : when.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`); row.append(title, meta); return row; }
+        function liveWorkQuiet(quiet, missions) { byId("view-livework").classList.toggle("lw-quiet", quiet); const list = byId("livework-open-missions"); list.replaceChildren(); missions.forEach((mission) => list.append(openMissionRow(mission))); }
         function renderLiveWork() {
           const lw = state.liveWork;
           const objective = byId("livework-objective");
@@ -451,9 +457,10 @@
           const stateEl = byId("livework-state");
           const eventsStatus = byId("livework-events-status");
           if (!lw) {
+            liveWorkQuiet(true, []);
             clearLiveWorkRail("Live-work pipeline could not be reached.");
-            text(objective, "LIVE-WORK LINK UNAVAILABLE");
-            text(subject, "The development live-work pipeline could not be reached.");
+            text(objective, "Live work can't be reached");
+            text(subject, "NOLAN couldn't reach the development pipeline. It will try again on the next refresh.");
             text(stateEl, "OFFLINE");
             LIVE_WORK_KEYS.forEach((key) => liveWorkNodeApply(key, "unavailable", "Could not be reached."));
             text(eventsStatus, "UNAVAILABLE");
@@ -463,9 +470,11 @@
           }
           if (lw.status === "unavailable" || !lw.pipeline) {
             const unavailable = lw.status === "unavailable";
-            const detail = unavailable ? lw.reason : "NO MISSION IN FLIGHT";
+            const missions = unavailable && Array.isArray(lw.openMissions) ? lw.openMissions : [];
+            const detail = unavailable ? lw.reason : "Nothing is being built right now.";
+            liveWorkQuiet(true, missions);
             clearLiveWorkRail(detail);
-            text(objective, unavailable ? "LIVE WORK UNAVAILABLE" : "NO MISSION IN FLIGHT");
+            text(objective, missions.length ? `${missions.length} development missions are still open` : unavailable ? "Live work unavailable" : "No mission in flight");
             text(subject, detail);
             text(stateEl, unavailable ? "UNAVAILABLE" : "IDLE");
             LIVE_WORK_KEYS.forEach((key) => liveWorkNodeApply(key, unavailable ? "unavailable" : "pending", detail));
@@ -474,6 +483,7 @@
             text(byId("nav-livework-count"), 0);
             return;
           }
+          liveWorkQuiet(false, []);
           const pipeline = lw.pipeline;
           text(objective, pipeline.objective || pipeline.subjectId);
           text(subject, [pipeline.repository, pipeline.branch].filter(Boolean).join(" · ") || pipeline.subjectId);

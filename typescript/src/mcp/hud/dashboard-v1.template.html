@@ -503,7 +503,7 @@
                   <article class="panel list-panel green"><div class="panel-header"><h2>Errands to run</h2><span id="operations-errand-count">0 TO RUN</span></div><ul class="compact-list scroll-list" id="operations-errand-list"></ul></article>
                   <article class="panel list-panel violet"><div class="panel-header"><h2>Equipment maintenance</h2><span id="operations-maintenance-count">0 DUE</span></div><ul class="compact-list scroll-list" id="operations-maintenance-list"></ul></article>
                   <article class="panel list-panel green quote-detail-panel">
-                    <div class="panel-header"><h2>Quote inspector</h2><span class="quote-detail-state" id="quote-detail-state">SELECT A REGISTER QUOTE</span></div>
+                    <div class="panel-header"><h2>Quote inspector</h2><span class="quote-detail-state idle" id="quote-detail-state">SELECT A REGISTER QUOTE</span></div>
                     <div id="quote-detail-content">
                       <div class="matrix">
                         <div class="matrix-item"><span>Quote</span><b id="quote-detail-number">—</b></div>
@@ -539,6 +539,7 @@
                     <p class="eyebrow">CURRENT MISSION</p>
                     <h3 id="livework-objective">Waiting for NOLAN…</h3>
                     <p id="livework-subject">Live development mission state will appear here.</p>
+                    <ul class="compact-list" id="livework-open-missions" aria-label="Development missions still open"></ul>
                   </article>
                   <article class="panel violet">
                     <div class="panel-header"><h2>Pipeline</h2><span>MISSION → ΩΣ</span></div>

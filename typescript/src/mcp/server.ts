@@ -516,7 +516,20 @@ const liveWorkPipelineSchema = z.object({
 
 const liveWorkResultSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("available"), pipeline: liveWorkPipelineSchema.nullable() }),
-  z.object({ status: z.literal("unavailable"), reason: z.string() }),
+  z.object({
+    status: z.literal("unavailable"),
+    reason: z.string(),
+    openMissions: z
+      .array(
+        z.object({
+          subjectId: z.string(),
+          label: z.string(),
+          state: z.string(),
+          updatedAt: z.string(),
+        }),
+      )
+      .optional(),
+  }),
 ]);
 
 const layerSchema = z.object({

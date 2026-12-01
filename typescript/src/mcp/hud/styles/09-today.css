@@ -72,3 +72,19 @@
       }
       .row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
       .remove-button.armed { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }
+      /* Live Work with nothing in flight: one clear card instead of a wall of
+         empty pipeline nodes that all repeat the same message. */
+      #view-livework.lw-quiet .livework-view { grid-template-areas: "mission mission"; grid-template-rows: auto; align-content: start; }
+      #view-livework.lw-quiet .livework-view > .panel:not(:first-child) { display: none; }
+      #livework-open-missions:empty { display: none; }
+      #livework-open-missions { margin-top: 10px; }
+      @media (max-width: 760px) {
+        /* Operations on a phone: an empty list is just its header (the count
+           already says 0), and empty panels sink below the ones with content. */
+        .operations-view > .list-panel:has(> .compact-list > .empty:only-child) { order: 2; }
+        .operations-view > .list-panel:has(> .compact-list > .empty:only-child) > .compact-list { display: none; }
+        /* The quote inspector only appears once a quote is picked from the register. */
+        .operations-view > .quote-detail-panel:has(#quote-detail-state.idle) { display: none; }
+      }
+      /* The mission card's text sat flush against (and clipped by) the panel edge. */
+      #view-livework .livework-view > .panel:first-child > :not(.panel-header) { margin-inline: 14px; }

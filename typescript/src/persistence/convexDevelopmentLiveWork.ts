@@ -5,7 +5,9 @@ import { z } from "zod";
 import { api } from "../../convex/_generated/api.js";
 import {
   DevelopmentLiveWorkUnavailableError,
+  isLiveWorkMissionInFlight,
   type DevelopmentLiveWorkSource,
+  type LiveWorkOpenMission,
   type LiveWorkSnapshot,
 } from "../development/liveWork.js";
 import {
@@ -116,6 +118,24 @@ const snapshotSchema = z.object({
   generatedAt: dateTime,
 });
 
+export const LIVE_WORK_AMBIGUOUS_REASON =
+  "More than one development mission is still open, so NOLAN will not guess which one is live. Close the old ones to see live work.";
+
+const MAX_OPEN_MISSIONS_LISTED = 12;
+
+const openMissionRowSchema = z.object({
+  subjectId: text(),
+  state: developmentState,
+  updatedAt: timestamp,
+});
+
+/** `github-development:<owner>/<repo>:<n>` reads as `#<n>`; anything else keeps a bounded id. */
+export function openMissionLabel(subjectId: string): string {
+  const issue = /^github-development:[^:]+:(\d{1,9})$/.exec(subjectId);
+  if (issue) return `#${issue[1]}`;
+  return subjectId.length > 40 ? `${subjectId.slice(0, 39)}…` : subjectId;
+}
+
 /** Validates and projects the bounded read-only query response before operator rendering. */
 export class ConvexDevelopmentLiveWorkSource implements DevelopmentLiveWorkSource {
   private readonly client: ConvexClientLike;
@@ -150,7 +170,8 @@ export class ConvexDevelopmentLiveWorkSource implements DevelopmentLiveWorkSourc
         error.data.code === "DEVELOPMENT_LIVE_WORK_AMBIGUOUS"
       ) {
         throw new DevelopmentLiveWorkUnavailableError(
-          "Multiple Development subjects are active; live work is ambiguous.",
+          LIVE_WORK_AMBIGUOUS_REASON,
+          await this.listOpenMissions(),
         );
       }
       throw error;
@@ -159,5 +180,32 @@ export class ConvexDevelopmentLiveWorkSource implements DevelopmentLiveWorkSourc
     const result = snapshotSchema.safeParse(snapshot);
     if (!result.success) throw new Error("Invalid live-work snapshot.");
     return result.data;
+  }
+
+  /**
+   * Best effort: the still-open subjects behind an ambiguous read, newest first.
+   * A failed or malformed listing yields an empty list, never a guess.
+   */
+  private async listOpenMissions(): Promise<LiveWorkOpenMission[]> {
+    let rows: unknown;
+    try {
+      rows = await this.client.query(developmentStateFunctions.listRecent, {
+        serviceToken: this.serviceToken,
+      });
+    } catch {
+      return [];
+    }
+    const parsed = z.array(openMissionRowSchema).safeParse(rows);
+    if (!parsed.success) return [];
+    return parsed.data
+      .filter((row) => isLiveWorkMissionInFlight(row.state))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_OPEN_MISSIONS_LISTED)
+      .map((row) => ({
+        subjectId: row.subjectId,
+        label: openMissionLabel(row.subjectId),
+        state: row.state,
+        updatedAt: new Date(row.updatedAt).toISOString(),
+      }));
   }
 }

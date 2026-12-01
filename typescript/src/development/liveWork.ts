@@ -83,11 +83,35 @@ export const LIVE_WORK_RAIL_STATES: readonly DevelopmentState[] = [
   "COMPLETE",
 ];
 
-export class DevelopmentLiveWorkUnavailableError extends Error {}
+/**
+ * A Development subject that is still non-terminal. Listed when more than one
+ * is open, so the operator can see which old missions need closing instead of
+ * a bare "ambiguous" error. Render-safe fields only.
+ */
+export interface LiveWorkOpenMission {
+  readonly subjectId: string;
+  /** Short operator label, e.g. `#838` for a GitHub issue subject. */
+  readonly label: string;
+  readonly state: DevelopmentState;
+  readonly updatedAt: string;
+}
+
+export class DevelopmentLiveWorkUnavailableError extends Error {
+  constructor(
+    message: string,
+    readonly openMissions: readonly LiveWorkOpenMission[] = [],
+  ) {
+    super(message);
+  }
+}
 
 export type LiveWorkResult =
   | { readonly status: "available"; readonly pipeline: LiveWorkPipeline | null }
-  | { readonly status: "unavailable"; readonly reason: string };
+  | {
+      readonly status: "unavailable";
+      readonly reason: string;
+      readonly openMissions?: readonly LiveWorkOpenMission[];
+    };
 
 /** Raw subject projection returned by `developmentState.liveWork`. */
 export interface LiveWorkSubjectRow {
@@ -505,13 +529,14 @@ export async function readLiveWorkPipeline(input: {
   try {
     snapshot = await input.source.readLiveWorkSnapshot();
   } catch (error) {
-    return {
-      status: "unavailable",
-      reason:
-        error instanceof DevelopmentLiveWorkUnavailableError
-          ? error.message
-          : "Live-work state is temporarily unavailable.",
-    };
+    if (error instanceof DevelopmentLiveWorkUnavailableError) {
+      return {
+        status: "unavailable",
+        reason: error.message,
+        ...(error.openMissions.length ? { openMissions: error.openMissions } : {}),
+      };
+    }
+    return { status: "unavailable", reason: "Live-work state is temporarily unavailable." };
   }
   if (!snapshot) {
     return { status: "available", pipeline: null };
