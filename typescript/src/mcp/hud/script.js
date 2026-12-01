@@ -702,6 +702,13 @@
           }
           return { status: state.status };
         }
+        function localDay(ms) { const when = new Date(ms); return when.getFullYear() + "-" + String(when.getMonth() + 1).padStart(2, "0") + "-" + String(when.getDate()).padStart(2, "0"); }
+        function upcomingByDay(reminders, brief, now) { const days = []; for (let i = 0; i < 7; i += 1) { const at = new Date(now); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() + i); days.push({ key: localDay(at.getTime()), label: i === 0 ? "Today" : at.toLocaleDateString("en-AU", { weekday: "short" }), count: 0 }); } const byKey = new Map(days.map((day) => [day.key, day])); let overdue = 0; (reminders || []).forEach((reminder) => { if (typeof reminder.dueAt !== "number") return; if (reminder.dueAt < now) { overdue += 1; return; } const day = byKey.get(localDay(reminder.dueAt)); if (day) day.count += 1; }); const scheduled = brief && brief.scheduled ? brief.scheduled : null; if (scheduled) { [...(Array.isArray(scheduled.today) ? scheduled.today : []), ...(Array.isArray(scheduled.thisWeek) ? scheduled.thisWeek : [])].forEach((project) => { const day = typeof project.scheduledFor === "string" ? byKey.get(project.scheduledFor.slice(0, 10)) : null; if (day) day.count += 1; }); overdue += scheduled.overdueCount || 0; } return { days, overdue }; }
+        function predictorSummary(days, overdue) { const total = days.reduce((sum, day) => sum + day.count, 0); const busiest = days.reduce((best, day) => (day.count > best.count ? day : best), days[0]); const parts = total ? ["Next 7 days: " + total + " due", "busiest " + busiest.label + " (" + busiest.count + ")"] : ["Nothing due in the next 7 days"]; if (overdue) parts.push(overdue + " overdue"); return parts.join(" · "); }
+        function renderPredictor(now = Date.now()) { const predictor = byId("predictor-state"); const line = byId("predictor-line"); if (!state.remindersLoaded) { text(predictor, "UNKNOWN"); if (line) line.setAttribute("points", ""); return; } const { days, overdue } = upcomingByDay(state.reminders, state.brief, now); const top = Math.max(2, ...days.map((day) => day.count)); const scale = top % 2 ? top + 1 : top; if (line) line.setAttribute("points", days.map((day, index) => (16 + (index * 268) / 6).toFixed(1) + "," + (104 - (day.count / scale) * 80).toFixed(1)).join(" ")); text(byId("predictor-axis-top"), String(scale)); text(byId("predictor-axis-mid"), String(scale / 2)); const labels = byId("predictor-days"); if (labels && typeof document !== "undefined") { labels.replaceChildren(); days.forEach((day, index) => { const label = document.createElementNS("http://www.w3.org/2000/svg", "text"); label.setAttribute("x", (16 + (index * 268) / 6).toFixed(1)); label.setAttribute("y", "116"); label.textContent = day.label; labels.appendChild(label); }); } text(predictor, predictorSummary(days, overdue)); }
+        function stabilityLevels(status, lastStatusAt, now) { if (!status) return { host: 0, mem: 0, store: 0, link: 0 }; const provider = status.provider && typeof status.provider === "object" ? status.provider : null; const brain = status.voiceConversation && typeof status.voiceConversation === "object" ? status.voiceConversation : null; const age = lastStatusAt ? now - lastStatusAt : Infinity; return { host: status.status === "ok" ? 1 : status.status === "degraded" ? 0.5 : 0, mem: brain && brain.status === "configured" ? 1 : 0, store: !provider || provider.reachability !== "ok" ? 0 : provider.authentication === "ok" && provider.schemaCompatibility === "compatible" ? 1 : 0.5, link: Number.isFinite(age) ? Math.max(0, Math.min(1, 1 - age / STATUS_STALE_MS)) : 0 }; }
+        function needleTip(level) { const angle = ((-135 + 270 * Math.max(0, Math.min(1, level))) * Math.PI) / 180; return { x2: (40 + 22 * Math.sin(angle)).toFixed(1), y2: (40 - 22 * Math.cos(angle)).toFixed(1) }; }
+        function renderStabilityNeedles(status, now) { const levels = stabilityLevels(status, state.lastStatusAt, now); const names = { host: "HOST", mem: "BRAIN", store: "STORE", link: "LINK" }; Object.keys(names).forEach((key) => { const needle = byId("needle-" + key); if (!needle) return; const tip = needleTip(levels[key]); needle.setAttribute("x2", tip.x2); needle.setAttribute("y2", tip.y2); }); const weak = Object.keys(names).filter((key) => levels[key] < 0.5); const steady = Object.keys(names).length - weak.length; text(byId("stability-state"), !status ? "UNKNOWN · no status yet" : steady + " of 4 steady" + (weak.length ? " · low: " + weak.map((key) => names[key]).join(", ") : "")); }
         function renderLimitsChip() { const chip = byId("limits-now-chip"); const limits = state.limits; if (!chip || !limits || typeof limits.label !== "string") return; text(chip, limits.label); chip.setAttribute("data-state", String(limits.state || "UNKNOWN")); const status = byId("limits-settings-status"); if (status) text(status, `${limits.label}: the worst of the limits enforced now.`); }
         function limitsChipState() {
           const chip = byId("limits-now-chip");
@@ -783,31 +790,7 @@
           text(byId("ring-z"), zState);
           text(byId("totality-state-value"), status && status.status ? String(status.status).toUpperCase() : "UNKNOWN");
           text(byId("core-side-status"), status && status.status ? String(status.status).toUpperCase() : "UNKNOWN");
-          const predictor = byId("predictor-state");
-          const line = byId("predictor-line");
-          if (!state.tasksLoaded) {
-            text(predictor, "UNKNOWN");
-            if (line) line.setAttribute("points", "");
-          } else {
-            const counts = {};
-            state.tasks.forEach((task) => {
-              const key = task.category || "personal";
-              counts[key] = (counts[key] || 0) + 1;
-            });
-            const entries = Object.entries(counts);
-            text(predictor, entries.length ? entries.map(([key, value]) => key + " " + value).join(" · ") : "No tasks recorded.");
-            if (line) {
-              if (!entries.length) line.setAttribute("points", "16,100 284,100");
-              else {
-                const max = Math.max(1, ...entries.map(([, value]) => value));
-                line.setAttribute("points", entries.map(([, value], index) => {
-                  const x = entries.length === 1 ? 150 : 16 + (index * 268) / (entries.length - 1);
-                  const y = 100 - (value / max) * 72;
-                  return x + "," + y;
-                }).join(" "));
-              }
-            }
-          }
+          renderPredictor();
           renderWaveform();
           // Real health from the snapshot: the service, Nolan's brain, the store, and how fresh this page's link is.
           const dialWord = (value) => typeof value === "string" && value ? value.replace(/-/g, " ").toUpperCase() : "UNKNOWN";
@@ -817,6 +800,7 @@
           text(byId("dial-mem"), brain ? dialWord(brain.status === "configured" ? "ready" : brain.status) : "UNKNOWN");
           text(byId("dial-store"), provider ? dialWord(provider.reachability) : "UNKNOWN");
           text(byId("dial-link"), status && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS) ? "LIVE" : "STALE");
+          renderStabilityNeedles(status, Date.now());
           const list = byId("data-list");
           if (list) {
             list.replaceChildren();

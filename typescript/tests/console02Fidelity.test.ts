@@ -22,8 +22,9 @@ describe("Console 02 presentation regressions", () => {
   });
 
   it("labels decorative charts instead of presenting invented readings", () => {
-    assert.match(widget, /class="ornament" aria-hidden="true"/);
-    assert.match(widget, /Ornament traces are not a reading\./);
+    assert.doesNotMatch(widget, /class="ornament"|>ORNAMENT</);
+    assert.doesNotMatch(widget, /Ornament traces are not a reading\./);
+    assert.match(widget, /Reminders and booked jobs due each day for the next 7 days/);
     assert.match(widget, /How long NOLAN takes to answer a health check/);
     assert.doesNotMatch(widget, /The wave is ornament, not a signal\./);
     assert.match(widget, /id="predictor-state">UNKNOWN<\/p>/);
