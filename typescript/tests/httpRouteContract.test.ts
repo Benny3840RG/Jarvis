@@ -44,6 +44,8 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /settings/persistence",
   "GET /hud",
   "GET /api/v1/hud/snapshot",
+  // NOLAN's ElevenLabs voice for the HUD: loopback same-origin only, like the HUD buttons.
+  "POST /api/v1/hud/speech",
   // Owner decision queue (#801): the page shell and the read-only queue are
   // loopback-public like the HUD snapshot. Recording a decision is not.
   "GET /settings/owner-decisions",
@@ -231,6 +233,8 @@ describe("HTTP route contract", () => {
       ["/api/v1/quotes/{quoteId}", "get"],
       ["/api/v1/tasks/{taskId}", "delete"],
       ["/api/v1/reminders/{reminderId}", "delete"],
+      // NOLAN's ElevenLabs voice for the HUD (owner request, 2 Dec 2026).
+      ["/api/v1/hud/speech", "post"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

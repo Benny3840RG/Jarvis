@@ -63,6 +63,19 @@ the answer is never truncated. A later utterance, or a confirmation
 armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice; the
 browser does not speak a fabricated answer.
 
+## NOLAN's spoken voice (ElevenLabs)
+
+Set `ELEVENLABS_API_KEY` and `JARVIS_ELEVENLABS_VOICE_ID` (a 20-character
+ElevenLabs voice id) for the server, and the HUD speaks NOLAN's replies in
+that voice. The page posts the reply text to `POST /api/v1/hud/speech`
+(loopback, same-origin only), which calls ElevenLabs (`eleven_flash_v2_5`,
+MP3) and returns the audio. Only the text is sent. Text is limited to 900
+characters and calls to 120 an hour; the last 24 phrases are cached in
+memory. Without either variable the route answers 503 and the HUD uses the
+browser voice, as before. If ElevenLabs fails or refuses a call (for example
+an account limit), that reply is spoken in the browser voice and the HUD
+stays on it for 5 minutes before trying ElevenLabs again.
+
 This runbook commissions the browser/HUD voice path from speech or typed input to the Jarvis voice HTTP boundary. It does **not** prove physical equipment control. Main uses `AbsentHardwareProvider`, so every actuation target must remain unavailable until a separately reviewed hardware adapter is installed and commissioned.
 
 ## Preconditions

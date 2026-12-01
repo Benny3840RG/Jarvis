@@ -560,3 +560,46 @@ describe("browser HUD Delete and Dismiss buttons", () => {
     assert.equal(response.statusCode, 401);
   });
 });
+
+describe("NOLAN's ElevenLabs voice on the HUD", () => {
+  it("lets the page play blob audio and nothing else new", async () => {
+    const app = await open("127.0.0.1");
+    const response = await app.inject({ method: "GET", url: "/hud" });
+    const csp = String(response.headers["content-security-policy"]);
+    assert.match(csp, /media-src blob:/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /default-src 'none'/);
+  });
+
+  it("answers 503 with no voice configured, so the page keeps the browser voice", async () => {
+    const saved = {
+      key: process.env.ELEVENLABS_API_KEY,
+      voice: process.env.JARVIS_ELEVENLABS_VOICE_ID,
+    };
+    delete process.env.ELEVENLABS_API_KEY;
+    delete process.env.JARVIS_ELEVENLABS_VOICE_ID;
+    try {
+      const app = await open("127.0.0.1");
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/hud/speech",
+        payload: { text: "Hello" },
+      });
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.json().title, "Speech Unavailable");
+    } finally {
+      if (saved.key !== undefined) process.env.ELEVENLABS_API_KEY = saved.key;
+      if (saved.voice !== undefined) process.env.JARVIS_ELEVENLABS_VOICE_ID = saved.voice;
+    }
+  });
+
+  it("is not served without a token off a loopback bind", async () => {
+    const remote = await open("0.0.0.0");
+    const response = await remote.inject({
+      method: "POST",
+      url: "/api/v1/hud/speech",
+      payload: { text: "Hello" },
+    });
+    assert.equal(response.statusCode, 401);
+  });
+});

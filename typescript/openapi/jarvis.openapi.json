@@ -858,6 +858,53 @@
         }
       }
     },
+    "/api/v1/hud/speech": {
+      "post": {
+        "operationId": "synthesizeHudSpeech",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "summary": "Speak a HUD reply in NOLAN's ElevenLabs voice",
+        "description": "Turns the text of a reply the HUD is about to speak into MP3 audio in the configured ElevenLabs voice (ELEVENLABS_API_KEY and JARVIS_ELEVENLABS_VOICE_ID). Only the text is sent to ElevenLabs. Text is limited to 900 characters and calls to 120 an hour; repeated phrases are served from a small in-memory cache. With no voice configured this returns 503 and the HUD keeps the browser voice. Served on a loopback bind to the same-origin HUD without a token; non-loopback binds return 404. It writes nothing.",
+        "tags": ["System"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["text"],
+                "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 900 } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MP3 audio of the text in NOLAN's voice.",
+            "content": { "audio/mpeg": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "502": { "description": "ElevenLabs did not return audio." },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/settings/credentials": {
       "get": {
         "operationId": "getCredentialsStatus",
