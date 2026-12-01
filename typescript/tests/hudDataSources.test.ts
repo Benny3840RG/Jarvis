@@ -170,6 +170,19 @@ describe("HUD DATA LIST shows every source the HUD reads", () => {
     assert.equal(api.dataSourcesSummary(state, rows, NOW), "Check HOST · 4 s ago");
   });
 
+  it("shows a spent GitHub rate limit as amber, not a failure", () => {
+    const state = healthy();
+    state.development = {
+      readAt: "2026-12-02T01:58:00Z",
+      main: null,
+      error: "GitHub rate limit reached",
+      rateLimitedUntil: "2026-12-02T02:30:00Z",
+    };
+    const { api } = load(state);
+    const rows = api.dataSourceReadings(state, NOW, STALE_MS);
+    assert.deepEqual(rows.feeds, { text: "github rate limited", state: "warn", look: ["GITHUB"] });
+  });
+
   it("renders every row and the summary tag", () => {
     const state = healthy();
     const { api, elements } = load(state);

@@ -22,6 +22,7 @@ import {
   cachedReader,
   DEVELOPMENT_STATUS_TTL_MS,
   HUD_GITHUB_REPOSITORY,
+  createGitHubReadCache,
   readDevelopmentStatus,
 } from "./developmentStatus.js";
 import { nodeHostTelemetryDeps, readHostTelemetry } from "./hostTelemetry.js";
@@ -69,6 +70,7 @@ function loopbackOnly(): JarvisProblem {
 @Controller()
 export class HudController {
   /** Cached per controller: GitHub is read at most every 5 minutes, the network every 15 s. */
+  private readonly githubReadCache = createGitHubReadCache();
   private readonly developmentStatus = cachedReader(
     () =>
       readDevelopmentStatus({
@@ -77,6 +79,7 @@ export class HudController {
         repository: HUD_GITHUB_REPOSITORY,
         sourceVersion: this.config.sourceVersion,
         now: () => new Date(),
+        cache: this.githubReadCache,
       }),
     DEVELOPMENT_STATUS_TTL_MS,
   );

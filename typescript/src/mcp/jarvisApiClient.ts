@@ -127,6 +127,8 @@ export type HudDevelopmentStatus = {
   openPullRequests: number | null;
   /** Set when GitHub could not be read; the unread fields stay null. */
   error?: string;
+  /** Set when GitHub's unauthenticated rate limit is spent: no call is made before this time. */
+  rateLimitedUntil?: string;
 };
 
 /** NETWORK INTEGRITY plate: live reachability and link readings from the host. */

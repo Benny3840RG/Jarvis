@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   cachedReader,
+  createGitHubReadCache,
   readDevelopmentStatus,
   summariseCheckRuns,
   type DevelopmentStatusDeps,
@@ -100,6 +101,90 @@ describe("DEV STATUS from GitHub", () => {
     assert.equal(status.main, null);
     assert.equal(status.ci, null);
     assert.equal(status.openPullRequests, null);
+  });
+
+  it("re-reads with If-None-Match and reuses the cached body on a 304", async () => {
+    const cache = createGitHubReadCache();
+    const sent: Array<Record<string, string>> = [];
+    let modified = true;
+    const deps: DevelopmentStatusDeps = {
+      ...devDeps(MAIN, ROUTES),
+      cache,
+      fetch: async (url, init) => {
+        sent.push(init.headers);
+        const path = url.replace("https://api.github.com/repos/Benny3840RG/Jarvis", "");
+        const etag = `"${path}"`;
+        const headers = { get: (name: string) => (name === "etag" ? etag : null) };
+        if (!modified && init.headers["If-None-Match"] === etag) {
+          return { ok: false, status: 304, headers, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers,
+          json: async () => (ROUTES as Record<string, unknown>)[path],
+        };
+      },
+    };
+    const first = await readDevelopmentStatus(deps);
+    assert.ok(sent.every((headers) => !("If-None-Match" in headers)));
+    modified = false;
+    sent.length = 0;
+    const second = await readDevelopmentStatus(deps);
+    assert.equal(sent.length, 3);
+    assert.ok(sent.every((headers) => headers["If-None-Match"]));
+    assert.deepEqual(second, first);
+  });
+
+  it("backs off until GitHub's reset time once the rate limit is spent", async () => {
+    const cache = createGitHubReadCache();
+    const calls: string[] = [];
+    let now = new Date("2026-12-02T02:00:00Z");
+    const reset = Date.parse("2026-12-02T02:30:00Z") / 1000;
+    const deps: DevelopmentStatusDeps = {
+      ...devDeps(MAIN, ROUTES),
+      cache,
+      now: () => now,
+      fetch: async (url) => {
+        calls.push(url);
+        const headers = {
+          get: (name: string) =>
+            name === "x-ratelimit-remaining"
+              ? "0"
+              : name === "x-ratelimit-reset"
+                ? String(reset)
+                : null,
+        };
+        return { ok: false, status: 403, headers, json: async () => ({}) };
+      },
+    };
+    const limited = await readDevelopmentStatus(deps);
+    assert.equal(limited.error, "GitHub rate limit reached");
+    assert.equal(limited.rateLimitedUntil, "2026-12-02T02:30:00.000Z");
+    assert.equal(limited.main, null);
+    assert.equal(calls.length, 1);
+    now = new Date("2026-12-02T02:20:00Z");
+    const waiting = await readDevelopmentStatus(deps);
+    assert.equal(waiting.rateLimitedUntil, "2026-12-02T02:30:00.000Z");
+    assert.equal(calls.length, 1, "no call is made before the reset time");
+    now = new Date("2026-12-02T02:31:00Z");
+    await readDevelopmentStatus(deps);
+    assert.equal(calls.length, 2);
+  });
+
+  it("treats a 403 with quota left as a plain failure", async () => {
+    const status = await readDevelopmentStatus({
+      ...devDeps(MAIN, ROUTES),
+      cache: createGitHubReadCache(),
+      fetch: async () => ({
+        ok: false,
+        status: 403,
+        headers: { get: (name: string) => (name === "x-ratelimit-remaining" ? "42" : null) },
+        json: async () => ({}),
+      }),
+    });
+    assert.equal(status.error, "GitHub answered 403");
+    assert.equal(status.rateLimitedUntil, undefined);
   });
 
   it("summarises check runs: failing beats running beats passing", () => {

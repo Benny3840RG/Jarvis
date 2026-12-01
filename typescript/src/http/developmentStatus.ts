@@ -9,7 +9,12 @@ export type { HudDevelopmentStatus };
  * egress guard (api.github.com:443 only, redirects refused). No credential is used.
  */
 export const HUD_GITHUB_REPOSITORY = "Benny3840RG/Jarvis";
-/** Three unauthenticated calls per refresh, at most 12 refreshes an hour: well inside GitHub's 60/hour. */
+/**
+ * Up to four calls per refresh, at most 12 refreshes an hour. GitHub allows 60
+ * unauthenticated calls an hour per address, so every call after the first is
+ * conditional (`If-None-Match`): an unchanged answer is a 304, which GitHub does
+ * not count against that limit.
+ */
 export const DEVELOPMENT_STATUS_TTL_MS = 5 * 60_000;
 const GITHUB_TIMEOUT_MS = 5_000;
 
@@ -19,8 +24,27 @@ type FetchLike = (
 ) => Promise<{
   ok: boolean;
   status: number;
+  headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
 }>;
+
+/** Kept across refreshes: the last body and ETag per path, and any rate-limit back-off. */
+export type GitHubReadCache = {
+  bodies: Map<string, { etag: string; body: unknown }>;
+  /** Epoch ms before which no call is made, because GitHub's limit is spent. */
+  blockedUntil: number;
+};
+
+export const createGitHubReadCache = (): GitHubReadCache => ({
+  bodies: new Map(),
+  blockedUntil: 0,
+});
+
+class GitHubRateLimitedError extends Error {
+  constructor(readonly resetAt: number) {
+    super("GitHub rate limit reached");
+  }
+}
 
 export type DevelopmentStatusDeps = {
   fetch: FetchLike;
@@ -28,6 +52,8 @@ export type DevelopmentStatusDeps = {
   /** The commit this NOLAN runs (JARVIS_SOURCE_VERSION). */
   sourceVersion: string;
   now: () => Date;
+  /** Optional; without it every call is unconditional and nothing backs off. */
+  cache?: GitHubReadCache;
 };
 
 type CheckRun = { name?: unknown; status?: unknown; conclusion?: unknown };
@@ -42,16 +68,31 @@ const FAILING_CONCLUSIONS = new Set([
 const isCommitSha = (value: string): boolean => /^[0-9a-f]{7,40}$/i.test(value);
 
 async function getJson(deps: DevelopmentStatusDeps, path: string): Promise<unknown> {
+  const cached = deps.cache?.bodies.get(path);
   const response = await deps.fetch(`${GITHUB_API_ORIGIN}/repos/${deps.repository}${path}`, {
     headers: {
       Accept: "application/vnd.github+json",
       "User-Agent": "jarvis-hud",
       "X-GitHub-Api-Version": "2022-11-28",
+      ...(cached ? { "If-None-Match": cached.etag } : {}),
     },
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   });
+  if (response.status === 304 && cached) return cached.body;
+  if (
+    (response.status === 403 || response.status === 429) &&
+    response.headers?.get("x-ratelimit-remaining") === "0"
+  ) {
+    const reset = Number(response.headers.get("x-ratelimit-reset"));
+    throw new GitHubRateLimitedError(
+      Number.isFinite(reset) && reset > 0 ? reset * 1000 : deps.now().getTime() + 60 * 60_000,
+    );
+  }
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-  return response.json();
+  const body = await response.json();
+  const etag = response.headers?.get("etag");
+  if (deps.cache && etag) deps.cache.bodies.set(path, { etag, body });
+  return body;
 }
 
 export function summariseCheckRuns(runs: CheckRun[]): HudDevelopmentStatus["ci"] {
@@ -80,6 +121,9 @@ export async function readDevelopmentStatus(
     ci: null,
     openPullRequests: null,
   };
+  if (deps.cache && deps.now().getTime() < deps.cache.blockedUntil) {
+    return rateLimited(base, deps.cache.blockedUntil);
+  }
   try {
     const commit = (await getJson(deps, "/commits/main")) as {
       sha?: unknown;
@@ -117,8 +161,20 @@ export async function readDevelopmentStatus(
     }
     return base;
   } catch (error) {
+    if (error instanceof GitHubRateLimitedError) {
+      if (deps.cache) deps.cache.blockedUntil = error.resetAt;
+      return rateLimited(base, error.resetAt);
+    }
     return { ...base, error: error instanceof Error ? error.message : "GitHub could not be read" };
   }
+}
+
+function rateLimited(base: HudDevelopmentStatus, resetAt: number): HudDevelopmentStatus {
+  return {
+    ...base,
+    error: "GitHub rate limit reached",
+    rateLimitedUntil: new Date(resetAt).toISOString(),
+  };
 }
 
 /** Serves the last reading until it is `ttlMs` old; one read at a time. */
