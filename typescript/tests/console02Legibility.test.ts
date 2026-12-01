@@ -62,8 +62,13 @@ describe("Console 02 legibility", () => {
     const waveform = widget.match(/<svg class="chart" viewBox="0 0 300 72"[\s\S]*?<\/svg>/)?.[0];
     assert.ok(waveform);
     assert.ok(
-      waveform.indexOf('<path d="M8 36 H292"') < waveform.indexOf('<text x="6" y="40">50</text>'),
+      waveform.indexOf('<path id="waveform-flat" d="M8 36 H292"') <
+        waveform.indexOf('<text id="waveform-axis-mid" x="6" y="40">50</text>'),
       "The axis labels must paint after the flat line",
+    );
+    assert.ok(
+      waveform.indexOf('id="waveform-line"') < waveform.indexOf('id="waveform-axis-top"'),
+      "The axis labels must paint after the response-time trace",
     );
   });
 });
