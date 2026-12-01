@@ -40,7 +40,7 @@ describe("Team Board HUD", () => {
     assert.match(widget, /No waveform signal/);
     assert.match(widget, /<svg class="core-rings"/);
     assert.match(widget, /class="spin-slow"/);
-    assert.match(widget, /class="tick-row"/);
+    assert.match(widget, /class="tick-row aux-row"/);
     assert.match(widget, /class="mascot-frame"/);
     assert.match(widget, /font-family:\s*"Rajdhani"/);
     assert.match(widget, /data:font\/woff2;base64,/);

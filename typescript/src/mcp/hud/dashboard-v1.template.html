@@ -310,15 +310,20 @@
                   <div class="console-col col-right">
                     <section class="plate">
                       <h2>DATA LIST</h2>
-                      <div class="data-chrome" aria-hidden="true">
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
-                        <span class="tick-row"><i class="slot" aria-hidden="true"></i><i class="track" aria-hidden="true"></i></span>
+                      <div class="status-rows aux-rows src-rows" id="data-list">
+                        <span class="tick-row aux-row" id="src-store" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>STORE</span><b id="src-store-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-tasks" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>TASKS</span><b id="src-tasks-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-reminders" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>REMINDERS</span><b id="src-reminders-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-quotes" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>QUOTES</span><b id="src-quotes-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-inbox" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>INBOX</span><b id="src-inbox-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-activity" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>ACTIVITY</span><b id="src-activity-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-approvals" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>APPROVALS</span><b id="src-approvals-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-quotesend" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>QUOTE SEND</span><b id="src-quotesend-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-github" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>GITHUB</span><b id="src-github-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-network" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>NETWORK</span><b id="src-network-value">—</b></span><i class="check" aria-hidden="true"></i></span>
+                        <span class="tick-row aux-row" id="src-host" data-state="unknown"><i class="slot" aria-hidden="true"></i><span class="aux-text"><span>HOST</span><b id="src-host-value">—</b></span><i class="check" aria-hidden="true"></i></span>
                       </div>
-                      <div id="data-list"></div>
+                      <p class="signal-tag" id="data-sources-state" title="Every source the HUD reads: whether its last read worked and how fresh it is. Amber is stale or degraded, red failed.">UNKNOWN</p>
                     </section>
                     <section class="plate">
                       <div class="tile-row">

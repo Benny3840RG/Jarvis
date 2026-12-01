@@ -766,6 +766,7 @@
           renderConsole();
         }
         /*hud:include scripts/02-focus-instruments.js*/
+        /*hud:include scripts/03-data-sources.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -793,27 +794,7 @@
           text(byId("dial-store"), provider ? dialWord(provider.reachability) : "UNKNOWN");
           text(byId("dial-link"), status && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS) ? "LIVE" : "STALE");
           renderStabilityNeedles(status, Date.now());
-          const list = byId("data-list");
-          if (list) {
-            list.replaceChildren();
-            const integrations = status && Array.isArray(status.integrations) ? status.integrations : null;
-            if (!status || !integrations) list.append(empty("UNKNOWN"));
-            else if (!integrations.length) list.append(empty("No integrations recorded."));
-            else integrations.forEach((item) => {
-              const row = document.createElement("div");
-              row.className = "data-row";
-              const name = document.createElement("span");
-              const stage = document.createElement("b");
-              const bar = document.createElement("i");
-              text(name, item.name || "integration");
-              const stageWord = String(item.stage || "UNKNOWN");
-              text(stage, stageWord.toUpperCase());
-              const width = stageWord === "production-approved" || stageWord === "commissioned" ? "100%" : stageWord === "configured" ? "55%" : stageWord === "implemented" ? "30%" : "8%";
-              bar.style.width = width;
-              row.append(name, bar, stage);
-              list.append(row);
-            });
-          }
+          renderDataSources(Date.now());
           text(byId("tile-tasks"), state.tasksLoaded ? String(state.counts.activeTasks) : "UNKNOWN");
           text(byId("tile-reminders"), state.remindersLoaded ? String(state.counts.reminders) : "UNKNOWN");
           const inbox = state.inbox;

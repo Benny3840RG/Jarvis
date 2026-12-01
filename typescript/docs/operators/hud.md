@@ -102,7 +102,13 @@ title, not on the plate.
 - **System Efficiency**: tasks cleared out of all tasks.
 - **System Overview**: layer readiness, persistence reachability and `zState`,
   as words rather than invented percents.
-- **Data List**: `status.integrations` stages.
+- **Data List**: one row per source the HUD reads (store, tasks, reminders,
+  quotes, inbox, activity, approvals, quote send, GitHub, network, host), with
+  whether its last read worked and how fresh it is. Snapshot rows turn amber
+  once the snapshot is older than 45 s; GitHub, network and host readings turn
+  amber at 15 min, 90 s and 90 s. Red means the read failed. A source this view
+  does not carry reads "not read here". Quote send shows the `quote-delivery`
+  integration status and is never counted as unhealthy.
 - **Tiles**: active tasks, reminders and inbox item count.
 - **Network Integrity**: internet (TCP connect to `1.1.1.1:443`), Convex (TCP
   connect to the `CONVEX_URL` host), Wi-Fi quality and signal
