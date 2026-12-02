@@ -510,7 +510,8 @@ describe("recording a quote sent outside Jarvis", () => {
       sentAt: Date.parse(sentAt),
       recipient: "Smith",
       note: "From Outlook",
-      recordedVia: "hud",
+      // These test requests carry the service token, so they are API calls.
+      recordedVia: "api",
     });
     const cleared = await inject(app, "DELETE", "/api/v1/quotes/quote-1/revisions/1/sent");
     assert.equal(cleared.statusCode, 200);
