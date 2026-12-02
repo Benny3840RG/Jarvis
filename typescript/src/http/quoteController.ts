@@ -319,12 +319,15 @@ export class QuoteController {
     @Param("quoteId") quoteId: string,
     @Param("revision") revision: string,
     @Body() body: unknown,
+    @Req() request: FastifyRequest,
   ) {
     const repository = this.requireRepository();
     if (!repository.recordExternalSend) throw unavailable();
+    // A token-bearing caller is an API client; the tokenless same-origin caller is the HUD.
+    const recordedVia = request.headers.authorization ? "api" : "hud";
     let input;
     try {
-      input = parseRecordExternalSend(quoteId, revision, body, Date.now(), "hud");
+      input = parseRecordExternalSend(quoteId, revision, body, Date.now(), recordedVia);
     } catch (error: unknown) {
       throw invalid(error instanceof Error ? error.message : "The sent record is invalid.");
     }
