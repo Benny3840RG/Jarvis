@@ -584,6 +584,15 @@ export async function createJarvisHttpApp(
             errands: errandStore,
             reminders: persistence,
             voiceProject: voiceWriteTarget,
+            // "I sent quote 1042 to Smith" (owner decision, 2 Dec 2026).
+            ...(quoteRepository
+              ? {
+                  quotes: async () =>
+                    (await readLifecycleQuoteRegister(quoteRepository, quoteDeliveryRepository))
+                      .summaries,
+                  clients: clientStore,
+                }
+              : {}),
           }),
           queries: createAuthoritativeVoiceQueries({
             timezone: config.timezone,

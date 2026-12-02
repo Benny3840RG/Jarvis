@@ -1002,6 +1002,10 @@
         function voiceCaptureWhat(command, capture) {
           var tool = command && command.proposes ? command.proposes.tool : "";
           var operation = command && command.proposes ? command.proposes.operation : "";
+          if (tool === "quotes" && operation === "markSent") {
+            var sentQuote = "quote " + capture.title + " as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt);
+            return { ask: "Mark " + sentQuote, staged: "marking " + sentQuote, pending: "mark " + sentQuote, effect: "changes" };
+          }
           if (operation === "complete") {
             var item = (tool === "tasks" ? "task" : "errand") + " “" + capture.title + "”";
             return { ask: "Mark " + item + " done", staged: "completing " + item, pending: "mark " + item + " done", effect: "changes" };
@@ -1033,13 +1037,20 @@
           }
         }
         // Owner-approved direct writes (#voice-direct): short, human replies with no read-back.
+        function voiceSentDay(sentAt) {
+          if (typeof sentAt !== "number") return "today";
+          var day = function (ms) { var d = new Date(ms); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); };
+          if (day(sentAt) === day(Date.now())) return "today";
+          if (day(sentAt) === day(Date.now() - 86400000)) return "yesterday";
+          return "on " + new Date(sentAt).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" });
+        }
         function describeVoiceDirect(dispatch, capture) {
           var proposes = dispatch.command && dispatch.command.proposes ? dispatch.command.proposes : {};
           var key = proposes.tool + ":" + proposes.operation;
           var title = capture.title;
           if (dispatch.decision === "undone") {
             var reopened = key === "tasks:complete" || key === "errands:complete";
-            var undone = reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
+            var undone = key === "quotes:markSent" ? "Okay, quote " + title + " is no longer marked as sent." : reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
             return { label: undone, tone: "muted" };
           }
           var spoken;
@@ -1048,6 +1059,7 @@
           else if (key === "errands:create") spoken = "Got it. " + title + " is on your errands.";
           else if (key === "tasks:complete") spoken = "Nice. " + title + " is done.";
           else if (key === "errands:complete") spoken = "Ticked off " + title + ".";
+          else if (key === "quotes:markSent") spoken = "Got it. Quote " + title + " is marked as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt) + ". It'll show up to chase in a week if there's no answer.";
           else spoken = "Done.";
           var undoHint = typeof dispatch.undoExpiresAt === "number" && dispatch.undoExpiresAt > 0 ? " Say “Nolan undo” to reverse it." : "";
           return { label: spoken + undoHint, speech: spoken, tone: "ok" };

@@ -20,16 +20,22 @@
  *   - Any source failure fails closed with a plain reason.
  */
 
+import type { RegisterQuoteSummary } from "../briefs/lifecycleBriefQuotes.js";
+import type { ClientStore } from "../clients/client.js";
 import type { ErrandStore } from "../errands/errand.js";
 import type { PersistenceProvider } from "../persistence/persistence.js";
 import type { VoiceCompletionKind } from "./voiceDictation.js";
 import type { VoiceWriteTarget } from "./voiceWriteTarget.js";
 
 export type VoiceCompletionTarget = Readonly<{
-  kind: "task" | "errand" | "reminder";
+  kind: "task" | "errand" | "reminder" | "quote";
   id: string;
-  /** The item's full stored title, read back to the owner. */
+  /** The item's full stored title (a quote's number), read back to the owner. */
   title: string;
+  /** Quotes only: the current revision a send is recorded on. */
+  revision?: number;
+  /** Quotes only: who it went to when none was spoken (the client's name). */
+  defaultRecipient?: string;
 }>;
 
 export type VoiceCompletionResolution =
@@ -47,6 +53,8 @@ export const VOICE_COMPLETION_UNAVAILABLE_REASON =
   "Voice completion is unavailable: no task or errand source is connected.";
 export const VOICE_RESCHEDULE_DISABLED_REASON =
   "Rescheduling reminders by voice is not enabled yet (AM-017 is planned). Reschedule it on the HUD.";
+export const VOICE_QUOTE_SEND_UNAVAILABLE_REASON =
+  "Recording a quote send by voice is unavailable: the quote register is not connected.";
 export const VOICE_REMINDER_CANCEL_UNAVAILABLE_REASON =
   "Voice reminder cancellation is unavailable: no reminder source is connected.";
 
@@ -75,6 +83,11 @@ type Candidate = Readonly<{
   completable: boolean;
 }>;
 
+/** Letters and digits only, lower-case: "Q-1042" and "q 1042" compare equal. */
+function quoteKey(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 function noun(kind: VoiceCompletionKind): string {
   if (kind === "any") return "task or errand";
   return kind;
@@ -96,6 +109,8 @@ export class AuthoritativeVoiceCompletionResolver implements VoiceCompletionReso
   readonly #errands: Pick<ErrandStore, "list"> | undefined;
   readonly #reminders: Pick<PersistenceProvider, "listReminders"> | undefined;
   readonly #voiceProject: Pick<VoiceWriteTarget, "resolve"> | null | undefined;
+  readonly #quotes: (() => Promise<readonly RegisterQuoteSummary[]>) | undefined;
+  readonly #clients: Pick<ClientStore, "get"> | undefined;
 
   constructor(sources: {
     tasks?: Pick<PersistenceProvider, "listTasks">;
@@ -103,7 +118,13 @@ export class AuthoritativeVoiceCompletionResolver implements VoiceCompletionReso
     reminders?: Pick<PersistenceProvider, "listReminders">;
     /** The dedicated voice project; tasks outside it are never offered. */
     voiceProject?: Pick<VoiceWriteTarget, "resolve"> | null;
+    /** The quote lifecycle register; "I sent quote 1042" resolves against it. */
+    quotes?: () => Promise<readonly RegisterQuoteSummary[]>;
+    /** Client names, read back as the recipient when none was spoken. */
+    clients?: Pick<ClientStore, "get">;
   }) {
+    this.#quotes = sources.quotes;
+    this.#clients = sources.clients;
     this.#tasks = sources.tasks;
     this.#errands = sources.errands;
     this.#reminders = sources.reminders;
@@ -114,6 +135,7 @@ export class AuthoritativeVoiceCompletionResolver implements VoiceCompletionReso
     kind: VoiceCompletionKind;
     reference: string;
   }): Promise<VoiceCompletionResolution> {
+    if (input.kind === "quote") return this.#resolveQuote(input.reference);
     const wantReminders = input.kind === "reminder";
     const wantTasks = input.kind === "task" || input.kind === "any";
     const wantErrands = input.kind === "errand" || input.kind === "any";
@@ -220,5 +242,74 @@ export class AuthoritativeVoiceCompletionResolver implements VoiceCompletionReso
       return { status: "unresolved", reason: notVoiceCaptured(match, voiceProjectReason) };
     }
     return { status: "found", target: { kind: match.kind, id: match.id, title: match.title } };
+  }
+
+  /**
+   * One open, finalized quote whose number the owner said. The whole number
+   * wins ("Q-1042"); otherwise its digits must match ("1042"). Two equally good
+   * matches are refused, never guessed.
+   */
+  async #resolveQuote(reference: string): Promise<VoiceCompletionResolution> {
+    if (!this.#quotes) return { status: "unresolved", reason: VOICE_QUOTE_SEND_UNAVAILABLE_REASON };
+    let rows: readonly RegisterQuoteSummary[];
+    try {
+      rows = await this.#quotes();
+    } catch {
+      return { status: "unresolved", reason: "Quote records are unavailable." };
+    }
+    const spoken = quoteKey(reference);
+    const spokenDigits = spoken.replace(/\D+/g, "");
+    if (!spokenDigits)
+      return { status: "unresolved", reason: `No quote number in “${reference}”.` };
+    let best = 0;
+    let matches: RegisterQuoteSummary[] = [];
+    for (const row of rows) {
+      const key = quoteKey(row.number);
+      const rank = key === spoken ? 2 : key.replace(/\D+/g, "") === spokenDigits ? 1 : 0;
+      if (rank === 0 || rank < best) continue;
+      if (rank > best) {
+        best = rank;
+        matches = [];
+      }
+      matches.push(row);
+    }
+    if (matches.length === 0) {
+      return { status: "unresolved", reason: `No quote numbered ${reference} is on the register.` };
+    }
+    if (matches.length > 1) {
+      return {
+        status: "unresolved",
+        reason: `${matches.length} quotes match ${reference}. Say the whole quote number.`,
+      };
+    }
+    const [match] = matches as [RegisterQuoteSummary];
+    if (match.revisionStatus !== "finalized") {
+      return {
+        status: "unresolved",
+        reason: `Quote ${match.number} is still a ${match.revisionStatus}; finalize it before marking it sent.`,
+      };
+    }
+    if (match.commercialStatus !== "open") {
+      return {
+        status: "unresolved",
+        reason: `Quote ${match.number} is already ${match.commercialStatus}.`,
+      };
+    }
+    let defaultRecipient: string | undefined;
+    try {
+      defaultRecipient = (await this.#clients?.get(match.clientId))?.name?.trim() || undefined;
+    } catch {
+      defaultRecipient = undefined;
+    }
+    return {
+      status: "found",
+      target: {
+        kind: "quote",
+        id: match.quoteId,
+        title: match.number,
+        revision: match.currentRevision,
+        ...(defaultRecipient ? { defaultRecipient } : {}),
+      },
+    };
   }
 }
