@@ -44,6 +44,9 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /settings/persistence",
   "GET /hud",
   "GET /api/v1/hud/snapshot",
+  // The HUD quote inspector's Accepted / Declined / Reopen (owner decision, 2 Dec 2026).
+  "POST /api/v1/quotes/{quoteId}/commercial-outcome",
+  "POST /api/v1/quotes/{quoteId}/commercial-outcome/reopen",
   // The HUD quote inspector's "Mark as sent" (owner decision, 2 Dec 2026): loopback same-origin only.
   "POST /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
   "DELETE /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
@@ -241,6 +244,8 @@ describe("HTTP route contract", () => {
       // The HUD quote inspector's "Mark as sent" (owner decision, 2 Dec 2026).
       ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "post"],
       ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "delete"],
+      ["/api/v1/quotes/{quoteId}/commercial-outcome", "post"],
+      ["/api/v1/quotes/{quoteId}/commercial-outcome/reopen", "post"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

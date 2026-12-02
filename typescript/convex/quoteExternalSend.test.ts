@@ -185,3 +185,73 @@ describe("hand-recorded quote sends", () => {
     expect(forked.revision.externalSend).toBeUndefined();
   });
 });
+
+describe("reopening a quote's outcome", () => {
+  it("puts an accepted quote back to open and clears the outcome on its revision", async () => {
+    const t = convexTest(schema, modules);
+    const { finalized } = await finalizedQuote(t);
+    const quoteId = finalized.aggregate.quoteId;
+    const accepted = await t.mutation(api.quotes.recordCommercialOutcome, {
+      serviceToken: SERVICE_TOKEN,
+      quoteId,
+      revision: 1,
+      expectedAggregateVersion: finalized.aggregate.aggregateVersion,
+      outcome: "accepted",
+    });
+    await expect(
+      t.mutation(api.quotes.reopenCommercialOutcome, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId,
+        revision: 1,
+        expectedAggregateVersion: finalized.aggregate.aggregateVersion,
+      }),
+    ).rejects.toThrow(/version/i);
+    const reopened = await t.mutation(api.quotes.reopenCommercialOutcome, {
+      serviceToken: SERVICE_TOKEN,
+      quoteId,
+      revision: 1,
+      expectedAggregateVersion: accepted.aggregate.aggregateVersion,
+    });
+    expect(reopened.aggregate.commercialStatus).toBe("open");
+    expect(reopened.aggregate.commercialRevision).toBeUndefined();
+    expect(reopened.revision.historicalOutcome).toBeUndefined();
+    expect(reopened.revision.fingerprint).toBe(finalized.revision.fingerprint);
+    const declined = await t.mutation(api.quotes.recordCommercialOutcome, {
+      serviceToken: SERVICE_TOKEN,
+      quoteId,
+      revision: 1,
+      expectedAggregateVersion: reopened.aggregate.aggregateVersion,
+      outcome: "declined",
+    });
+    expect(declined.aggregate.commercialStatus).toBe("declined");
+  });
+
+  it("refuses to reopen an open or expired quote", async () => {
+    const t = convexTest(schema, modules);
+    const { finalized } = await finalizedQuote(t);
+    const quoteId = finalized.aggregate.quoteId;
+    await expect(
+      t.mutation(api.quotes.reopenCommercialOutcome, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId,
+        revision: 1,
+        expectedAggregateVersion: finalized.aggregate.aggregateVersion,
+      }),
+    ).rejects.toThrow(/accepted or declined/);
+    const expired = await t.mutation(api.quotes.recordCommercialOutcome, {
+      serviceToken: SERVICE_TOKEN,
+      quoteId,
+      revision: 1,
+      expectedAggregateVersion: finalized.aggregate.aggregateVersion,
+      outcome: "expired",
+    });
+    await expect(
+      t.mutation(api.quotes.reopenCommercialOutcome, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId,
+        revision: 1,
+        expectedAggregateVersion: expired.aggregate.aggregateVersion,
+      }),
+    ).rejects.toThrow(/expired/);
+  });
+});

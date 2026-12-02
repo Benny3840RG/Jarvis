@@ -42,6 +42,8 @@ const DIRECT_WRITES = new Set([
   "errands:complete",
   // Recording that a quote went out outside Jarvis (owner decision, 2 Dec 2026). It sends nothing.
   "quotes:markSent",
+  // "Quote 1042 was accepted": closes its follow-up; "Nolan undo" reopens it.
+  "quotes:recordOutcome",
 ]);
 
 /** Phrases that ask to reverse the last direct write (after the wake word). */
@@ -81,11 +83,13 @@ export const VOICE_UNDO_FAILED_REASON = "I couldn't undo that one. It may have c
 export const VOICE_DIRECT_INCOMPLETE_REASON = "I didn't catch enough to save that.";
 export const VOICE_DIRECT_MISSING_REASON = "I couldn't find that item any more.";
 export const VOICE_QUOTE_SEND_REFUSED_REASON = "I couldn't record that quote as sent.";
+export const VOICE_QUOTE_OUTCOME_REFUSED_REASON = "I couldn't record that quote's answer.";
 
 type QuoteSendStore = Pick<
   QuoteRepository,
   "getQuote" | "recordExternalSend" | "clearExternalSend"
->;
+> &
+  Partial<Pick<QuoteRepository, "recordCommercialOutcome" | "reopenCommercialOutcome">>;
 
 export class VoiceDirectWriter {
   readonly #tasks: ControlledTaskStore;
@@ -205,6 +209,35 @@ export class VoiceDirectWriter {
         } else {
           await quotes.clearExternalSend?.({ quoteId, revision });
         }
+        return true;
+      };
+    } else if (key === "quotes:recordOutcome") {
+      const quotes = this.#quotes;
+      if (!quotes?.recordCommercialOutcome || !quotes.reopenCommercialOutcome) {
+        return { status: "refused", reason: VOICE_QUOTE_OUTCOME_REFUSED_REASON };
+      }
+      const quoteId = args.quoteId as string;
+      const revision = args.revision as number;
+      try {
+        const current = await quotes.getQuote(quoteId);
+        if (!current) return { status: "refused", reason: VOICE_DIRECT_MISSING_REASON };
+        await quotes.recordCommercialOutcome({
+          quoteId,
+          revision,
+          expectedAggregateVersion: current.aggregate.aggregateVersion,
+          outcome: args.outcome as "accepted" | "declined",
+        });
+      } catch {
+        return { status: "refused", reason: VOICE_QUOTE_OUTCOME_REFUSED_REASON };
+      }
+      reverse = async () => {
+        const now = await quotes.getQuote(quoteId);
+        if (!now) return false;
+        await quotes.reopenCommercialOutcome?.({
+          quoteId,
+          revision,
+          expectedAggregateVersion: now.aggregate.aggregateVersion,
+        });
         return true;
       };
     } else if (key === "errands:complete") {

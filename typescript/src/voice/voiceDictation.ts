@@ -57,6 +57,8 @@ export const REMOVE_ERRAND_COMMAND_ID = "client.remove-errand";
 export const RESCHEDULE_REMINDER_COMMAND_ID = "client.reschedule-reminder";
 /** "I sent quote 1042 to Smith" (owner decision, 2 Dec 2026). */
 export const MARK_QUOTE_SENT_COMMAND_ID = "client.mark-quote-sent";
+/** "Quote 1042 was accepted" (owner decision, 2 Dec 2026). */
+export const RECORD_QUOTE_OUTCOME_COMMAND_ID = "client.record-quote-outcome";
 
 const CATEGORY_ALIASES: ReadonlyMap<string, VoiceTaskCategory> = new Map([
   ["personal", "personal"],
@@ -150,6 +152,13 @@ export const MARK_QUOTE_SENT_COMMAND = completionCommand(
   { tool: "quotes", operation: "markSent" },
 );
 
+/** Recording that an open quote was accepted or declined; resolved like a quote send. */
+export const RECORD_QUOTE_OUTCOME_COMMAND = completionCommand(
+  RECORD_QUOTE_OUTCOME_COMMAND_ID,
+  "Record that one open quote was accepted or declined, which closes its follow-up.",
+  { tool: "quotes", operation: "recordOutcome" },
+);
+
 export type VoiceCompletionKind = "task" | "errand" | "any" | "reminder" | "quote";
 
 /** The kind a completion command searches, or undefined for any other command. */
@@ -161,6 +170,7 @@ export function voiceCompletionKind(command: VoiceCommand): VoiceCompletionKind 
   if (command.id === REMOVE_ERRAND_COMMAND_ID) return "errand";
   if (command.id === RESCHEDULE_REMINDER_COMMAND_ID) return "reminder";
   if (command.id === MARK_QUOTE_SENT_COMMAND_ID) return "quote";
+  if (command.id === RECORD_QUOTE_OUTCOME_COMMAND_ID) return "quote";
   return undefined;
 }
 
@@ -243,6 +253,31 @@ const QUOTE_MARK_SENT_PATTERN = new RegExp(
   `^mark ${QUOTE_REF} (?:as )?sent(?: to (.+?))?${SENT_WHEN}$`,
   "d",
 );
+
+/**
+ * "quote 1042 was accepted", "smith declined quote 1042", "mark quote 1042 as
+ * accepted". Only the past tense; group 1 (or 2 for the subject form) is the
+ * quote number and the verb names the outcome.
+ */
+const OUTCOME_VERB = "(accepted|approved|won|declined|rejected|turned down|knocked back|lost)";
+const QUOTE_NUMBER = "(?:number |no |#)?((?:[a-z]{1,4}[ -]?)?\\d[\\d-]*)";
+const QUOTE_OUTCOME_PASSIVE_PATTERN = new RegExp(
+  `^(?:the )?quote ${QUOTE_NUMBER} (?:was|got|has been|is|has|was just|just got) ${OUTCOME_VERB}$`,
+  "d",
+);
+const QUOTE_OUTCOME_MARK_PATTERN = new RegExp(
+  `^mark (?:the )?quote ${QUOTE_NUMBER} (?:as )?${OUTCOME_VERB}$`,
+  "d",
+);
+const QUOTE_OUTCOME_ACTIVE_PATTERN = new RegExp(
+  `^(?:[a-z][a-z' .-]{0,60} )?${OUTCOME_VERB} (?:the |our |my )?quote ${QUOTE_NUMBER}$`,
+  "d",
+);
+
+function outcomeOf(word: string | undefined): "accepted" | "declined" | undefined {
+  if (word === undefined) return undefined;
+  return ["accepted", "approved", "won"].includes(word) ? "accepted" : "declined";
+}
 
 /** Who a quote went to: a name or an address, as heard. */
 function cleanRecipient(raw: string, cased?: string): string | undefined {
@@ -451,6 +486,25 @@ export function classifyVoiceDictation(
   // Whitespace normalisation would turn an embedded newline, tab or CR into a
   // plain space, so the unsafe check must see the original text.
   const rawUnsafe = hasUnsafeVoiceCharacters(transcript);
+
+  const outcomeMatch =
+    QUOTE_OUTCOME_PASSIVE_PATTERN.exec(text) ?? QUOTE_OUTCOME_MARK_PATTERN.exec(text);
+  const activeOutcome = outcomeMatch ? null : QUOTE_OUTCOME_ACTIVE_PATTERN.exec(text);
+  if (outcomeMatch || activeOutcome) {
+    if (rawUnsafe || NEGATION.test(text) || WAKE_TOKEN.test(text)) return REJECTED;
+    const reference = tidy(
+      (outcomeMatch ? outcomeMatch[1] : activeOutcome?.[2]) ?? "",
+    ).toUpperCase();
+    const outcome = outcomeOf(outcomeMatch ? outcomeMatch[2] : activeOutcome?.[1]);
+    if (!/\d/.test(reference) || !outcome) return REJECTED;
+    return {
+      status: "captured",
+      dictation: {
+        command: RECORD_QUOTE_OUTCOME_COMMAND,
+        capture: Object.freeze({ title: reference, outcome }),
+      },
+    };
+  }
 
   const quoteSent = QUOTE_SENT_PATTERN.exec(text) ?? QUOTE_MARK_SENT_PATTERN.exec(text);
   if (quoteSent) {

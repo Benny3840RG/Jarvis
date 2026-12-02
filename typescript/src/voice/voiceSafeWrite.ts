@@ -46,6 +46,7 @@ const COMPLETION_EXECUTORS = new Set([
   "errands:remove",
   "reminders:reschedule",
   "quotes:markSent",
+  "quotes:recordOutcome",
 ]);
 
 export const VOICE_COMPLETION_TARGET_REASON =
@@ -78,6 +79,8 @@ export type VoiceWriteCapture = Readonly<{
   targetRevision?: number;
   recipient?: string;
   sentAt?: number;
+  /** "Quote 1042 was accepted" only: the outcome heard. */
+  outcome?: "accepted" | "declined";
 }>;
 
 /**
@@ -174,7 +177,30 @@ export function safeWriteArguments(
   const quoteSendFields =
     capture?.targetRevision !== undefined ||
     capture?.recipient !== undefined ||
-    capture?.sentAt !== undefined;
+    capture?.sentAt !== undefined ||
+    capture?.outcome !== undefined;
+  if (key === "quotes:recordOutcome") {
+    const quoteId = capture?.targetId?.trim() ?? "";
+    const revision = capture?.targetRevision;
+    if (
+      !capture?.title?.trim() ||
+      quoteId.length < 1 ||
+      quoteId.length > 200 ||
+      typeof revision !== "number" ||
+      !Number.isSafeInteger(revision) ||
+      revision < 1 ||
+      (capture?.outcome !== "accepted" && capture?.outcome !== "declined") ||
+      capture?.recipient !== undefined ||
+      capture?.sentAt !== undefined ||
+      capture?.category !== undefined ||
+      capture?.dueRaw !== undefined ||
+      capture?.dueAt !== undefined ||
+      capture?.dueTimezone !== undefined
+    ) {
+      return undefined;
+    }
+    return { quoteId, revision, outcome: capture.outcome };
+  }
   if (key === "quotes:markSent") {
     const quoteId = capture?.targetId?.trim() ?? "";
     const recipient = capture?.recipient?.trim() ?? "";
@@ -191,6 +217,7 @@ export function safeWriteArguments(
       revision < 1 ||
       typeof sentAt !== "number" ||
       !Number.isFinite(sentAt) ||
+      capture?.outcome !== undefined ||
       capture?.category !== undefined ||
       capture?.dueRaw !== undefined ||
       capture?.dueAt !== undefined ||

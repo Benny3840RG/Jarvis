@@ -18,14 +18,33 @@
           const panel = byId("quote-send");
           if (!panel) return;
           const quote = state.selectedQuote;
-          const editable = typeof location !== "undefined" && location.pathname === "/hud" && state.quoteDetailState === "ready" && !!quote && !!quote.revision && !!quote.aggregate && quote.revision.status === "finalized" && quote.aggregate.commercialStatus === "open";
-          panel.hidden = !editable;
-          if (!editable) return;
+          const finalized = typeof location !== "undefined" && location.pathname === "/hud" && state.quoteDetailState === "ready" && !!quote && !!quote.revision && !!quote.aggregate && quote.revision.status === "finalized";
+          const status = finalized ? quote.aggregate.commercialStatus : null;
+          const answered = (status === "accepted" || status === "declined") && quote.aggregate.commercialRevision === quote.revision.revision;
+          const editable = finalized && status === "open";
+          panel.hidden = !(editable || answered);
+          if (panel.hidden) return;
+          const form = byId("quote-send-form"); if (form) form.hidden = !editable;
+          const outcome = byId("quote-outcome"); if (outcome) outcome.hidden = !editable;
+          const reopen = byId("quote-outcome-reopen"); if (reopen) reopen.hidden = !answered;
+          if (answered) {
+            text(byId("quote-send-status"), "Marked " + status + (quote.aggregate.commercialRecordedAt ? " on " + quoteSendDay(quote.aggregate.commercialRecordedAt) : "") + ". Its follow-up is closed.");
+            const clearSend = byId("quote-send-clear"); if (clearSend) clearSend.hidden = true;
+            return;
+          }
           text(byId("quote-send-status"), quoteSendStatus(quote, state.selectedQuoteSummary));
           const clear = byId("quote-send-clear");
           if (clear) clear.hidden = !quote.revision.externalSend;
           const date = byId("quote-send-date");
           if (date) { const now = Date.now(); date.max = localDay(now); date.min = localDay(now - 365 * 86400000); if (!date.value) date.value = localDay(now); }
+        }
+        async function saveQuoteOutcome(path, body, done) {
+          const quote = state.selectedQuote;
+          if (!quote || !quote.revision) return;
+          await hudJson("/api/v1/quotes/" + encodeURIComponent(quote.aggregate.quoteId) + path, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(Object.assign({ revision: quote.revision.revision, expectedAggregateVersion: quote.aggregate.aggregateVersion }, body || {})) });
+          await callTool("show_jarvis_dashboard").catch(() => { /* the next poll catches up */ });
+          await openQuote(state.selectedQuoteSummary || { quoteId: quote.aggregate.quoteId });
+          toast(done);
         }
         async function saveQuoteSend(method, body) {
           const quote = state.selectedQuote;
@@ -40,6 +59,18 @@
         }
         /** Wires the inspector form once; called with the HUD's other buttons, never at load. */
         function bindQuoteSend() {
+          [["quote-outcome-accepted", "accepted"], ["quote-outcome-declined", "declined"]].forEach(([id, outcome]) => {
+            const button = byId(id);
+            if (button) button.addEventListener("click", async () => {
+              button.disabled = true;
+              try { await saveQuoteOutcome("/commercial-outcome", { outcome }, "Marked " + outcome + ". Its follow-up is closed."); } catch { toast("Could not record that.", true); } finally { button.disabled = false; }
+            });
+          });
+          const reopenButton = byId("quote-outcome-reopen");
+          if (reopenButton) reopenButton.addEventListener("click", async () => {
+            reopenButton.disabled = true;
+            try { await saveQuoteOutcome("/commercial-outcome/reopen", null, "Reopened. It's back to open."); } catch { toast("Could not reopen that quote.", true); } finally { reopenButton.disabled = false; }
+          });
           const quoteSendForm = byId("quote-send-form");
           if (quoteSendForm) quoteSendForm.addEventListener("submit", async (event) => {
             event.preventDefault();

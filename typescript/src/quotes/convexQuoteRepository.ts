@@ -326,6 +326,20 @@ export class ConvexQuoteRepository implements QuoteRepository {
     return snapshotFromDoc(doc);
   }
 
+  async reopenCommercialOutcome(input: {
+    quoteId: string;
+    revision: number;
+    expectedAggregateVersion: number;
+  }): Promise<QuoteSnapshot> {
+    const doc = await this.mutation<SnapshotDoc>(quoteFunctions.reopenCommercialOutcome, {
+      serviceToken: this.serviceToken,
+      quoteId: input.quoteId,
+      revision: input.revision,
+      expectedAggregateVersion: input.expectedAggregateVersion,
+    });
+    return snapshotFromDoc(doc);
+  }
+
   async clearExternalSend(input: { quoteId: string; revision: number }): Promise<QuoteSnapshot> {
     const doc = await this.mutation<SnapshotDoc>(quoteFunctions.clearExternalSend, {
       serviceToken: this.serviceToken,

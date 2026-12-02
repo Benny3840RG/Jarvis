@@ -99,6 +99,12 @@ export interface QuoteRepository {
   recordCommercialOutcome(input: RecordQuoteCommercialOutcomeInput): Promise<QuoteSnapshot>;
   /** Records that the current finalized, open revision was sent outside Jarvis. */
   recordExternalSend?(input: RecordQuoteExternalSendInput): Promise<QuoteSnapshot>;
+  /** Puts an accepted or declined quote back to open (a correction or an undo). */
+  reopenCommercialOutcome?(input: {
+    quoteId: string;
+    revision: number;
+    expectedAggregateVersion: number;
+  }): Promise<QuoteSnapshot>;
   /** Removes that record (a correction or an undo). */
   clearExternalSend?(input: { quoteId: string; revision: number }): Promise<QuoteSnapshot>;
   /** Development-only teardown of a quote and all its revisions. See `convex/quotes.ts#cleanup`. */

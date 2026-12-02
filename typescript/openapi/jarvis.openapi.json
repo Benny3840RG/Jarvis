@@ -4590,8 +4590,13 @@
       "post": {
         "operationId": "recordQuoteCommercialOutcome",
         "summary": "Record a quote's commercial outcome",
-        "description": "Records the accepted, declined, or expired outcome against the exact finalized revision, after checking the expected aggregate version. Requires the Convex persistence provider.",
+        "description": "Records the accepted, declined, or expired outcome against the exact finalized revision, after checking the expected aggregate version. Requires the Convex persistence provider. The HUD quote inspector's Accepted and Declined buttons use it without a token on a loopback bind (same-origin only).",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": false,
           "annotations": {
@@ -4645,6 +4650,61 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
+        }
+      }
+    },
+    "/api/v1/quotes/{quoteId}/commercial-outcome/reopen": {
+      "parameters": [{ "$ref": "#/components/parameters/QuoteId" }],
+      "post": {
+        "operationId": "reopenQuoteCommercialOutcome",
+        "summary": "Put an accepted or declined quote back to open",
+        "description": "Reverses the accepted or declined outcome recorded on the current revision, after checking the expected aggregate version (a correction, or NOLAN's undo). An expired quote stays expired. Requires the Convex persistence provider. Usable without a token on a loopback bind (same-origin only).",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": false
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "expectedAggregateVersion"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "expectedAggregateVersion": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote, open again.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },

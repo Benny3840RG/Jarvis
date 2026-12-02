@@ -45,6 +45,7 @@ import {
   parseQuoteRevisionCommand,
   parseQuoteRevisionParam,
   parseRecordCommercialOutcome,
+  parseReopenCommercialOutcome,
   parseUpdateQuoteDraft,
 } from "./quoteRequest.js";
 import {
@@ -461,6 +462,9 @@ export class QuoteController {
     }
   }
 
+  // The HUD quote inspector's Accepted / Declined buttons write through this
+  // route without a token on a loopback bind (owner decision, 2 Dec 2026).
+  @LocalLoopbackRoute()
   @Post(":quoteId/commercial-outcome")
   @HttpCode(200)
   async recordCommercialOutcome(@Param("quoteId") quoteId: string, @Body() body: unknown) {
@@ -474,6 +478,27 @@ export class QuoteController {
     }
     try {
       return snapshotResponse(await this.requireRepository().recordCommercialOutcome(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
+  }
+
+  /** Puts an accepted or declined quote back to open (the HUD inspector's Reopen). */
+  @LocalLoopbackRoute()
+  @Post(":quoteId/commercial-outcome/reopen")
+  @HttpCode(200)
+  async reopenCommercialOutcome(@Param("quoteId") quoteId: string, @Body() body: unknown) {
+    const repository = this.requireRepository();
+    if (!repository.reopenCommercialOutcome) throw unavailable();
+    let input;
+    try {
+      input = parseReopenCommercialOutcome(quoteId, body);
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The reopen request is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.reopenCommercialOutcome(input));
     } catch (error: unknown) {
       if (error instanceof JarvisProblem) throw error;
       throw operationProblem(error);

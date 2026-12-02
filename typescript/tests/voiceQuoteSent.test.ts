@@ -9,6 +9,8 @@ import { AuthoritativeVoiceCompletionResolver } from "../src/voice/voiceCompleti
 import {
   MARK_QUOTE_SENT_COMMAND,
   MARK_QUOTE_SENT_COMMAND_ID,
+  RECORD_QUOTE_OUTCOME_COMMAND,
+  RECORD_QUOTE_OUTCOME_COMMAND_ID,
   classifyVoiceDictation,
 } from "../src/voice/voiceDictation.js";
 import { VoiceDirectWriter } from "../src/voice/voiceDirectWrite.js";
@@ -309,6 +311,105 @@ describe("spoken quote sends: arguments and the direct write", () => {
     assert.deepEqual(result, {
       status: "refused",
       reason: "I couldn't record that quote as sent.",
+    });
+  });
+});
+
+describe("spoken quote outcomes", () => {
+  const capture = (text: string) => classifyVoiceDictation(text, "client", due);
+
+  it("hears accepted and declined in passive, active and mark forms", () => {
+    for (const [text, outcome] of [
+      ["quote 1042 was accepted", "accepted"],
+      ["the quote 1042 got knocked back", "declined"],
+      ["smith accepted quote 1042", "accepted"],
+      ["they turned down quote Q-1042", "declined"],
+      ["mark quote 1042 as declined", "declined"],
+    ] as const) {
+      const result = capture(text);
+      assert.equal(result.status, "captured", text);
+      if (result.status !== "captured") continue;
+      assert.equal(result.dictation.command.id, RECORD_QUOTE_OUTCOME_COMMAND_ID);
+      assert.equal(result.dictation.capture.outcome, outcome, text);
+    }
+  });
+
+  it("never records a negation, a missing number or a wake word in the subject", () => {
+    assert.notEqual(capture("quote 1042 wasn't accepted").status, "captured");
+    assert.notEqual(capture("smith hasn't accepted quote 1042").status, "captured");
+    assert.equal(capture("the quote was accepted").status, "none");
+    assert.notEqual(capture("nolan accepted quote 1042").status, "captured");
+  });
+
+  it("arms the resolved open quote with its revision and outcome", async () => {
+    const s = new VoiceSession({
+      profile: "client",
+      provider: new AbsentHardwareProvider(),
+      completions: resolver([row()]),
+      clock: () => NOW,
+      timezone: "Australia/Melbourne",
+    });
+    const out = await s.handle({
+      transcript: "quote 1042 was accepted",
+      isFinal: true,
+      wakeAuthorized: true,
+    });
+    assert.deepEqual("capture" in out ? out.capture : undefined, {
+      title: "Q-1042",
+      targetId: "q-1042",
+      targetRevision: 2,
+      outcome: "accepted",
+    });
+    assert.deepEqual(
+      safeWriteArguments(RECORD_QUOTE_OUTCOME_COMMAND, "capture" in out ? out.capture : undefined),
+      { quoteId: "q-1042", revision: 2, outcome: "accepted" },
+    );
+  });
+
+  it("records the outcome against the current version, and undo reopens it", async () => {
+    const calls: Array<{ op: string; input: unknown }> = [];
+    let version = 4;
+    const snapshot = () =>
+      ({ aggregate: { aggregateVersion: version }, revision: {} }) as unknown as QuoteSnapshot;
+    const direct = new VoiceDirectWriter({
+      tasks: {} as never,
+      reminders: {} as never,
+      errands: new InMemoryErrandStore(),
+      quotes: {
+        getQuote: async () => snapshot(),
+        recordExternalSend: async () => snapshot(),
+        clearExternalSend: async () => snapshot(),
+        recordCommercialOutcome: async (input) => {
+          calls.push({ op: "record", input });
+          version += 1;
+          return snapshot();
+        },
+        reopenCommercialOutcome: async (input) => {
+          calls.push({ op: "reopen", input });
+          version += 1;
+          return snapshot();
+        },
+      },
+      clock: () => NOW,
+      undoWindowMs: 60_000,
+    });
+    const session = {};
+    const saved = await direct.write({
+      session,
+      sessionId: "s",
+      projectId: "voice-1",
+      command: RECORD_QUOTE_OUTCOME_COMMAND,
+      capture: { title: "Q-1042", targetId: "q-1042", targetRevision: 2, outcome: "accepted" },
+    });
+    assert.equal(saved.status, "saved");
+    assert.deepEqual(calls[0], {
+      op: "record",
+      input: { quoteId: "q-1042", revision: 2, expectedAggregateVersion: 4, outcome: "accepted" },
+    });
+    assert.equal((await direct.undo(session)).status, "undone");
+    assert.deepEqual(calls[1], {
+      op: "reopen",
+      input: { quoteId: "q-1042", revision: 2, expectedAggregateVersion: 5 },
     });
   });
 });

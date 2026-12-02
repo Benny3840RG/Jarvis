@@ -549,3 +549,36 @@ describe("recording a quote sent outside Jarvis", () => {
     assert.equal(response.statusCode, 503);
   });
 });
+
+describe("reopening a quote's outcome over HTTP", () => {
+  it("passes the revision and version to the repository, and 503s without support", async () => {
+    const calls: unknown[] = [];
+    const app = await makeApp(
+      successfulRepository({
+        async reopenCommercialOutcome(input) {
+          calls.push(input);
+          return snapshot();
+        },
+      }),
+    );
+    const response = await inject(app, "POST", "/api/v1/quotes/quote-1/commercial-outcome/reopen", {
+      payload: { revision: 1, expectedAggregateVersion: 3 },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls, [{ quoteId: "quote-1", revision: 1, expectedAggregateVersion: 3 }]);
+    const bad = await inject(app, "POST", "/api/v1/quotes/quote-1/commercial-outcome/reopen", {
+      payload: { revision: 0, expectedAggregateVersion: 3 },
+    });
+    assert.equal(bad.statusCode, 422);
+    const plain = await makeApp(successfulRepository());
+    const unsupported = await inject(
+      plain,
+      "POST",
+      "/api/v1/quotes/quote-1/commercial-outcome/reopen",
+      {
+        payload: { revision: 1, expectedAggregateVersion: 3 },
+      },
+    );
+    assert.equal(unsupported.statusCode, 503);
+  });
+});

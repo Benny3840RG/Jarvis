@@ -1002,6 +1002,10 @@
         function voiceCaptureWhat(command, capture) {
           var tool = command && command.proposes ? command.proposes.tool : "";
           var operation = command && command.proposes ? command.proposes.operation : "";
+          if (tool === "quotes" && operation === "recordOutcome") {
+            var answered = "quote " + capture.title + " as " + capture.outcome;
+            return { ask: "Mark " + answered, staged: "marking " + answered, pending: "mark " + answered, effect: "changes" };
+          }
           if (tool === "quotes" && operation === "markSent") {
             var sentQuote = "quote " + capture.title + " as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt);
             return { ask: "Mark " + sentQuote, staged: "marking " + sentQuote, pending: "mark " + sentQuote, effect: "changes" };
@@ -1050,7 +1054,7 @@
           var title = capture.title;
           if (dispatch.decision === "undone") {
             var reopened = key === "tasks:complete" || key === "errands:complete";
-            var undone = key === "quotes:markSent" ? "Okay, quote " + title + " is no longer marked as sent." : reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
+            var undone = key === "quotes:recordOutcome" ? "Okay, quote " + title + " is open again." : key === "quotes:markSent" ? "Okay, quote " + title + " is no longer marked as sent." : reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
             return { label: undone, tone: "muted" };
           }
           var spoken;
@@ -1059,6 +1063,7 @@
           else if (key === "errands:create") spoken = "Got it. " + title + " is on your errands.";
           else if (key === "tasks:complete") spoken = "Nice. " + title + " is done.";
           else if (key === "errands:complete") spoken = "Ticked off " + title + ".";
+          else if (key === "quotes:recordOutcome") spoken = capture.outcome === "accepted" ? "Nice one. Quote " + title + " is marked accepted, so there's nothing to chase." : "Okay. Quote " + title + " is marked declined, so it's off the follow-up list.";
           else if (key === "quotes:markSent") spoken = "Got it. Quote " + title + " is marked as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt) + ". It'll show up to chase in a week if there's no answer.";
           else spoken = "Done.";
           var undoHint = typeof dispatch.undoExpiresAt === "number" && dispatch.undoExpiresAt > 0 ? " Say “Nolan undo” to reverse it." : "";
