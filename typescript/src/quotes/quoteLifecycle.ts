@@ -47,8 +47,23 @@ export type QuoteRevision = {
   reviewedAt?: number;
   finalizedAt?: number;
   source?: "legacy-migration";
+  /** A send made outside Jarvis, recorded by hand (owner decision, 2 Dec 2026). */
+  externalSend?: QuoteExternalSend;
   createdAt: number;
   updatedAt: number;
+};
+
+/**
+ * The owner's own record that this finalized revision was sent outside Jarvis
+ * (by hand, from Outlook, on paper). It is a claim, kept apart from Jarvis's
+ * delivery receipts, and only ever marks the revision it was recorded on.
+ */
+export type QuoteExternalSend = {
+  sentAt: number;
+  recipient: string;
+  note?: string;
+  recordedAt: number;
+  recordedVia: "hud" | "voice" | "api";
 };
 
 export type QuoteSnapshot = {

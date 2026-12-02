@@ -17,7 +17,8 @@ import type { QuoteRepository, QuoteSummary } from "../quotes/quoteRepository.js
  * no expired bucket, so expired counts as declined and leaves the pipeline).
  * An open finalized revision is sent only when `hasSucceededDelivery` is true,
  * and that flag is set only from a succeeded receipt already stored for that
- * revision. Finalize alone is not a send. Anything else that is still open
+ * revision, or from the owner's own record that it was sent outside Jarvis
+ * (`externalSend`, owner decision 2 Dec 2026). Finalize alone is not a send. Anything else that is still open
  * stays a draft.
  */
 export function briefQuoteStatus(input: {
@@ -57,8 +58,8 @@ export type QuoteSentReceipt = {
   /** ISO time the send completed (or was reconciled as succeeded). */
   at: string;
   to: string;
-  /** Who recorded the send: Jarvis's own delivery. */
-  source: "jarvis";
+  /** Who recorded the send: Jarvis's own delivery, or the owner by hand for a send outside Jarvis. */
+  source: "jarvis" | "external";
 };
 
 /** A register row as the HUD reads it: the summary plus what follow-up needs. */
@@ -203,6 +204,27 @@ export async function readLifecycleQuoteRegister(
   return { summaries: rows.map((entry) => entry.row), quotes: rows.map((entry) => entry.quote) };
 }
 
+/** A hand-recorded send on this revision, as a receipt (owner decision, 2 Dec 2026). */
+export function externalSendReceipt(revision: QuoteRevision): QuoteSentReceipt | null {
+  const external = revision.externalSend;
+  if (!external || !Number.isFinite(external.sentAt)) return null;
+  return {
+    at: new Date(external.sentAt).toISOString(),
+    to: external.recipient,
+    source: "external",
+  };
+}
+
+/** The later of Jarvis's own receipt and a hand-recorded send. */
+function laterReceipt(
+  a: QuoteSentReceipt | null,
+  b: QuoteSentReceipt | null,
+): QuoteSentReceipt | null {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b.at) > Date.parse(a.at) ? b : a;
+}
+
 async function sentReceiptForSnapshot(
   deliveries: QuoteDeliveryRepository | null,
   snapshot: QuoteSnapshot,
@@ -210,7 +232,8 @@ async function sentReceiptForSnapshot(
   if (snapshot.revision.status !== "finalized" || snapshot.aggregate.commercialStatus !== "open") {
     return null;
   }
-  if (!deliveries) return null;
+  const external = externalSendReceipt(snapshot.revision);
+  if (!deliveries) return external;
   let attempts: QuoteDeliveryAttempt[];
   try {
     attempts = await deliveries.listForQuote({
@@ -222,5 +245,5 @@ async function sentReceiptForSnapshot(
       error instanceof Error ? error.message : "The quote delivery ledger could not be read.",
     );
   }
-  return sentReceiptForRevision(attempts, snapshot.revision);
+  return laterReceipt(sentReceiptForRevision(attempts, snapshot.revision), external);
 }

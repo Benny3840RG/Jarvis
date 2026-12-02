@@ -76,6 +76,23 @@ add a parallel Home or Business view that reads a second way.
 The primary action stays **clear task**. The concept's "Start" button is not a
 Jarvis operation, so it is not on the board.
 
+## Quote follow-up and "Mark as sent"
+
+Quotes are chased 7 days after they were sent (owner decision, 2 Dec 2026).
+The Operations register shows when each open quote was sent (`CHASE · SENT 9 D
+AGO` in amber once due, `EXPIRES 5 DEC` within 7 days, or `NOT SENT`), and Today
+shows "N quotes to chase" only when some are due.
+
+A quote sent outside Jarvis (from Outlook, by hand) is recorded in the quote
+inspector: open the quote, enter who it went to and the day, and press **Mark
+as sent**. This calls `POST /api/v1/quotes/{quoteId}/revisions/{revision}/sent`
+(loopback, same-origin) and stores an `externalSend` record on the finalized,
+open revision. It sends nothing. **Clear hand-marked send** removes it
+(`DELETE` on the same path). A hand-marked send counts as sent for follow-up
+and the brief, is labelled as recorded by hand, and never changes Jarvis's own
+delivery receipts. It is not carried onto a new revision. The control appears
+only on the browser HUD (`/hud`), not in the MCP preview.
+
 ## Owner decision queue
 
 The Approvals panel in Systems links to `/settings/owner-decisions`, the

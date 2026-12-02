@@ -388,6 +388,43 @@ describe("lifecycle quotes in the daily brief", () => {
     assert.equal(register.summaries[0]?.sent?.at, "2026-11-21T00:00:00.000Z");
   });
 
+  it("counts a hand-recorded send, marked external, even without a delivery ledger", async () => {
+    const row = snapshot();
+    row.revision.externalSend = {
+      sentAt: Date.parse("2026-11-22T01:00:00Z"),
+      recipient: "Smith",
+      recordedAt: Date.parse("2026-11-22T02:00:00Z"),
+      recordedVia: "hud",
+    };
+    const register = await readLifecycleQuoteRegister(repositoryFor([row]), null);
+    assert.deepEqual(register.summaries[0]?.sent, {
+      at: "2026-11-22T01:00:00.000Z",
+      to: "Smith",
+      source: "external",
+    });
+    assert.equal(register.quotes[0]?.status, "sent");
+  });
+
+  it("uses whichever send is later: Jarvis's receipt or the hand-recorded one", async () => {
+    const row = snapshot();
+    row.revision.externalSend = {
+      sentAt: Date.parse("2026-11-22T01:00:00Z"),
+      recipient: "Smith",
+      recordedAt: Date.parse("2026-11-22T02:00:00Z"),
+      recordedVia: "hud",
+    };
+    const later = await readLifecycleQuoteRegister(
+      repositoryFor([row]),
+      deliveryRepository([deliveryAttempt({ completedAt: Date.parse("2026-11-25T00:00:00Z") })]),
+    );
+    assert.equal(later.summaries[0]?.sent?.source, "jarvis");
+    const earlier = await readLifecycleQuoteRegister(
+      repositoryFor([row]),
+      deliveryRepository([deliveryAttempt({ completedAt: Date.parse("2026-11-20T00:00:00Z") })]),
+    );
+    assert.equal(earlier.summaries[0]?.sent?.source, "external");
+  });
+
   it("carries no send on a row without a succeeded receipt", async () => {
     const register = await readLifecycleQuoteRegister(
       repositoryFor([snapshot()]),

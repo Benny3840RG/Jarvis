@@ -525,6 +525,15 @@
                         <div class="matrix-item"><span>Valid until</span><b id="quote-detail-valid">—</b></div>
                       </div>
                       <ul class="compact-list" id="quote-detail-items"></ul>
+                      <div class="quote-send" id="quote-send" hidden>
+                        <p class="quote-send-status" id="quote-send-status"></p>
+                        <form class="quote-send-form" id="quote-send-form" autocomplete="off">
+                          <label>Sent to <input id="quote-send-recipient" maxlength="200" placeholder="Client name or email" /></label>
+                          <label>On <input id="quote-send-date" type="date" /></label>
+                          <button class="ghost" type="submit" id="quote-send-submit">MARK AS SENT</button>
+                        </form>
+                        <button class="ghost" type="button" id="quote-send-clear" hidden>CLEAR HAND-MARKED SEND</button>
+                      </div>
                       <p class="operations-headline" id="quote-detail-notes"></p>
                       <div class="quote-detail-actions"><button class="ghost" id="quote-detail-retry" type="button" hidden>RETRY</button></div>
                       <span hidden>LOADING QUOTE</span><span hidden>QUOTE NOT FOUND</span>

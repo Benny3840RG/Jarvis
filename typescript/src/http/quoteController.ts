@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -34,6 +35,7 @@ import {
 } from "../quotes/quotePdfArtifactRepository.js";
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import { parseRecordExternalSend, parseRevisionRef } from "./quoteExternalSendRequest.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateQuoteRevision,
@@ -301,6 +303,57 @@ export class QuoteController {
     }
     if (!snapshot) throw notFound();
     return snapshotResponse(snapshot);
+  }
+
+  /**
+   * Records that a finalized, open quote was sent outside Jarvis (owner decision,
+   * 2 Dec 2026), so quote follow-up can count from it. The HUD quote inspector's
+   * "Mark as sent" button writes through this route without a token, the same
+   * as the HUD's task buttons. It sends nothing to anyone.
+   */
+  @LocalLoopbackRoute()
+  @Post(":quoteId/revisions/:revision/sent")
+  @HttpCode(200)
+  async recordExternalSend(
+    @Param("quoteId") quoteId: string,
+    @Param("revision") revision: string,
+    @Body() body: unknown,
+  ) {
+    const repository = this.requireRepository();
+    if (!repository.recordExternalSend) throw unavailable();
+    let input;
+    try {
+      input = parseRecordExternalSend(quoteId, revision, body, Date.now(), "hud");
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The sent record is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.recordExternalSend(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
+  }
+
+  /** Removes a hand-recorded send (a correction). Loopback same-origin, like recording it. */
+  @LocalLoopbackRoute()
+  @Delete(":quoteId/revisions/:revision/sent")
+  @HttpCode(200)
+  async clearExternalSend(@Param("quoteId") quoteId: string, @Param("revision") revision: string) {
+    const repository = this.requireRepository();
+    if (!repository.clearExternalSend) throw unavailable();
+    let input;
+    try {
+      input = parseRevisionRef(quoteId, revision);
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The quote reference is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.clearExternalSend(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
   }
 
   @Patch(":quoteId/revisions/:revision")
