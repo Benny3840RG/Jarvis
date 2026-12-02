@@ -209,3 +209,79 @@ describe("buildOperationsInbox", () => {
     assert.deepEqual(inbox.items, []);
   });
 });
+
+describe("buildOperationsInbox quote follow-ups", () => {
+  const item = (overrides: Record<string, unknown> = {}) => ({
+    quoteId: "q-1",
+    number: "Q-1042",
+    clientId: "c-1",
+    total: 4800,
+    ...overrides,
+  });
+
+  it("lists a quote due a chase as action required, and an expiring one as notice", async () => {
+    const inbox = await buildOperationsInbox({
+      now: NOW,
+      listReminders: async () => [],
+      listAssets: async () => [],
+      listQuoteFollowUps: async () => ({
+        due: [
+          item({
+            sentAt: new Date(NOW - 9 * 86_400_000).toISOString(),
+            sentTo: "client@example.com",
+            daysSinceSent: 9,
+          }),
+        ],
+        expiring: [
+          item({ quoteId: "q-1" }),
+          item({
+            quoteId: "q-2",
+            number: "Q-1050",
+            total: 900,
+            validUntil: "2026-08-02",
+            daysToExpiry: 3,
+          }),
+        ],
+      }),
+    });
+    assert.deepEqual(
+      inbox.items.map((entry) => [entry.kind, entry.title, entry.actionRequired]),
+      [
+        ["quote-follow-up-due", "Quote Q-1042", true],
+        ["quote-expiring", "Quote Q-1050", false],
+      ],
+    );
+    assert.equal(
+      inbox.items[0]?.explanation,
+      "$4,800.00 sent 9 days ago to client@example.com with no answer yet.",
+    );
+    assert.equal(inbox.items[1]?.explanation, "$900.00 open quote expires 2026-08-02.");
+    const quotes = inbox.sources.find((source) => source.source === "quoteDelivery");
+    assert.equal(quotes?.status, "available");
+  });
+
+  it("reports the quote source unavailable when the register cannot be read, keeping other items", async () => {
+    const inbox = await buildOperationsInbox({
+      now: NOW,
+      listReminders: async () => [reminder()],
+      listAssets: async () => [],
+      listQuoteFollowUps: async () => {
+        throw new Error("convex down");
+      },
+    });
+    assert.equal(inbox.items.length, 1);
+    const quotes = inbox.sources.find((source) => source.source === "quoteDelivery");
+    assert.equal(quotes?.status, "unavailable");
+  });
+
+  it("stays unsupported without the register", async () => {
+    const inbox = await buildOperationsInbox({
+      now: NOW,
+      listReminders: async () => [],
+      listAssets: async () => [],
+    });
+    const quotes = inbox.sources.find((source) => source.source === "quoteDelivery");
+    assert.equal(quotes?.status, "unsupported");
+    assert.match(quotes?.reason ?? "", /quote lifecycle register/);
+  });
+});

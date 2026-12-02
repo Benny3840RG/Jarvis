@@ -8,6 +8,7 @@ import {
   type ActivityEventReader,
 } from "../operations/activityTimeline.js";
 import { buildOperationsInbox } from "../operations/operationsInbox.js";
+import { quoteFollowUps } from "../quotes/quoteFollowUp.js";
 import type { PersistenceProvider } from "../persistence/persistence.js";
 import { publicReminder, publicTask } from "../persistence/publicRecords.js";
 import type { AssetStore } from "../assets/asset.js";
@@ -137,6 +138,12 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
       now,
       listReminders: () => input.persistence.listReminders(),
       listAssets: () => input.assets.list(),
+      // The register was already read above; follow-ups reuse it, no second read.
+      ...(register
+        ? {
+            listQuoteFollowUps: async () => quoteFollowUps(register.summaries, now, { timezone }),
+          }
+        : {}),
     });
   } catch {
     inbox = null;

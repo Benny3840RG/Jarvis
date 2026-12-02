@@ -107,3 +107,6 @@
       .aux-row[data-state="warn"] .aux-text > b { color: #ffc65a; }
       .aux-row[data-state="bad"] .slot { background: radial-gradient(circle at 35% 30%, #ff7a6a, #7a1010 70%); box-shadow: 0 0 6px rgba(255, 60, 40, 0.8); }
       .aux-row[data-state="bad"] .aux-text > b { color: #ff6a5a; }
+      /* Quote follow-up (2 Dec 2026): a button that opens Operations; due and expiring register rows read amber. */
+      button.today-quotes { width: 100%; font: inherit; text-align: left; cursor: pointer; }
+      .compact-row[data-follow-up="due"] small, .compact-row[data-follow-up="expiring"] small { color: #ffc65a; }

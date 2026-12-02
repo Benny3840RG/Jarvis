@@ -134,7 +134,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -272,7 +273,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -369,7 +371,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -456,7 +459,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
