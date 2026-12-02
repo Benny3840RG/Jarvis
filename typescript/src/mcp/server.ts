@@ -407,6 +407,8 @@ const inboxItemSchema = z.object({
     "reminder-due-soon",
     "maintenance-overdue",
     "maintenance-due-soon",
+    "quote-follow-up-due",
+    "quote-expiring",
   ]),
   severity: z.enum(["critical", "high", "elevated", "normal", "informational"]),
   title: z.string(),

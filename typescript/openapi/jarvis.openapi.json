@@ -15138,7 +15138,9 @@
               "reminder-overdue",
               "reminder-due-soon",
               "maintenance-overdue",
-              "maintenance-due-soon"
+              "maintenance-due-soon",
+              "quote-follow-up-due",
+              "quote-expiring"
             ]
           },
           "severity": {
