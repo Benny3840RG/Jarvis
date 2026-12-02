@@ -586,7 +586,8 @@ describe("Jarvis preview widget", () => {
       "operationsRow",
       "empty",
       "aud",
-      `"use strict"; ${renderSource}; renderQuoteDetail();`,
+      // "Mark as sent" has its own tests (tests/hudQuoteMarkSent.test.ts).
+      `"use strict"; function renderQuoteSend() {} ${renderSource}; renderQuoteDetail();`,
     );
     renderQuoteDetail(state, byId, text, fillList, () => ({}), () => ({}), {
       format: (value: number) =>

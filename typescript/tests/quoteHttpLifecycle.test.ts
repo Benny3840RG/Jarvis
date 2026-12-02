@@ -483,3 +483,69 @@ describe("controlled quote HTTP lifecycle", () => {
     assert.equal("actionFingerprint" in body.data[0], false);
   });
 });
+
+describe("recording a quote sent outside Jarvis", () => {
+  it("passes a validated, HUD-attributed record to the repository and returns the quote", async () => {
+    const calls: unknown[] = [];
+    const app = await makeApp(
+      successfulRepository({
+        async recordExternalSend(input) {
+          calls.push(input);
+          return snapshot();
+        },
+        async clearExternalSend(input) {
+          calls.push({ clear: input });
+          return snapshot();
+        },
+      }),
+    );
+    const sentAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const recorded = await inject(app, "POST", "/api/v1/quotes/quote-1/revisions/1/sent", {
+      payload: { recipient: "  Smith ", sentAt, note: "From Outlook" },
+    });
+    assert.equal(recorded.statusCode, 200);
+    assert.deepEqual(calls[0], {
+      quoteId: "quote-1",
+      revision: 1,
+      sentAt: Date.parse(sentAt),
+      recipient: "Smith",
+      note: "From Outlook",
+      recordedVia: "hud",
+    });
+    const cleared = await inject(app, "DELETE", "/api/v1/quotes/quote-1/revisions/1/sent");
+    assert.equal(cleared.statusCode, 200);
+    assert.deepEqual(calls[1], { clear: { quoteId: "quote-1", revision: 1 } });
+  });
+
+  it("refuses a missing recipient, a future or unparseable time, extra fields, and a bad revision", async () => {
+    let called = false;
+    const app = await makeApp(
+      successfulRepository({
+        async recordExternalSend() {
+          called = true;
+          return snapshot();
+        },
+      }),
+    );
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    for (const [url, payload] of [
+      ["/api/v1/quotes/quote-1/revisions/1/sent", {}],
+      ["/api/v1/quotes/quote-1/revisions/1/sent", { recipient: "Smith", sentAt: future }],
+      ["/api/v1/quotes/quote-1/revisions/1/sent", { recipient: "Smith", sentAt: "yesterday" }],
+      ["/api/v1/quotes/quote-1/revisions/1/sent", { recipient: "Smith", channel: "email" }],
+      ["/api/v1/quotes/quote-1/revisions/zero/sent", { recipient: "Smith" }],
+    ] as const) {
+      const response = await inject(app, "POST", url, { payload });
+      assert.equal(response.statusCode, 422, JSON.stringify(payload));
+    }
+    assert.equal(called, false);
+  });
+
+  it("answers 503 when quote persistence cannot record sends", async () => {
+    const app = await makeApp(successfulRepository());
+    const response = await inject(app, "POST", "/api/v1/quotes/quote-1/revisions/1/sent", {
+      payload: { recipient: "Smith" },
+    });
+    assert.equal(response.statusCode, 503);
+  });
+});

@@ -20,6 +20,7 @@ import type {
   QuoteRevisionCommand,
   QuoteSummary,
   RecordQuoteCommercialOutcomeInput,
+  RecordQuoteExternalSendInput,
   UpdateQuoteDraftInput,
 } from "./quoteRepository.js";
 
@@ -91,6 +92,17 @@ function revisionFromDoc(doc: RevisionDoc): QuoteRevision {
     ...(doc.reviewedAt === undefined ? {} : { reviewedAt: doc.reviewedAt }),
     ...(doc.finalizedAt === undefined ? {} : { finalizedAt: doc.finalizedAt }),
     ...(doc.source === undefined ? {} : { source: doc.source }),
+    ...(doc.externalSend === undefined
+      ? {}
+      : {
+          externalSend: {
+            sentAt: doc.externalSend.sentAt,
+            recipient: doc.externalSend.recipient,
+            ...(doc.externalSend.note === undefined ? {} : { note: doc.externalSend.note }),
+            recordedAt: doc.externalSend.recordedAt,
+            recordedVia: doc.externalSend.recordedVia,
+          },
+        }),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -297,6 +309,28 @@ export class ConvexQuoteRepository implements QuoteRepository {
       revision: input.revision,
       expectedAggregateVersion: input.expectedAggregateVersion,
       outcome: input.outcome,
+    });
+    return snapshotFromDoc(doc);
+  }
+
+  async recordExternalSend(input: RecordQuoteExternalSendInput): Promise<QuoteSnapshot> {
+    const doc = await this.mutation<SnapshotDoc>(quoteFunctions.recordExternalSend, {
+      serviceToken: this.serviceToken,
+      quoteId: input.quoteId,
+      revision: input.revision,
+      sentAt: input.sentAt,
+      recipient: input.recipient,
+      ...(input.note === undefined ? {} : { note: input.note }),
+      recordedVia: input.recordedVia,
+    });
+    return snapshotFromDoc(doc);
+  }
+
+  async clearExternalSend(input: { quoteId: string; revision: number }): Promise<QuoteSnapshot> {
+    const doc = await this.mutation<SnapshotDoc>(quoteFunctions.clearExternalSend, {
+      serviceToken: this.serviceToken,
+      quoteId: input.quoteId,
+      revision: input.revision,
     });
     return snapshotFromDoc(doc);
   }

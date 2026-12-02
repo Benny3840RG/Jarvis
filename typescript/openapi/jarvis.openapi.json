@@ -4482,6 +4482,105 @@
         }
       }
     },
+    "/api/v1/quotes/{quoteId}/revisions/{revision}/sent": {
+      "parameters": [
+        { "$ref": "#/components/parameters/QuoteId" },
+        { "$ref": "#/components/parameters/QuoteRevisionNumber" }
+      ],
+      "post": {
+        "operationId": "recordQuoteExternalSend",
+        "summary": "Record that a quote was sent outside Jarvis",
+        "description": "Marks the current finalized, open revision as sent outside Jarvis (by hand, from Outlook, on paper) so quote follow-up counts from that time. It sends nothing. Recording again replaces the earlier record. The HUD quote inspector writes it without a token on a loopback bind (same-origin only).",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["recipient"],
+                "properties": {
+                  "recipient": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "sentAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was sent; defaults to now. Not in the future, not more than a year ago."
+                  },
+                  "note": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote with its updated revision.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "operationId": "clearQuoteExternalSend",
+        "summary": "Remove a hand-recorded quote send",
+        "description": "Removes the hand-recorded send from the current revision (a correction). A no-op when there is none. Jarvis delivery receipts are never touched.",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote with its updated revision.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/quotes/{quoteId}/commercial-outcome": {
       "parameters": [
         {
@@ -13009,6 +13108,19 @@
           "source": {
             "type": "string",
             "enum": ["legacy-migration"]
+          },
+          "externalSend": {
+            "type": "object",
+            "description": "The owner's own record that this finalized revision was sent outside Jarvis (owner decision, 2 Dec 2026). A claim kept apart from Jarvis delivery receipts.",
+            "additionalProperties": false,
+            "required": ["sentAt", "recipient", "recordedAt", "recordedVia"],
+            "properties": {
+              "sentAt": { "$ref": "#/components/schemas/TimestampMs" },
+              "recipient": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "note": { "type": "string", "maxLength": 500 },
+              "recordedAt": { "$ref": "#/components/schemas/TimestampMs" },
+              "recordedVia": { "type": "string", "enum": ["hud", "voice", "api"] }
+            }
           },
           "createdAt": {
             "$ref": "#/components/schemas/TimestampMs"

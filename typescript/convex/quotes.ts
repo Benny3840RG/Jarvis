@@ -4,11 +4,13 @@ import { collectBounded, requireOwner } from "./authHelpers.js";
 import {
   applyQuoteDraftPatch,
   buildInitialQuoteRecords,
+  clearQuoteExternalSend,
   forkFinalizedQuote,
   quoteHistoricalOutcomeValidator,
   quoteLineItemValidator,
   quoteSnapshotDocumentValidator,
   recordQuoteCommercialOutcome,
+  recordQuoteExternalSend,
   transitionQuoteRevision,
 } from "./quoteValidators.js";
 import type { Doc } from "./_generated/dataModel.js";
@@ -432,5 +434,74 @@ export const recordCommercialOutcome = mutation({
         now: Date.now(),
       }),
     );
+  },
+});
+
+/**
+ * Records that the current finalized, open revision was sent outside Jarvis
+ * (owner decision, 2 Dec 2026). Recording again replaces the earlier record.
+ */
+export const recordExternalSend = mutation({
+  args: {
+    serviceToken: v.string(),
+    quoteId: v.string(),
+    revision: v.number(),
+    sentAt: v.number(),
+    recipient: v.string(),
+    note: v.optional(v.string()),
+    recordedVia: v.union(v.literal("hud"), v.literal("voice"), v.literal("api")),
+  },
+  returns: quoteSnapshotDocumentValidator,
+  handler: async (ctx, args) => {
+    const ownerId = requireOwner(args.serviceToken);
+    const current = await requiredSnapshot(
+      ctx,
+      ownerId,
+      cleanRequiredText(args.quoteId, "Quote ID"),
+      validatedRevision(args.revision),
+    );
+    const { _id, _creationTime, ...aggregate } = current.aggregate;
+    void _id;
+    void _creationTime;
+    const { _id: revisionDocId, _creationTime: revisionCreated, ...revision } = current.revision;
+    void revisionDocId;
+    void revisionCreated;
+    return replaceSnapshot(ctx, current, {
+      aggregate,
+      revision: recordQuoteExternalSend({
+        aggregate,
+        revision,
+        sentAt: args.sentAt,
+        recipient: args.recipient,
+        ...(args.note === undefined ? {} : { note: args.note }),
+        recordedVia: args.recordedVia,
+        now: Date.now(),
+      }),
+    });
+  },
+});
+
+/** Removes a hand-recorded send from the current revision; a no-op when there is none. */
+export const clearExternalSend = mutation({
+  args: { serviceToken: v.string(), quoteId: v.string(), revision: v.number() },
+  returns: quoteSnapshotDocumentValidator,
+  handler: async (ctx, args) => {
+    const ownerId = requireOwner(args.serviceToken);
+    const current = await requiredSnapshot(
+      ctx,
+      ownerId,
+      cleanRequiredText(args.quoteId, "Quote ID"),
+      validatedRevision(args.revision),
+    );
+    const { _id, _creationTime, ...aggregate } = current.aggregate;
+    void _id;
+    void _creationTime;
+    const { _id: revisionDocId, _creationTime: revisionCreated, ...revision } = current.revision;
+    void revisionDocId;
+    void revisionCreated;
+    return replaceSnapshot(ctx, current, {
+      aggregate,
+      revision: clearQuoteExternalSend({ aggregate, revision, now: Date.now() }),
+    });
   },
 });

@@ -9,6 +9,7 @@ import {
   QuoteInvalidTransitionError,
   type QuoteAggregate,
   type QuoteDraftPatch,
+  type QuoteExternalSend,
   type QuoteHistoricalOutcome,
   type QuoteRevision,
   type QuoteRevisionLineItem,
@@ -60,6 +61,14 @@ export const quoteAggregateDocumentValidator = v.object({
   updatedAt: v.number(),
 });
 
+export const quoteExternalSendValidator = v.object({
+  sentAt: v.number(),
+  recipient: v.string(),
+  note: v.optional(v.string()),
+  recordedAt: v.number(),
+  recordedVia: v.union(v.literal("hud"), v.literal("voice"), v.literal("api")),
+});
+
 export const quoteRevisionDocumentValidator = v.object({
   _id: v.id("quoteRevisions"),
   _creationTime: v.number(),
@@ -85,6 +94,7 @@ export const quoteRevisionDocumentValidator = v.object({
   reviewedAt: v.optional(v.number()),
   finalizedAt: v.optional(v.number()),
   source: v.optional(v.literal("legacy-migration")),
+  externalSend: v.optional(quoteExternalSendValidator),
   createdAt: v.number(),
   updatedAt: v.number(),
 });
@@ -435,4 +445,75 @@ export function recordQuoteCommercialOutcome(input: {
       updatedAt: input.now,
     },
   };
+}
+
+export const QUOTE_EXTERNAL_RECIPIENT_MAX = 200;
+export const QUOTE_EXTERNAL_NOTE_MAX = 500;
+/** A send cannot be dated more than this far ahead (clock skew) or a year back. */
+const EXTERNAL_SEND_FUTURE_SLACK_MS = 5 * 60 * 1000;
+const EXTERNAL_SEND_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+function requireOpenFinalized(aggregate: QuoteAggregate, revision: QuoteRevision): void {
+  assertCurrentRevision(aggregate, revision);
+  if (revision.status !== "finalized") {
+    throw new QuoteInvalidTransitionError("Only a finalized quote can be marked as sent.");
+  }
+  if (aggregate.commercialStatus !== "open") {
+    throw new QuoteInvalidTransitionError(
+      `Quote is already ${aggregate.commercialStatus}; it cannot be marked as sent.`,
+    );
+  }
+}
+
+/** Records that the current, finalized, open revision was sent outside Jarvis. */
+export function recordQuoteExternalSend(input: {
+  aggregate: QuoteAggregate;
+  revision: QuoteRevision;
+  sentAt: number;
+  recipient: string;
+  note?: string;
+  recordedVia: QuoteExternalSend["recordedVia"];
+  now: number;
+}): QuoteRevision {
+  requireOpenFinalized(input.aggregate, input.revision);
+  if (!Number.isFinite(input.sentAt)) throw new Error("Sent time must be a time.");
+  if (input.sentAt > input.now + EXTERNAL_SEND_FUTURE_SLACK_MS) {
+    throw new Error("Sent time cannot be in the future.");
+  }
+  if (input.sentAt < input.now - EXTERNAL_SEND_MAX_AGE_MS) {
+    throw new Error("Sent time cannot be more than a year ago.");
+  }
+  const recipient = cleanRequiredText(input.recipient, "Recipient");
+  if (recipient.length > QUOTE_EXTERNAL_RECIPIENT_MAX) {
+    throw new Error(`Recipient must be at most ${QUOTE_EXTERNAL_RECIPIENT_MAX} characters.`);
+  }
+  const note = input.note?.trim();
+  if (note && note.length > QUOTE_EXTERNAL_NOTE_MAX) {
+    throw new Error(`Note must be at most ${QUOTE_EXTERNAL_NOTE_MAX} characters.`);
+  }
+  return {
+    ...input.revision,
+    externalSend: {
+      sentAt: input.sentAt,
+      recipient,
+      ...(note ? { note } : {}),
+      recordedAt: input.now,
+      recordedVia: input.recordedVia,
+    },
+    revisionVersion: input.revision.revisionVersion + 1,
+    updatedAt: input.now,
+  };
+}
+
+/** Removes a hand-recorded send (a correction, or "Nolan undo"). */
+export function clearQuoteExternalSend(input: {
+  aggregate: QuoteAggregate;
+  revision: QuoteRevision;
+  now: number;
+}): QuoteRevision {
+  assertCurrentRevision(input.aggregate, input.revision);
+  if (!input.revision.externalSend) return input.revision;
+  const { externalSend: _removed, ...rest } = input.revision;
+  void _removed;
+  return { ...rest, revisionVersion: input.revision.revisionVersion + 1, updatedAt: input.now };
 }
