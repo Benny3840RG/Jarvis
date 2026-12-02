@@ -45,6 +45,7 @@ const COMPLETION_EXECUTORS = new Set([
   "reminders:cancel",
   "errands:remove",
   "reminders:reschedule",
+  "quotes:markSent",
 ]);
 
 export const VOICE_COMPLETION_TARGET_REASON =
@@ -70,6 +71,13 @@ export type VoiceWriteCapture = Readonly<{
    * full title. Never accepted from a request.
    */
   targetId?: string;
+  /**
+   * "I sent quote 1042 to Smith" only (owner decision, 2 Dec 2026): the
+   * resolved quote's current revision, who it went to, and when (epoch ms).
+   */
+  targetRevision?: number;
+  recipient?: string;
+  sentAt?: number;
 }>;
 
 /**
@@ -162,6 +170,37 @@ export function safeWriteArguments(
   const key = `${command.proposes?.tool}:${command.proposes?.operation}`;
   // Only a completion acts on an existing record; a create never carries one.
   if (!COMPLETION_EXECUTORS.has(key) && capture?.targetId !== undefined) return undefined;
+  // Quote-send fields belong to "I sent quote …" alone.
+  const quoteSendFields =
+    capture?.targetRevision !== undefined ||
+    capture?.recipient !== undefined ||
+    capture?.sentAt !== undefined;
+  if (key === "quotes:markSent") {
+    const quoteId = capture?.targetId?.trim() ?? "";
+    const recipient = capture?.recipient?.trim() ?? "";
+    const revision = capture?.targetRevision;
+    const sentAt = capture?.sentAt;
+    if (
+      !capture?.title?.trim() ||
+      quoteId.length < 1 ||
+      quoteId.length > 200 ||
+      recipient.length < 1 ||
+      recipient.length > 200 ||
+      typeof revision !== "number" ||
+      !Number.isSafeInteger(revision) ||
+      revision < 1 ||
+      typeof sentAt !== "number" ||
+      !Number.isFinite(sentAt) ||
+      capture?.category !== undefined ||
+      capture?.dueRaw !== undefined ||
+      capture?.dueAt !== undefined ||
+      capture?.dueTimezone !== undefined
+    ) {
+      return undefined;
+    }
+    return { quoteId, revision, recipient, sentAt };
+  }
+  if (quoteSendFields) return undefined;
   if (key === "tasks:create") {
     const title = capture?.title?.trim() ?? "";
     const category = capture?.category?.trim() ?? "";
