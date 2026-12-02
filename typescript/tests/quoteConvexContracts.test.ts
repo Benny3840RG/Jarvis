@@ -68,6 +68,8 @@ describe("quote Convex contracts", () => {
       // A send made outside Jarvis, recorded by hand (owner decision, 2 Dec 2026).
       "recordExternalSend",
       "clearExternalSend",
+      // Reopening an accepted or declined quote (owner decision, 2 Dec 2026).
+      "reopenCommercialOutcome",
     ];
     for (const functionName of functionNames) {
       assert.ok(quotesSource.includes(`export const ${functionName} =`), `missing ${functionName}`);

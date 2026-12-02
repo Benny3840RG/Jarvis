@@ -11,6 +11,7 @@ import {
   quoteSnapshotDocumentValidator,
   recordQuoteCommercialOutcome,
   recordQuoteExternalSend,
+  reopenQuoteCommercialOutcome,
   transitionQuoteRevision,
 } from "./quoteValidators.js";
 import type { Doc } from "./_generated/dataModel.js";
@@ -503,5 +504,41 @@ export const clearExternalSend = mutation({
       aggregate,
       revision: clearQuoteExternalSend({ aggregate, revision, now: Date.now() }),
     });
+  },
+});
+
+/** Puts an accepted or declined quote back to open (owner decision, 2 Dec 2026). */
+export const reopenCommercialOutcome = mutation({
+  args: {
+    serviceToken: v.string(),
+    quoteId: v.string(),
+    revision: v.number(),
+    expectedAggregateVersion: v.number(),
+  },
+  returns: quoteSnapshotDocumentValidator,
+  handler: async (ctx, args) => {
+    const ownerId = requireOwner(args.serviceToken);
+    const current = await requiredSnapshot(
+      ctx,
+      ownerId,
+      cleanRequiredText(args.quoteId, "Quote ID"),
+      validatedRevision(args.revision),
+    );
+    const { _id, _creationTime, ...aggregate } = current.aggregate;
+    void _id;
+    void _creationTime;
+    const { _id: revisionDocId, _creationTime: revisionCreated, ...revision } = current.revision;
+    void revisionDocId;
+    void revisionCreated;
+    return replaceSnapshot(
+      ctx,
+      current,
+      reopenQuoteCommercialOutcome({
+        aggregate,
+        revision,
+        expectedAggregateVersion: args.expectedAggregateVersion,
+        now: Date.now(),
+      }),
+    );
   },
 });

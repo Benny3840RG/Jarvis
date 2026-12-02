@@ -93,6 +93,13 @@ and the brief, is labelled as recorded by hand, and never changes Jarvis's own
 delivery receipts. It is not carried onto a new revision. The control appears
 only on the browser HUD (`/hud`), not in the MCP preview.
 
+The inspector also has **Accepted** and **Declined** for an open, finalized
+quote. They record the outcome through `POST
+/api/v1/quotes/{quoteId}/commercial-outcome` (now also loopback same-origin),
+which closes the quote's follow-up. **Reopen quote** puts an accepted or
+declined quote back to open (`POST …/commercial-outcome/reopen`); an expired
+quote stays expired.
+
 ## Owner decision queue
 
 The Approvals panel in Systems links to `/settings/owner-decisions`, the

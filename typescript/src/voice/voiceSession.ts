@@ -32,6 +32,7 @@ import type { VoiceActuationProvider } from "./voiceHardware.js";
 import { resolveClarification } from "./voiceDialogueResolver.js";
 import {
   MARK_QUOTE_SENT_COMMAND_ID,
+  RECORD_QUOTE_OUTCOME_COMMAND_ID,
   RESCHEDULE_REMINDER_COMMAND_ID,
   COMPLETE_ERRAND_COMMAND,
   COMPLETE_TASK_COMMAND,
@@ -754,6 +755,21 @@ export class VoiceSession {
     // Anything armed while the records were read is void: this turn replaces it.
     this.#invalidatePending();
     const { target } = resolution;
+    if (dictation.command.id === RECORD_QUOTE_OUTCOME_COMMAND_ID) {
+      const outcome = dictation.capture.outcome;
+      if (target.kind !== "quote" || target.revision === undefined || !outcome) {
+        return unresolved(unavailable);
+      }
+      return this.#arm(now, normalizedTranscript, {
+        command: dictation.command,
+        capture: Object.freeze({
+          title: target.title,
+          targetId: target.id,
+          targetRevision: target.revision,
+          outcome,
+        }),
+      });
+    }
     if (dictation.command.id === MARK_QUOTE_SENT_COMMAND_ID) {
       // Who it went to: as spoken, else the quote's client. Never guessed beyond that.
       const recipient = dictation.capture.recipient ?? target.defaultRecipient;

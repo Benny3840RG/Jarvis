@@ -447,6 +447,50 @@ export function recordQuoteCommercialOutcome(input: {
   };
 }
 
+/**
+ * Puts an accepted or declined quote back to open (a correction, or "Nolan
+ * undo"; owner decision, 2 Dec 2026). Only the outcome recorded on the current
+ * revision can be reopened; an expired quote stays expired.
+ */
+export function reopenQuoteCommercialOutcome(input: {
+  aggregate: QuoteAggregate;
+  revision: QuoteRevision;
+  expectedAggregateVersion: number;
+  now: number;
+}): QuoteSnapshot {
+  assertCurrentRevision(input.aggregate, input.revision);
+  requireVersion(
+    input.aggregate.aggregateVersion,
+    input.expectedAggregateVersion,
+    "Quote aggregate version",
+  );
+  const status = input.aggregate.commercialStatus;
+  if (status !== "accepted" && status !== "declined") {
+    throw new QuoteInvalidTransitionError(
+      `Only an accepted or declined quote can be reopened; this one is ${status}.`,
+    );
+  }
+  if (input.aggregate.commercialRevision !== input.revision.revision) {
+    throw new QuoteInvalidTransitionError("The outcome was recorded on another revision.");
+  }
+  const aggregate: QuoteAggregate = {
+    ...input.aggregate,
+    aggregateVersion: input.aggregate.aggregateVersion + 1,
+    commercialStatus: "open",
+    updatedAt: input.now,
+  };
+  delete aggregate.commercialRevision;
+  delete aggregate.commercialRecordedAt;
+  const revision: QuoteRevision = {
+    ...input.revision,
+    revisionVersion: input.revision.revisionVersion + 1,
+    updatedAt: input.now,
+  };
+  delete revision.historicalOutcome;
+  delete revision.historicalOutcomeRecordedAt;
+  return { aggregate, revision };
+}
+
 export const QUOTE_EXTERNAL_RECIPIENT_MAX = 200;
 export const QUOTE_EXTERNAL_NOTE_MAX = 500;
 /** A send cannot be dated more than this far ahead (clock skew) or a year back. */

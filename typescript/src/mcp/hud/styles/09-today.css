@@ -116,3 +116,4 @@
       .quote-send-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
       .quote-send-form label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); min-width: 0; }
       .quote-send-form input { min-width: 0; width: 150px; padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(255, 196, 130, 0.35); background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; font-size: 12px; }
+      .quote-outcome { display: flex; gap: 6px; }

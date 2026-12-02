@@ -347,3 +347,20 @@ export function parseRecordCommercialOutcome(
     outcome: parseHistoricalOutcome(body.outcome),
   };
 }
+
+/** `POST /api/v1/quotes/{quoteId}/commercial-outcome/reopen` body. */
+export function parseReopenCommercialOutcome(
+  quoteId: string,
+  body: unknown,
+): { quoteId: string; revision: number; expectedAggregateVersion: number } {
+  if (!isRecord(body)) throw new Error("Request body must be a JSON object.");
+  rejectUnknownKeys(body, ["revision", "expectedAggregateVersion"]);
+  return {
+    quoteId: requiredString(quoteId, "Quote ID"),
+    revision: positiveInteger(body.revision, "revision"),
+    expectedAggregateVersion: nonNegativeInteger(
+      body.expectedAggregateVersion,
+      "expectedAggregateVersion",
+    ),
+  };
+}
