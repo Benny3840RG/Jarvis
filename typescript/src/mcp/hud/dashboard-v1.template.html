@@ -2,7 +2,13 @@
 <html lang="en-AU" data-console-theme="system" data-console-contrast="default" data-console-motion="system">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Phone: add to the Home Screen and it opens full screen, like an app (owner request, 5 Dec 2026). -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NOLAN" />
+    <meta name="theme-color" content="#05060a" />
     <title>NOLAN // Command Centre</title>
     <style><!--hud:include styles/01-base.css--></style>
 
@@ -16,6 +22,7 @@
     <style id="console-02-legibility"><!--hud:include styles/07-console-02-legibility.css--></style>
     <style><!--hud:include styles/08-extra.css--></style>
     <style><!--hud:include styles/09-today.css--></style>
+    <style><!--hud:include styles/10-phone.css--></style>
 </head>
   <body data-backdrop-severity="UNKNOWN" data-console-view="today"><!-- JARVIS // OPERATOR CONSOLE · LANDSCAPE COMMAND CENTRE -->
     <canvas id="hud-backdrop" class="hud-backdrop" aria-hidden="true"></canvas>
@@ -106,12 +113,14 @@
                 <button class="rail-button" type="button" data-view="board"><span class="rail-icon">▦</span><span><strong>Task Board</strong><small>Durable queue</small></span><span class="rail-count" id="nav-board-count">0</span></button>
                 <button class="rail-button" type="button" data-view="reminders"><span class="rail-icon">◷</span><span><strong>Reminders</strong><small>Time contacts</small></span><span class="rail-count" id="nav-reminder-count">0</span></button>
                 <button class="rail-button" type="button" data-view="voice"><span class="rail-icon">⌨</span><span><strong>Voice</strong><small>Guarded speech</small></span><span class="rail-count" id="nav-voice-count">0</span></button>
+                <button class="rail-button phone-mic" type="button" id="phone-mic" aria-label="Talk to NOLAN"><span class="rail-icon" aria-hidden="true">●</span><span><strong>Talk</strong><small>Microphone</small></span></button>
                 <button class="rail-button rail-more-toggle" type="button" id="rail-more-toggle" aria-expanded="false" aria-controls="rail-more"><span class="rail-icon">⋯</span><span><strong>More</strong><small>Business &amp; system views</small></span></button>
                 <div class="rail-more" id="rail-more" hidden>
                   <button class="rail-button" type="button" data-view="focus"><span class="rail-icon">◎</span><span><strong>Focus</strong><small>Current mission</small></span><span class="rail-count" id="nav-focus-count">0</span></button>
                   <button class="rail-button" type="button" data-view="operations"><span class="rail-icon">⌁</span><span><strong>Operations</strong><small>Daily brief</small></span><span class="rail-count" id="nav-operations-count">0</span></button>
                   <button class="rail-button" type="button" data-view="livework"><span class="rail-icon">⛭</span><span><strong>Live Work</strong><small>Mission pipeline</small></span><span class="rail-count" id="nav-livework-count">0</span></button>
                   <button class="rail-button" type="button" data-view="systems"><span class="rail-icon">◇</span><span><strong>Systems</strong><small>Runtime layers</small></span><span class="rail-count" id="nav-system-count">0</span></button>
+                  <button class="rail-button phone-settings" type="button" data-phone-view="settings"><span class="rail-icon">⚙</span><span><strong>Settings</strong><small>General, credentials, limits</small></span></button>
                 </div>
                 <button class="rail-button" type="button" data-view="settings"><span class="rail-icon">⚙</span><span><strong>Settings</strong><small>General, credentials, persistence, limits, danger</small></span><span class="rail-count" id="nav-settings-count">0</span></button>
               </div>

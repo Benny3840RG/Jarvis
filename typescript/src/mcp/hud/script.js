@@ -1441,6 +1441,8 @@
           }
           function updateMicrophoneControls() {
             if (enableBtn) enableBtn.disabled = !caps.recognition || !!state.recognition || state.profilePending || state.profileFailed;
+            // The phone Talk button glows while the microphone is on.
+            if (document.body && document.body.dataset) document.body.dataset.nolanMic = state.recognition ? "on" : "off";
           }
           function interruptRecognition() {
             var recognition = state.recognition;
@@ -1820,6 +1822,21 @@
           if (toggle) toggle.addEventListener("click", () => setMore(more.hidden));
           if (more && [...more.querySelectorAll("[data-view]")].some((button) => button.dataset.view === document.body.dataset.consoleView)) setMore(true);
           const talk = byId("today-talk"); if (talk) talk.addEventListener("click", () => { const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click(); });
+          // Phone bottom bar (5 Dec 2026). Talk opens Voice and starts or stops the microphone in the
+          // same tap, which the browser needs before it allows the mic; More closes once a view is picked.
+          const phone = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+          const phoneMic = byId("phone-mic");
+          if (phoneMic) phoneMic.addEventListener("click", () => {
+            setMore(false);
+            const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click();
+            const micOn = document.body.dataset.nolanMic === "on";
+            const control = byId(micOn ? "voice-stop" : "voice-enable");
+            if (control && !control.disabled) control.click();
+          });
+          document.querySelectorAll("[data-phone-view]").forEach((button) => button.addEventListener("click", () => {
+            const target = document.querySelector(`[data-view=${button.dataset.phoneView}]`); if (target) target.click();
+          }));
+          if (more) more.addEventListener("click", (event) => { if (phone.matches && event.target.closest("button")) setMore(false); });
           const form = byId("today-add"); if (!form) return;
           const submit = async (kind) => {
             const titleEl = byId("today-add-title"); const whenEl = byId("today-add-when");
