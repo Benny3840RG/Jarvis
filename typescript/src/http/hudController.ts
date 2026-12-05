@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
   Body,
   Controller,
@@ -66,6 +68,8 @@ import {
 import { bundleHud } from "../mcp/hud/bundle.mjs";
 
 const HUD_HTML = bundleHud();
+// The iPhone Home Screen icon (owner request, 5 Dec 2026). Read once at start-up.
+const HUD_ICON = readFileSync(new URL("../mcp/assets/nolan-icon.png", import.meta.url));
 
 // media-src blob: lets the page play NOLAN's ElevenLabs reply, fetched same-origin and played from a blob URL.
 const HUD_CSP =
@@ -139,6 +143,17 @@ export class HudController {
     reply.header("Cache-Control", "no-store");
     reply.header("Content-Security-Policy", HUD_CSP);
     return HUD_HTML;
+  }
+
+  @PublicRoute()
+  @Get("hud/icon.png")
+  @Header("Referrer-Policy", "no-referrer")
+  icon(@Res({ passthrough: true }) reply: FastifyReply): Buffer {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    reply.header("Content-Type", "image/png");
+    reply.header("Cache-Control", "public, max-age=86400");
+    reply.header("X-Content-Type-Options", "nosniff");
+    return HUD_ICON;
   }
 
   @PublicRoute()

@@ -286,6 +286,31 @@ describe("loopback Console 02 HUD", () => {
   });
 });
 
+describe("HUD Home Screen icon", () => {
+  it("serves NOLAN's icon on loopback without a token, and the page links it", async () => {
+    const app = await open("127.0.0.1");
+    const icon = await app.inject({ method: "GET", url: "/hud/icon.png" });
+    assert.equal(icon.statusCode, 200);
+    assert.equal(icon.headers["content-type"], "image/png");
+    assert.equal(icon.headers["x-content-type-options"], "nosniff");
+    assert.deepEqual(
+      [...icon.rawPayload.subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    );
+    // 180x180, the size iPhone Safari uses for a Home Screen icon.
+    assert.equal(icon.rawPayload.readUInt32BE(16), 180);
+    assert.equal(icon.rawPayload.readUInt32BE(20), 180);
+    const page = await app.inject({ method: "GET", url: "/hud" });
+    assert.match(page.body, /<link rel="apple-touch-icon" href="\/hud\/icon\.png" \/>/);
+  });
+
+  it("is not served off loopback", async () => {
+    const app = await open("10.1.1.1");
+    const icon = await app.inject({ method: "GET", url: "/hud/icon.png" });
+    assert.equal(icon.statusCode, 404);
+  });
+});
+
 describe("browser HUD task and reminder buttons", () => {
   const sameOrigin = { "sec-fetch-site": "same-origin", "content-type": "application/json" };
 
