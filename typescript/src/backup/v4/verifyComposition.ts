@@ -27,6 +27,7 @@ export async function verifyRestoredS4S6(input: {
       serviceToken: input.serviceToken,
       approvalToken: input.approvalToken,
       businessChecksum: prepared.businessChecksum,
+      capturedAt: Date.now(),
     },
   )) as typeof input.capture;
   // Both existing verifiers receive views of the same provider snapshot, not separate recaptures.

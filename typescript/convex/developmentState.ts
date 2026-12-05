@@ -45,6 +45,7 @@ import {
   liveWorkSnapshotValidator,
 } from "./developmentValidators.js";
 import type { Doc } from "./_generated/dataModel.js";
+import { callerTime } from "./callerTime.js";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server.js";
 
 const DEVELOPMENT_REDUCER_VERSION = "DevelopmentReducer/v1";
@@ -625,9 +626,10 @@ function liveWorkEvidenceIds(ids: readonly string[]): string[] {
  * lease token.
  */
 export const liveWork = query({
-  args: { serviceToken: v.string() },
+  args: { serviceToken: v.string(), now: v.number() },
   returns: v.union(liveWorkSnapshotValidator, v.null()),
   handler: async (ctx, args) => {
+    const now = callerTime(args.now);
     const ownerId = requireOwner(args.serviceToken);
     const subjects = await collectBounded(
       ctx.db
@@ -688,7 +690,7 @@ export const liveWork = query({
 
     const omegaReadiness = omega
       ? evaluateOmegaCompletion({
-          ...(await deriveOmegaCompletionInput(ctx, omega, Date.now())),
+          ...(await deriveOmegaCompletionInput(ctx, omega, now)),
           residualUncertainty: Number.NaN,
         })
       : { allowed: false, failures: ["omega-mission-not-linked"] };
@@ -734,7 +736,7 @@ export const liveWork = query({
             leaseExpiresAt: workerStepDoc.leaseExpiresAt ?? null,
           }
         : null,
-      generatedAt: new Date().toISOString(),
+      generatedAt: new Date(now).toISOString(),
     };
   },
 });

@@ -133,6 +133,7 @@ export class ConvexToolActionService implements ToolActionService {
       serviceToken: this.serviceToken,
       projectKey: input.projectId,
       actionId: input.actionId,
+      now: Date.now(),
     });
     return row === null ? null : actionFromConvex(row as ToolActionRow);
   }
@@ -143,6 +144,7 @@ export class ConvexToolActionService implements ToolActionService {
       projectKey: input.projectId,
       ...(input.state === undefined ? {} : { state: input.state }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
+      now: Date.now(),
     });
     return (rows as ToolActionRow[]).map(actionFromConvex);
   }

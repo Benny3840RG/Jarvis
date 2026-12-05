@@ -160,6 +160,7 @@ export class ConvexDevelopmentLiveWorkSource implements DevelopmentLiveWorkSourc
     try {
       snapshot = await this.client.query(developmentStateFunctions.liveWork, {
         serviceToken: this.serviceToken,
+        now: Date.now(),
       });
     } catch (error) {
       if (

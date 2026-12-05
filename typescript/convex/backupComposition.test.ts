@@ -138,14 +138,20 @@ async function sourceFixture() {
 
 const capture = (source: ReturnType<typeof convexTest>) =>
   source.query(anyApi.backupS4.captureJoint, {
+    capturedAt: Date.now(),
     serviceToken,
     approvalToken,
     businessChecksum: groupChecksum(business),
   });
 it("reproduces standalone composition barriers", async () => {
   const source = await sourceFixture();
-  const s4 = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const s4 = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const s6 = await source.query(anyApi.backupS6.capture, {
+    capturedAt: Date.now(),
     serviceToken,
     approvalToken,
     businessChecksum: groupChecksum(business),
@@ -365,6 +371,7 @@ it("joint capture keeps the smaller shared-table cap and authenticates both cred
   const source = await sourceFixture();
   await expect(
     source.query(anyApi.backupS4.captureJoint, {
+      capturedAt: Date.now(),
       serviceToken,
       approvalToken: serviceToken,
       businessChecksum: groupChecksum(business),
@@ -380,9 +387,13 @@ it("joint capture keeps the smaller shared-table cap and authenticates both cred
       });
   });
   expect(
-    (await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken })).tableCounts.find(
-      (row: { table: string }) => row.table === "toolActions",
-    ).rowCount,
+    (
+      await source.query(anyApi.backupS4.capture, {
+        capturedAt: Date.now(),
+        serviceToken,
+        approvalToken,
+      })
+    ).tableCounts.find((row: { table: string }) => row.table === "toolActions").rowCount,
   ).toBe(101);
   await expect(capture(source)).rejects.toThrow(/limit/);
 });

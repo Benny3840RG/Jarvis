@@ -147,7 +147,12 @@ describe("Convex live-work projection validation", () => {
       ],
     });
     assert.ok(!JSON.stringify(result).includes("SECRET"));
-    assert.deepEqual(queried, [{ serviceToken: "test-token" }, { serviceToken: "test-token" }]);
+    // liveWork is given the caller's time (Convex queries must not read the clock).
+    const [liveWorkArgs, listArgs] = queried as [Record<string, unknown>, Record<string, unknown>];
+    assert.equal(liveWorkArgs.serviceToken, "test-token");
+    assert.equal(typeof liveWorkArgs.now, "number");
+    assert.deepEqual(Object.keys(liveWorkArgs).sort(), ["now", "serviceToken"]);
+    assert.deepEqual(listArgs, { serviceToken: "test-token" });
   });
 
   it("drops a malformed open-mission listing instead of guessing", async () => {

@@ -348,6 +348,7 @@ describe("approve() expiry observation on idempotent re-approve", () => {
       expect(result.expiredObservedAt).toBe(wayLater);
 
       const stored = await t.query(api.toolActions.get, {
+        now: Date.now(),
         serviceToken: SERVICE_TOKEN,
         projectKey: PROJECT_KEY,
         actionId: "action-1",
@@ -630,6 +631,7 @@ describe("revoke()", () => {
     ).rejects.toThrow(/already consumed/i);
 
     const stillApproved = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -710,6 +712,7 @@ describe("revoke()", () => {
     });
 
     const stillThere = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -794,6 +797,7 @@ describe("owner isolation", () => {
     });
 
     const viaGet = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "other-owner-action",
@@ -863,6 +867,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
     expect(rejected).toHaveLength(1);
 
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -908,6 +913,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
     }
 
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -1016,6 +1022,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
 
     expect(claim).toEqual({ claimed: false, claimId: "", blockReason: "not-approved" });
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -1053,6 +1060,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
 
       expect(claim).toEqual({ claimed: false, claimId: "", blockReason: "expired" });
       const stored = await t.query(api.toolActions.get, {
+        now: Date.now(),
         serviceToken: SERVICE_TOKEN,
         projectKey: PROJECT_KEY,
         actionId: "action-1",
@@ -1121,6 +1129,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
 
     expect(verification).toEqual({ eligible: false, blockReason: "not-approved" });
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -1153,6 +1162,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
 
       expect(verification).toEqual({ eligible: false, blockReason: "expired" });
       const stored = await t.query(api.toolActions.get, {
+        now: Date.now(),
         serviceToken: SERVICE_TOKEN,
         projectKey: PROJECT_KEY,
         actionId: "action-1",
@@ -1185,6 +1195,7 @@ describe("concurrency: racing mutations against the same approved action", () =>
 
     expect(verification).toEqual({ eligible: true, leaseExpiresAt: expect.any(Number) });
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",
@@ -1267,6 +1278,7 @@ describe("reusable execution leases close the revoke-after-check race", () => {
 
       await expect(revoke(t)).rejects.toThrow(/execution in flight/);
       const stored = await t.query(api.toolActions.get, {
+        now: Date.now(),
         serviceToken: SERVICE_TOKEN,
         projectKey: PROJECT_KEY,
         actionId: "action-1",
@@ -1323,6 +1335,7 @@ describe("reusable execution leases close the revoke-after-check race", () => {
       vi.setSystemTime(10_000 + 30_000);
       expect(await verify(t, "exec-2")).toEqual({ eligible: false, blockReason: "expired" });
       const stored = await t.query(api.toolActions.get, {
+        now: Date.now(),
         serviceToken: SERVICE_TOKEN,
         projectKey: PROJECT_KEY,
         actionId: "action-1",
@@ -1340,6 +1353,7 @@ describe("reusable execution leases close the revoke-after-check race", () => {
     await verify(t, "exec-1");
     await verify(t, "exec-1");
     const stored = await t.query(api.toolActions.get, {
+      now: Date.now(),
       serviceToken: SERVICE_TOKEN,
       projectKey: PROJECT_KEY,
       actionId: "action-1",

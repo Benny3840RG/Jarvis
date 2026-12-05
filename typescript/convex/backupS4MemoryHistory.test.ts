@@ -99,7 +99,11 @@ async function sourceFixture(state: "applied" | "rejected" | "approved" | "propo
       changeSetId: "change",
       reason: "No",
     });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return { source, capture };
 }
 function clientFor(t: ReturnType<typeof convexTest>): ConvexClientLike {
@@ -126,7 +130,11 @@ it("restores real applied memory history through ordinary reads and leaves repla
   expect(proof.verifiedGroups).toEqual([]);
   expect(proof.completeness).toBe("partial");
   expect(proof.restoredChecksum).toBe(proof.sourceChecksum);
-  const before = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const before = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const replay = await target.mutation(anyApi.memoryChangeSets.apply, {
     serviceToken,
     projectKey: "p",
@@ -136,7 +144,11 @@ it("restores real applied memory history through ordinary reads and leaves repla
   expect(replay.idempotent).toBe(true);
   expect(replay.project.revision).toBe(4);
   expect(replay.records).toHaveLength(4);
-  const after = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const after = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   expect(JSON.parse(after.payloadJson).tables).toEqual(JSON.parse(before.payloadJson).tables);
 });
 it("restores rejected definitions without inventing applied record references", async () => {
@@ -146,7 +158,11 @@ it("restores rejected definitions without inventing applied record references", 
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
   );
   await verifyRestoredS4ProjectNotes(capture, ids, clientFor(target), serviceToken, approvalToken);
-  const before = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const before = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   await expect(
     target.mutation(anyApi.memoryChangeSets.apply, {
       serviceToken,
@@ -162,7 +178,11 @@ it("restores rejected definitions without inventing applied record references", 
     reason: " No ",
   });
   expect(replay.rejectedReason).toBe("No");
-  const after = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const after = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   expect(JSON.parse(after.payloadJson).tables).toEqual(JSON.parse(before.payloadJson).tables);
   expect(await target.run((ctx) => ctx.db.query("projectRecords").collect())).toEqual([]);
 });
@@ -227,7 +247,11 @@ it("preserves older applied definitions alongside a later replacement record", a
     changeSetId: "later",
     expectedRevision: 4,
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const target = convexTest(schema, modules);
   const ids = await target.run((ctx) =>
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
@@ -290,7 +314,11 @@ it.each(["valid", "missing-actor", "missing-time", "invalid-time"])(
       changeSetId: "change",
       reason: "No",
     });
-    const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+    const capture = await source.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken,
+      approvalToken,
+    });
     const payload = JSON.parse(capture.payloadJson);
     const change = payload.tables.find(
       (entry: { table: string }) => entry.table === "memoryChangeSets",
@@ -429,7 +457,11 @@ it("preserves owner-wide change-set identity while restoring multiple projects",
     changeSetId: "q-current",
     expectedRevision: 3,
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const target = convexTest(schema, modules);
   const ids = await target.run((ctx) =>
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
@@ -495,7 +527,11 @@ it.each(["applied", "rejected", "rejected-after-approval"] as const)(
         changeSetId: "change",
         reason: "No",
       });
-    const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+    const capture = await source.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken,
+      approvalToken,
+    });
     for (const variant of [
       "equal",
       "ordered",
@@ -580,7 +616,11 @@ it.each([
       record: { ...records[2], recordId: "duplicate-measurement", name: "width", unit: "MM" },
     });
   }
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const payload = JSON.parse(capture.payloadJson);
   const current = payload.tables.find(
     (entry: { table: string }) => entry.table === "projectRecords",

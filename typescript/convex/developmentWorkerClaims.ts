@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { callerTime } from "./callerTime.js";
 import { requireOwner } from "./authHelpers.js";
 import { mutation, query, type QueryCtx, type MutationCtx } from "./_generated/server.js";
 
@@ -14,6 +15,7 @@ async function bound(
   input: { serviceToken: string; subjectId: string; workerId: string },
   expired = false,
   checkpointEventId?: string,
+  now: number = Date.now(),
 ) {
   const ownerId = requireOwner(input.serviceToken);
   const subject = await ctx.db
@@ -68,7 +70,7 @@ async function bound(
     !step.leaseToken ||
     !step.leaseFencingToken ||
     !step.leaseExpiresAt ||
-    (expired ? step.leaseExpiresAt > Date.now() : step.leaseExpiresAt <= Date.now())
+    (expired ? step.leaseExpiresAt > now : step.leaseExpiresAt <= now)
   )
     throw new Error("Current live Development worker lease required.");
   return { subject, step };
@@ -76,10 +78,10 @@ async function bound(
 
 /** Trusted control-runner access only; never expose the returned token to candidate workers. */
 export const get = query({
-  args,
+  args: { ...args, now: v.number() },
   returns: leaseValidator,
   handler: async (ctx, input) => {
-    const { step } = await bound(ctx, input);
+    const { step } = await bound(ctx, input, false, undefined, callerTime(input.now));
     return {
       leaseToken: step.leaseToken!,
       leaseOwner: input.workerId,

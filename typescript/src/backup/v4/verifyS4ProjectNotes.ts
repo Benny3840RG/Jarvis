@@ -33,6 +33,7 @@ export async function verifyRestoredS4ProjectNotes(
   const actualCapture = (await client.query(makeFunctionReference<"query">("backupS4:capture"), {
     serviceToken,
     approvalToken,
+    capturedAt: Date.now(),
   })) as S4EncodedCapture;
   const actual = readS4ProjectNotes(actualCapture);
   if (
@@ -225,6 +226,7 @@ export async function verifyRestoredS4ProjectNotes(
           serviceToken,
           projectKey: original.projectKey,
           actionId: original.actionId,
+          now: Date.now(),
         })) as (Doc<"toolActions"> & { isApprovalExpired: boolean }) | null;
         if (!view || view._id !== mapping.targetId || view.isApprovalExpired !== false)
           throw new Error("Restored rejected action read mismatch.");

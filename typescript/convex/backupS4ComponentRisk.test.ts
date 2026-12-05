@@ -113,7 +113,11 @@ async function sourceWithClosedRows() {
       residualRisk: "low",
     },
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return { source, capture };
 }
 
@@ -287,7 +291,11 @@ it.each([
   }
   const fresh =
     variant === "cycle" || variant === "other-project-parent"
-      ? await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken })
+      ? await source.query(anyApi.backupS4.capture, {
+          capturedAt: Date.now(),
+          serviceToken,
+          approvalToken,
+        })
       : capture;
   const payload = JSON.parse(fresh.payloadJson);
   if (
@@ -391,7 +399,11 @@ it.each(["task", "constraint", "event"] as const)(
       projectKey: "p",
       record,
     });
-    const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+    const capture = await source.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken,
+      approvalToken,
+    });
     await expectRefusal(
       JSON.parse(capture.payloadJson),
       /Unsupported or inconsistent project memory record reference/,
