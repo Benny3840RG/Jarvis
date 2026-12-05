@@ -66,11 +66,8 @@ describe("HUD bottom bar on a phone", () => {
   });
 
   it("starts or stops the microphone from the Talk button in the same tap", () => {
-    assert.match(html, /byId\(listening \? "voice-stop" : "voice-enable"\)/);
-    assert.match(
-      html,
-      /document\.body\.dataset\.nolanListening = state\.recognition \? "true" : "false";/,
-    );
+    assert.match(html, /byId\(micOn \? "voice-stop" : "voice-enable"\)/);
+    assert.match(html, /document\.body\.dataset\.nolanMic = state\.recognition \? "on" : "off";/);
   });
 
   it("opens full screen from the Home Screen", () => {

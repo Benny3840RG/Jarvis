@@ -28,10 +28,10 @@
         body[data-console-view] .team-nav .nav-stack {
           display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; overflow: visible;
         }
-        body[data-console-view] .nav-stack > [data-view="today"] { order: 1; }
-        body[data-console-view] .nav-stack > [data-view="board"] { order: 2; }
+        body[data-console-view] .nav-stack > [data-view=today] { order: 1; }
+        body[data-console-view] .nav-stack > [data-view=board] { order: 2; }
         body[data-console-view] .nav-stack > .phone-mic { order: 3; }
-        body[data-console-view] .nav-stack > [data-view="reminders"] { order: 4; }
+        body[data-console-view] .nav-stack > [data-view=reminders] { order: 4; }
         body[data-console-view] .nav-stack > .rail-more-toggle { order: 5; }
         body[data-console-view] .nav-stack > .rail-button {
           display: grid; grid-template-columns: 1fr; justify-items: center; align-content: center; gap: 2px;
@@ -42,8 +42,8 @@
         body[data-console-view] .nav-stack > .rail-button .rail-count { display: none; }
         body[data-console-view] .nav-stack > .rail-button .rail-icon { width: 26px; height: 26px; font-size: 14px; }
         /* Voice lives behind Talk and Settings behind More, so the bar keeps five thumb-sized slots. */
-        body[data-console-view] .nav-stack > .rail-button[data-view="voice"],
-        body[data-console-view] .nav-stack > .rail-button[data-view="settings"] { display: none; }
+        body[data-console-view] .nav-stack > .rail-button[data-view=voice],
+        body[data-console-view] .nav-stack > .rail-button[data-view=settings] { display: none; }
         body[data-console-view] .nav-stack > .rail-button.active { border-left-color: transparent; border-color: var(--console-amber, #ffb25b); }
 
         /* Talk: the one big button, lifted out of the bar. */
@@ -54,7 +54,7 @@
           box-shadow: 0 0 22px rgba(255, 122, 24, .35);
         }
         body[data-console-view] .nav-stack > .phone-mic .rail-icon { width: 34px; height: 34px; font-size: 20px; color: #ffb25b; border-color: transparent; }
-        body[data-nolan-listening="true"] .nav-stack > .phone-mic { animation: phone-mic-pulse 1.4s ease-in-out infinite; }
+        body[data-nolan-mic="on"] .nav-stack > .phone-mic { animation: phone-mic-pulse 1.4s ease-in-out infinite; }
         @keyframes phone-mic-pulse { 50% { box-shadow: 0 0 34px rgba(255, 122, 24, .75); } }
 
         /* More opens as a sheet above the bar, with Settings at the end. */

@@ -1441,8 +1441,8 @@
           }
           function updateMicrophoneControls() {
             if (enableBtn) enableBtn.disabled = !caps.recognition || !!state.recognition || state.profilePending || state.profileFailed;
-            // The phone Talk button glows while the microphone is listening.
-            document.body.dataset.nolanListening = state.recognition ? "true" : "false";
+            // The phone Talk button glows while the microphone is on.
+            if (document.body && document.body.dataset) document.body.dataset.nolanMic = state.recognition ? "on" : "off";
           }
           function interruptRecognition() {
             var recognition = state.recognition;
@@ -1829,12 +1829,12 @@
           if (phoneMic) phoneMic.addEventListener("click", () => {
             setMore(false);
             const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click();
-            const listening = document.body.dataset.nolanListening === "true";
-            const control = byId(listening ? "voice-stop" : "voice-enable");
+            const micOn = document.body.dataset.nolanMic === "on";
+            const control = byId(micOn ? "voice-stop" : "voice-enable");
             if (control && !control.disabled) control.click();
           });
           document.querySelectorAll("[data-phone-view]").forEach((button) => button.addEventListener("click", () => {
-            const target = document.querySelector(`[data-view="${button.dataset.phoneView}"]`); if (target) target.click();
+            const target = document.querySelector(`[data-view=${button.dataset.phoneView}]`); if (target) target.click();
           }));
           if (more) more.addEventListener("click", (event) => { if (phone.matches && event.target.closest("button")) setMore(false); });
           const form = byId("today-add"); if (!form) return;
