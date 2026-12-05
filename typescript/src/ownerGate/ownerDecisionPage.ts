@@ -239,7 +239,8 @@ export function renderOwnerDecisionsPage(): string {
 <body>
   <main>
     <nav aria-label="Settings">
-      <a class="tab" href="/hud">HUD</a>
+      <a class="tab" href="/hud">← NOLAN HUD</a>
+      <a class="tab" href="/settings/approvals">Approvals</a>
       <a class="tab" href="/settings/credentials">Credentials</a>
       <a class="tab" href="/settings/limits">Limits</a>
       <a class="tab" href="/settings/danger">Danger zone</a>
