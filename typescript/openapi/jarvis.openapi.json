@@ -825,6 +825,40 @@
         }
       }
     },
+    "/hud/icon.png": {
+      "get": {
+        "operationId": "getHudIcon",
+        "summary": "Get the HUD Home Screen icon",
+        "description": "Serves NOLAN's 180x180 PNG icon, which iPhone Safari uses when the HUD is added to the Home Screen. Loopback bind only, like GET /hud. This route is public (no Bearer token) and carries no data.",
+        "tags": ["System"],
+        "security": [],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PNG icon.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api/v1/hud/snapshot": {
       "get": {
         "operationId": "getHudSnapshot",

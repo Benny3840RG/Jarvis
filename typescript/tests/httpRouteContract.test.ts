@@ -43,6 +43,8 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /settings/limits",
   "GET /settings/persistence",
   "GET /hud",
+  // The HUD Home Screen icon (owner request, 5 Dec 2026): loopback only, no data.
+  "GET /hud/icon.png",
   "GET /api/v1/hud/snapshot",
   // The HUD quote inspector's Accepted / Declined / Reopen (owner decision, 2 Dec 2026).
   "POST /api/v1/quotes/{quoteId}/commercial-outcome",
