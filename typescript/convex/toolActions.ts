@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { callerTime } from "./callerTime.js";
 
 import { requireApprovalToken, requireOwner } from "./authHelpers.js";
 import { checkOmegaExecutionGate, markOmegaExecutionClaimed } from "./omegaExecutionGate.js";
@@ -311,7 +312,7 @@ export const get = query({
     serviceToken: v.string(),
     projectKey: v.string(),
     actionId: v.string(),
-    now: v.optional(v.number()),
+    now: v.number(),
   },
   returns: v.union(toolActionViewValidator, v.null()),
   handler: async (ctx, args) => {
@@ -324,7 +325,7 @@ export const get = query({
       )
       .unique();
     if (action?.projectKey !== projectKey) return null;
-    return withApprovalExpiryView(action, args.now ?? Date.now());
+    return withApprovalExpiryView(action, callerTime(args.now));
   },
 });
 
@@ -334,14 +335,14 @@ export const listRecent = query({
     projectKey: v.string(),
     state: v.optional(toolActionStateValidator),
     limit: v.optional(v.number()),
-    now: v.optional(v.number()),
+    now: v.number(),
   },
   returns: v.array(toolActionViewValidator),
   handler: async (ctx, args) => {
     const ownerId = requireOwner(args.serviceToken);
     const projectKey = cleanRequiredText(args.projectKey, "Project key");
     const limit = boundedLimit(args.limit);
-    const now = args.now ?? Date.now();
+    const now = callerTime(args.now);
     const rows =
       args.state === undefined
         ? await ctx.db

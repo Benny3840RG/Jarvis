@@ -38,7 +38,11 @@ function clientFor(t: ReturnType<typeof convexTest>): ConvexClientLike {
 async function seed(rows: (ctx: MutationCtx) => Promise<void>) {
   const source = convexTest(schema, modules);
   await source.run((ctx) => rows(ctx));
-  const capture = await source.query(anyApi.backupS5.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS5.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return capture as { payloadJson: string; payloadSha256: string };
 }
 

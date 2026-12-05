@@ -125,7 +125,11 @@ export async function completeExistingDevelopmentMission(input: {
   if (receipt.receiptKey !== receiptKey || receipt.projectId !== missionId)
     throw new Error("Merge receipt binding mismatch.");
   const action = actionSchema.parse(
-    await query("toolActions:get", { projectKey: missionId, actionId: receipt.actionId }),
+    await query("toolActions:get", {
+      projectKey: missionId,
+      actionId: receipt.actionId,
+      now: Date.now(),
+    }),
   );
   if (
     action.actionId !== receipt.actionId ||

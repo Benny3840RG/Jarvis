@@ -7,6 +7,7 @@ import { v } from "convex/values";
 import { action, query, type QueryCtx } from "./_generated/server.js";
 import type { Id } from "./_generated/dataModel.js";
 import { requireOwner, requireApprovalToken } from "./authHelpers.js";
+import { callerTime } from "./callerTime.js";
 import { sha256HexBytes } from "../src/actions/sha256.js";
 import { S4_MAX_PAYLOAD_BYTES } from "../src/backup/v4/convexCapture.js";
 import {
@@ -19,7 +20,12 @@ import { S6_TABLES } from "../src/backup/v4/s6MutableQuotes.js";
 
 /** Provider-consistent raw material; the supplied S3 digest is an archive binding, not filesystem proof. */
 export const capture = query({
-  args: { serviceToken: v.string(), approvalToken: v.string(), businessChecksum: v.string() },
+  args: {
+    serviceToken: v.string(),
+    approvalToken: v.string(),
+    businessChecksum: v.string(),
+    capturedAt: v.number(),
+  },
   returns: v.object({
     payloadJson: v.string(),
     payloadSha256: v.string(),
@@ -32,7 +38,7 @@ export const capture = query({
       throw new Error("Invalid business checksum.");
     return buildS6Capture(
       ownerId,
-      Date.now(),
+      callerTime(args.capturedAt),
       args.businessChecksum,
       await readBackupTables(ctx, ownerId, S6_TABLES, () => 100),
     );

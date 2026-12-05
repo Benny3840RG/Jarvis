@@ -272,6 +272,7 @@ export class DevelopmentMissions {
         const lease = await this.query("developmentWorkerClaims:get", {
           subjectId,
           workerId,
+          now: Date.now(),
         });
         if (subject.state === "CLAIMED")
           await this.transition(subjectId, "CLAIMED", "BUILDING", runId, {
@@ -321,6 +322,7 @@ export class DevelopmentMissions {
             ...(await this.query("developmentWorkerClaims:get", {
               subjectId,
               workerId,
+              now: Date.now(),
             })),
           }
         : await this.mutate("orchestrationState:markStepRunning", {
@@ -363,6 +365,7 @@ export class DevelopmentMissions {
       const lease = await this.query("developmentWorkerClaims:get", {
         subjectId,
         workerId,
+        now: Date.now(),
       });
       await this.transition(subjectId, "BUILDING", "VERIFYING", runId, {
         workerId,
@@ -532,6 +535,7 @@ export class DevelopmentMissions {
     let action = await this.query("toolActions:get", {
       projectKey: subjectId,
       actionId,
+      now: Date.now(),
     });
     if (!action) {
       if (pull.state !== "open")

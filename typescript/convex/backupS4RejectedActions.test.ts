@@ -73,7 +73,11 @@ async function fixture() {
     actionId: "action",
     reason: "No",
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return { source, capture };
 }
 function clientFor(t: ReturnType<typeof convexTest>): ConvexClientLike {
@@ -106,7 +110,11 @@ it("restores rejected note proposals, preserves hashes and audits, and denies ex
   expect(action).toEqual(sourceAction);
   expect(fingerprintToolAction(action!)).toBe(fingerprintToolAction(sourceAction!));
   expect(fingerprintToolEffect(action!)).toBe(fingerprintToolEffect(sourceAction!));
-  const before = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const before = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   await expect(
     target.mutation(anyApi.toolActions.approve, {
       serviceToken,
@@ -123,7 +131,11 @@ it("restores rejected note proposals, preserves hashes and audits, and denies ex
     reason: " No ",
   });
   await target.mutation(anyApi.toolActions.stage, proposal);
-  const replayed = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const replayed = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   expect(JSON.parse(replayed.payloadJson).tables).toEqual(JSON.parse(before.payloadJson).tables);
   const create = vi.fn(async () => {
     throw new Error("Tool must not execute");
@@ -140,7 +152,11 @@ it("restores rejected note proposals, preserves hashes and audits, and denies ex
   expect(receipt.status).toBe("blocked");
   expect(receipt.errorCode).toBe("not-authorized");
   expect(create).not.toHaveBeenCalled();
-  const after = await target.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const after = await target.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const beforeTables = JSON.parse(before.payloadJson).tables;
   const afterTables = JSON.parse(after.payloadJson).tables;
   for (const entry of afterTables) {

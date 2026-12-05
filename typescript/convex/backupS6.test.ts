@@ -49,6 +49,7 @@ async function fixture() {
 }
 async function capture(t: ReturnType<typeof convexTest>) {
   return t.query(anyApi.backupS6.capture, {
+    capturedAt: Date.now(),
     serviceToken,
     approvalToken,
     businessChecksum: groupChecksum(business),
@@ -77,6 +78,7 @@ it("requires independent capture approval", async () => {
   const { t } = await fixture();
   await expect(
     t.query(anyApi.backupS6.capture, {
+      capturedAt: Date.now(),
       serviceToken,
       approvalToken: serviceToken,
       businessChecksum: groupChecksum(business),
@@ -294,6 +296,7 @@ it("proves actual normal quote and business reads and refuses a changed restored
       JSON.stringify({ version: 1, projects: [orphanProject] }),
     );
     const orphanMaterial = await t.query(anyApi.backupS6.capture, {
+      capturedAt: Date.now(),
       serviceToken,
       approvalToken,
       businessChecksum: groupChecksum(orphanBusiness),

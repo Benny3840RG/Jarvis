@@ -54,14 +54,17 @@ describe("developmentState.liveWork", () => {
   it("returns null when this owner has no development subjects", async () => {
     const t = harness();
     expect(
-      await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }),
+      await t.query(api.developmentState.liveWork, {
+        now: Date.now(),
+        serviceToken: SERVICE_TOKEN,
+      }),
     ).toBeNull();
   });
 
   it("rejects an invalid service token", async () => {
     const t = harness();
     await expect(
-      t.query(api.developmentState.liveWork, { serviceToken: "wrong-token" }),
+      t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: "wrong-token" }),
     ).rejects.toThrow(/service token/i);
   });
 
@@ -70,9 +73,26 @@ describe("developmentState.liveWork", () => {
     await insertSubject(t, { subjectId: "mission-old", state: "REVIEW", updatedAt: 1_000 });
     await insertSubject(t, { subjectId: "mission-new", state: "COMPLETE", updatedAt: 9_000 });
 
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot?.subject.subjectId).toBe("mission-old");
     expect(snapshot?.subject.state).toBe("REVIEW");
+  });
+
+  it("stamps the snapshot with the caller's time, never the clock", async () => {
+    const t = harness();
+    await insertSubject(t, { subjectId: "mission-now", state: "REVIEW", updatedAt: 1_000 });
+    const now = Date.UTC(2026, 11, 5, 9, 30);
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now,
+      serviceToken: SERVICE_TOKEN,
+    });
+    expect(snapshot?.generatedAt).toBe("2026-12-05T09:30:00.000Z");
+    await expect(
+      t.query(api.developmentState.liveWork, { now: 0, serviceToken: SERVICE_TOKEN }),
+    ).rejects.toThrow(/positive epoch time/);
   });
 
   it("returns idle when every subject is terminal", async () => {
@@ -80,7 +100,10 @@ describe("developmentState.liveWork", () => {
     await insertSubject(t, { subjectId: "mission-a", state: "COMPLETE", updatedAt: 1_000 });
     await insertSubject(t, { subjectId: "mission-b", state: "ABORTED", updatedAt: 5_000 });
 
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot).toBeNull();
   });
 
@@ -89,7 +112,7 @@ describe("developmentState.liveWork", () => {
     await insertSubject(t, { subjectId: "a", state: "BUILDING", updatedAt: 1 });
     await insertSubject(t, { subjectId: "b", state: "MERGED", updatedAt: 2 });
     await expect(
-      t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }),
+      t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }),
     ).rejects.toThrow(/AMBIGUOUS/i);
   });
 
@@ -115,7 +138,10 @@ describe("developmentState.liveWork", () => {
         updatedAt: 1,
       });
     });
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot?.omegaMission).toBeNull();
     expect(snapshot?.omegaReadiness).toEqual({
       allowed: false,
@@ -147,7 +173,10 @@ describe("developmentState.liveWork", () => {
         });
       }
     });
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot?.events.map((event) => event.eventId)).toEqual(
       Array.from({ length: 40 }, (_, i) => `event-${i + 961}`),
     );
@@ -160,8 +189,12 @@ describe("developmentState.liveWork", () => {
       await insertSubject(t, { subjectId: `terminal-${i}`, state: "COMPLETE", updatedAt: i + 2 });
     }
     expect(
-      (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.subject
-        .subjectId,
+      (
+        await t.query(api.developmentState.liveWork, {
+          now: Date.now(),
+          serviceToken: SERVICE_TOKEN,
+        })
+      )?.subject.subjectId,
     ).toBe("active");
   });
 
@@ -213,7 +246,10 @@ describe("developmentState.liveWork", () => {
       });
     });
 
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot?.omegaMission).toEqual({
       missionId: "mission-1",
       objective: "Ship the live-work HUD",
@@ -288,7 +324,10 @@ describe("developmentState.liveWork", () => {
       orchestrationNodeId: "development",
     });
 
-    const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+    const snapshot = await t.query(api.developmentState.liveWork, {
+      now: Date.now(),
+      serviceToken: SERVICE_TOKEN,
+    });
     expect(snapshot?.workerStep?.leaseOwner).toBe("worker-7");
     expect(snapshot?.workerStep?.operationId).toBe("github-development-worker");
     expect(JSON.stringify(snapshot)).not.toContain("secret-lease-token");
@@ -398,7 +437,10 @@ it("projects candidate identity only from the current committed owner's merge ac
       actionFingerprint: fingerprintToolAction(executedAction),
     });
   });
-  const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+  const snapshot = await t.query(api.developmentState.liveWork, {
+    now: Date.now(),
+    serviceToken: SERVICE_TOKEN,
+  });
   expect(snapshot?.candidate).toEqual({
     pullRequestNumber: 42,
     headSha: "a".repeat(40),
@@ -412,7 +454,12 @@ it("projects candidate identity only from the current committed owner's merge ac
       }),
     );
     expect(
-      (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+      (
+        await t.query(api.developmentState.liveWork, {
+          now: Date.now(),
+          serviceToken: SERVICE_TOKEN,
+        })
+      )?.candidate,
     ).toBeNull();
   }
   await t.run((ctx) =>
@@ -428,7 +475,8 @@ it("projects candidate identity only from the current committed owner's merge ac
     });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
   await t.run(async (ctx) => {
     const action = await ctx.db.get("toolActions", actionId);
@@ -442,7 +490,8 @@ it("projects candidate identity only from the current committed owner's merge ac
     });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toEqual(snapshot?.candidate);
   await t.run(async (ctx) => {
     const action = await ctx.db.get("toolActions", actionId);
@@ -452,7 +501,8 @@ it("projects candidate identity only from the current committed owner's merge ac
     });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
   await t.run(async (ctx) => {
     const action = await ctx.db.get("toolActions", actionId);
@@ -463,13 +513,15 @@ it("projects candidate identity only from the current committed owner's merge ac
     });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
   await t.run(async (ctx) => {
     await ctx.db.patch("toolActions", actionId, { projectKey: "merged", ownerId: "other-owner" });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
   await t.run(async (ctx) => {
     await ctx.db.patch("toolActions", actionId, { ownerId: "jarvis-cli" });
@@ -478,7 +530,8 @@ it("projects candidate identity only from the current committed owner's merge ac
     await ctx.db.patch("toolExecutionReceipts", receipt._id, { projectId: "different-subject" });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
   await t.run(async (ctx) => {
     const receipt = await ctx.db.query("toolExecutionReceipts").first();
@@ -488,7 +541,8 @@ it("projects candidate identity only from the current committed owner's merge ac
     await ctx.db.patch("developmentSubjects", subject._id, { lastEventId: "later-generation" });
   });
   expect(
-    (await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN }))?.candidate,
+    (await t.query(api.developmentState.liveWork, { now: Date.now(), serviceToken: SERVICE_TOKEN }))
+      ?.candidate,
   ).toBeNull();
 });
 
@@ -511,7 +565,10 @@ it("does not attach unvalidated merge receipts to a non-merge transition", async
   expect(result.subject.state).toBe("SPECIFIED");
   expect(result.event.evidenceIds).not.toContain("unvalidated-merge-receipt");
   expect(result.event.payload).not.toHaveProperty("mergeReceiptKey");
-  const snapshot = await t.query(api.developmentState.liveWork, { serviceToken: SERVICE_TOKEN });
+  const snapshot = await t.query(api.developmentState.liveWork, {
+    now: Date.now(),
+    serviceToken: SERVICE_TOKEN,
+  });
   expect(
     snapshot?.events.find((event) => event.eventId === result.event.eventId)?.hasMergeReceipt,
   ).toBe(false);

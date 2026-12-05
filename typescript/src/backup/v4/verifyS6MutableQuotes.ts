@@ -58,6 +58,7 @@ export async function verifyRestoredS6MutableQuotes(input: {
       serviceToken: input.serviceToken,
       approvalToken: input.approvalToken,
       businessChecksum: prepared.businessChecksum,
+      capturedAt: Date.now(),
     },
   )) as S6Capture;
   const actual = readS6MutableQuotes(actualCapture, business, input.composedS4?.restored);

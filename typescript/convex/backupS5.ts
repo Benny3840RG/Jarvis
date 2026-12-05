@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { requireApprovalToken, requireOwner } from "./authHelpers.js";
 import type { Doc } from "./_generated/dataModel.js";
+import { callerTime } from "./callerTime.js";
 import { query, type QueryCtx } from "./_generated/server.js";
 import { encodeS4Payload } from "../src/backup/v4/convexCapture.js";
 import {
@@ -40,7 +41,7 @@ async function readOwnerTable(
 
 /** Read-only raw S5 material. Terminal validation happens at restore, not here. */
 export const capture = query({
-  args: { serviceToken: v.string(), approvalToken: v.string() },
+  args: { serviceToken: v.string(), approvalToken: v.string(), capturedAt: v.number() },
   returns: v.object({
     version: v.literal(S5_CAPTURE_VERSION),
     provider: v.literal("convex"),
@@ -55,7 +56,7 @@ export const capture = query({
   handler: async (ctx, args) => {
     const ownerId = requireOwner(args.serviceToken);
     requireApprovalToken(args.approvalToken);
-    const capturedAt = Date.now();
+    const capturedAt = callerTime(args.capturedAt);
     const tables = [];
     let totalRows = 0;
     for (const table of S5_TABLES) {

@@ -80,6 +80,7 @@ it("composes actual durable APIs through build, review, bounded repair and owner
   }));
   expect(gate).toMatchObject({ state: "READY_TO_MERGE" });
   const actions = await t.query(api.toolActions.listRecent, {
+    now: Date.now(),
     serviceToken: token,
     projectKey: binding.subjectId,
     limit: 10,

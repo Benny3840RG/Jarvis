@@ -60,7 +60,11 @@ async function captured() {
     const id = await ctx.db.insert("projects", project);
     await ctx.db.insert("notes", { ...note, body: String(id) });
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return { source, capture };
 }
 function clientFor(t: ReturnType<typeof convexTest>): ConvexClientLike {
@@ -288,7 +292,11 @@ it("does not collapse tagged numeric history in restored checksums", async () =>
     if (!row) throw new Error("fixture missing");
     await ctx.db.patch("notes", row._id, { createdAt: -0 });
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const target = convexTest(schema, modules);
   const ids = await target.run((ctx) =>
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
@@ -302,7 +310,11 @@ it("does not collapse tagged numeric history in restored checksums", async () =>
 it("rejects changed restored ordering even when mapped row contents still match", async () => {
   const { source } = await captured();
   await source.run((ctx) => ctx.db.insert("notes", { ...note, idempotencyKey: "second" }));
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const target = convexTest(schema, modules);
   const ids = await target.run((ctx) =>
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
@@ -324,7 +336,11 @@ it("verifies tied target creation times without requiring source physical-ID ord
   await source.run((ctx) =>
     ctx.db.insert("notes", { ...note, idempotencyKey: "second-note", title: "Second" }),
   );
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   const target = convexTest(schema, modules);
   const identities = await target.run((ctx) =>
     restoreS4ProjectNotes(ctx, { ...capture, serviceToken, approvalToken }),
