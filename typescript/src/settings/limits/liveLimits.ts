@@ -1,10 +1,12 @@
 import { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../../convex/_generated/api.js";
+import type { SpeechAllowanceReader } from "../../voice/elevenLabsAllowance.js";
 import {
   httpRateLimitEntry,
   modelBudgetEntries,
   readProviderQuotaLimits,
+  speechAllowanceEntry,
   voiceBrainEntry,
   type EnforcedLimit,
   type ProviderQuotaReadModel,
@@ -23,6 +25,8 @@ export type LimitsSources = {
   } | null;
   /** Reads the store's model-call budget; `null` when the store has none (JSON). */
   modelBudget: (() => Promise<readonly ModelBudgetRow[]>) | null;
+  /** NOLAN's ElevenLabs character allowance; absent when that voice is not configured. */
+  speechAllowance?: SpeechAllowanceReader | null;
   now?: () => number;
 };
 
@@ -43,6 +47,15 @@ export function createLimitsReader(sources: LimitsSources): LimitsReader {
         rows = null;
       }
       enforced.push(...modelBudgetEntries(rows));
+    }
+    if (sources.speechAllowance) {
+      let reading: Awaited<ReturnType<SpeechAllowanceReader>>;
+      try {
+        reading = await sources.speechAllowance();
+      } catch {
+        reading = null;
+      }
+      enforced.push(speechAllowanceEntry(reading));
     }
     return readProviderQuotaLimits(enforced);
   };

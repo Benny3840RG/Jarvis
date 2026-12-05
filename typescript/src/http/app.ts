@@ -127,6 +127,7 @@ import {
   type LimitsReader,
 } from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
+import { createElevenLabsAllowanceReaderFromEnv } from "../voice/elevenLabsAllowance.js";
 import { FileHaltStore, HALT_FILE_BASENAME } from "../security/haltControl.js";
 import {
   FileHaltAckStore,
@@ -457,6 +458,7 @@ export async function createJarvisHttpApp(
       voice: voiceConversation,
       modelBudget:
         usesEnvironment && providerName === "convex" ? createModelBudgetReaderFromEnv() : null,
+      speechAllowance: usesEnvironment ? createElevenLabsAllowanceReaderFromEnv() : null,
     });
   if (remoteGateway !== undefined) {
     adapter.getInstance().addHook("onRequest", async (request, reply) => {
