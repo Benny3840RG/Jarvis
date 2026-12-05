@@ -28,7 +28,8 @@ import type { HttpAppConfig } from "./config.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
-import { createElevenLabsSpeechFromEnv, type NolanSpeech } from "../voice/elevenLabsSpeech.js";
+import type { NolanSpeech } from "../voice/elevenLabsSpeech.js";
+import { createNolanSpeechFromEnv } from "../voice/nolanSpeech.js";
 import { guardedGitHubFetch } from "../development/githubReadEgress.js";
 import {
   cachedReader,
@@ -170,12 +171,12 @@ export class HudController {
     });
   }
 
-  /** ElevenLabs voice for NOLAN; null when no key or voice id is configured. */
-  private readonly speech: NolanSpeech | null = createElevenLabsSpeechFromEnv();
+  /** NOLAN's voice (Google or ElevenLabs); null when neither is configured. */
+  private readonly speech: NolanSpeech | null = createNolanSpeechFromEnv();
 
   /**
-   * NOLAN's spoken reply as MP3, in the configured ElevenLabs voice (owner
-   * request, 2 Dec 2026). The HUD posts the text it is about to speak; with no
+   * NOLAN's spoken reply as MP3, in the configured Google or ElevenLabs voice
+   * (owner requests, 2 and 5 Dec 2026). The HUD posts the text it is about to speak; with no
    * voice configured this answers 503 and the page keeps the browser voice.
    * Loopback and same-origin only, like the HUD's other buttons.
    */
@@ -189,7 +190,7 @@ export class HudController {
   ): Promise<Buffer> {
     if (!this.credentials.serveLocalPage) throw loopbackOnly();
     if (!this.speech) {
-      throw speechProblem(503, "speech-not-configured", "No ElevenLabs voice is configured.");
+      throw speechProblem(503, "speech-not-configured", "No NOLAN voice is configured.");
     }
     const text =
       body && typeof body === "object" && typeof (body as { text?: unknown }).text === "string"
@@ -204,10 +205,14 @@ export class HudController {
       if (result.reason === "rate-limited") {
         throw speechProblem(429, "speech-rate-limited", "The hourly speech limit is reached.");
       }
-      throw speechProblem(502, "speech-provider-failed", "ElevenLabs did not return audio.");
+      throw speechProblem(
+        502,
+        "speech-provider-failed",
+        "The voice provider did not return audio.",
+      );
     }
     reply.header("Content-Type", result.contentType);
-    reply.header("X-Nolan-Voice", "elevenlabs");
+    reply.header("X-Nolan-Voice", this.speech.provider);
     return result.audio;
   }
 }

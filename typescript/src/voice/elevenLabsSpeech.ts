@@ -32,7 +32,7 @@ export type SpeechResult =
   | { ok: false; reason: "empty" | "too-long" | "rate-limited" | "provider-failed" };
 
 export type NolanSpeech = {
-  readonly provider: "elevenlabs";
+  readonly provider: "elevenlabs" | "google";
   readonly voiceId: string;
   synthesize(text: string): Promise<SpeechResult>;
 };

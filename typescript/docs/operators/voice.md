@@ -63,6 +63,22 @@ the answer is never truncated. A later utterance, or a confirmation
 armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice; the
 browser does not speak a fabricated answer.
 
+## NOLAN's spoken voice (Google, Australian)
+
+Set `JARVIS_GOOGLE_TTS_API_KEY` (a Google Cloud API key restricted to the
+Cloud Text-to-Speech API) and the HUD speaks NOLAN's replies with Google
+Text-to-Speech. `JARVIS_GOOGLE_TTS_VOICE` picks the voice; it defaults to
+`en-AU-Chirp3-HD-Charon`, and any `en-AU-Chirp3-HD-*` name works. The key goes
+in the `x-goog-api-key` header, never the URL; only the text and voice name
+are sent. The same limits as ElevenLabs apply: 900 characters, 120 calls an
+hour, 24 phrases cached. Chirp 3 HD has 1M free characters a month.
+
+When both Google and ElevenLabs are configured, Google is used. Set
+`JARVIS_SPEECH_PROVIDER=elevenlabs` (or `google`) to choose explicitly; an
+explicit choice that is not configured leaves the HUD on the browser voice
+rather than switching provider. The `X-Nolan-Voice` response header names the
+provider in use.
+
 ## NOLAN's spoken voice (ElevenLabs)
 
 Set `ELEVENLABS_API_KEY` and `JARVIS_ELEVENLABS_VOICE_ID` (a 20-character

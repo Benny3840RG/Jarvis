@@ -561,7 +561,7 @@ describe("browser HUD Delete and Dismiss buttons", () => {
   });
 });
 
-describe("NOLAN's ElevenLabs voice on the HUD", () => {
+describe("NOLAN's voice on the HUD", () => {
   it("lets the page play blob audio and nothing else new", async () => {
     const app = await open("127.0.0.1");
     const response = await app.inject({ method: "GET", url: "/hud" });
@@ -572,12 +572,14 @@ describe("NOLAN's ElevenLabs voice on the HUD", () => {
   });
 
   it("answers 503 with no voice configured, so the page keeps the browser voice", async () => {
-    const saved = {
-      key: process.env.ELEVENLABS_API_KEY,
-      voice: process.env.JARVIS_ELEVENLABS_VOICE_ID,
-    };
-    delete process.env.ELEVENLABS_API_KEY;
-    delete process.env.JARVIS_ELEVENLABS_VOICE_ID;
+    const names = [
+      "ELEVENLABS_API_KEY",
+      "JARVIS_ELEVENLABS_VOICE_ID",
+      "JARVIS_GOOGLE_TTS_API_KEY",
+      "JARVIS_SPEECH_PROVIDER",
+    ];
+    const saved = new Map(names.map((name) => [name, process.env[name]]));
+    for (const name of names) delete process.env[name];
     try {
       const app = await open("127.0.0.1");
       const response = await app.inject({
@@ -588,8 +590,7 @@ describe("NOLAN's ElevenLabs voice on the HUD", () => {
       assert.equal(response.statusCode, 503);
       assert.equal(response.json().title, "Speech Unavailable");
     } finally {
-      if (saved.key !== undefined) process.env.ELEVENLABS_API_KEY = saved.key;
-      if (saved.voice !== undefined) process.env.JARVIS_ELEVENLABS_VOICE_ID = saved.voice;
+      for (const [name, value] of saved) if (value !== undefined) process.env[name] = value;
     }
   });
 
