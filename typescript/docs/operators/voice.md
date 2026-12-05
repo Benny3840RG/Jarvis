@@ -76,6 +76,13 @@ browser voice, as before. If ElevenLabs fails or refuses a call (for example
 an account limit), that reply is spoken in the browser voice and the HUD
 stays on it for 5 minutes before trying ElevenLabs again.
 
+The character allowance left on the ElevenLabs plan appears on Settings →
+Limits as "NOLAN voice characters (ElevenLabs)", read from
+`GET /v1/user/subscription` at most every 5 minutes (a failed read is
+retried after a minute and shows UNKNOWN). It is WARN from 80% used and
+STOPPED when the allowance is gone, and the HUD Limits chip follows the worst
+limit, so it warns before NOLAN drops to the browser voice.
+
 This runbook commissions the browser/HUD voice path from speech or typed input to the Jarvis voice HTTP boundary. It does **not** prove physical equipment control. Main uses `AbsentHardwareProvider`, so every actuation target must remain unavailable until a separately reviewed hardware adapter is installed and commissioned.
 
 ## Preconditions

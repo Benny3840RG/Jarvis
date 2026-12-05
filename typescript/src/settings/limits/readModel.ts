@@ -255,3 +255,43 @@ export function modelBudgetEntries(
     detail: `${row.used} of ${row.limit} development model calls used in this window, enforced by the store.`,
   }));
 }
+
+/**
+ * NOLAN's ElevenLabs character allowance. `null` is an unread allowance
+ * (UNKNOWN). WARN from 80% used, STOPPED when it is gone: the HUD then speaks
+ * in the browser voice until the allowance resets.
+ */
+export function speechAllowanceEntry(
+  reading: { used: number; limit: number; resetsAt: number | null } | null,
+): EnforcedLimit {
+  if (reading === null) {
+    return {
+      id: "voice-characters",
+      title: "NOLAN voice characters (ElevenLabs)",
+      chip: "UNKNOWN",
+      used: null,
+      limit: null,
+      resetPeriod: "Unknown",
+      detail: "The ElevenLabs allowance could not be read.",
+    };
+  }
+  const left = Math.max(0, reading.limit - reading.used);
+  const resets =
+    reading.resetsAt === null ? null : new Date(reading.resetsAt).toISOString().slice(0, 10);
+  const chip = usageState(reading.used, reading.limit);
+  const after =
+    chip === "STOPPED"
+      ? " NOLAN is using the browser voice until it resets."
+      : chip === "WARN"
+        ? " Running low."
+        : "";
+  return {
+    id: "voice-characters",
+    title: "NOLAN voice characters (ElevenLabs)",
+    chip,
+    used: reading.used,
+    limit: reading.limit,
+    resetPeriod: resets === null ? "Monthly" : `Monthly, next ${resets}`,
+    detail: `${left.toLocaleString("en-AU")} of ${reading.limit.toLocaleString("en-AU")} characters left this month.${after}`,
+  };
+}
