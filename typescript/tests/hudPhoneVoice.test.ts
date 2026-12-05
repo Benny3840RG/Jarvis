@@ -96,3 +96,15 @@ describe("NOLAN's voice on an iPhone", () => {
     );
   });
 });
+
+describe("Approvals from the HUD", () => {
+  it("lists Approvals under More with a live count, without adding a view", () => {
+    const more = html.slice(
+      html.indexOf('id="rail-more"'),
+      html.indexOf("</div>", html.indexOf('id="rail-more"')),
+    );
+    assert.match(more, /<a class="rail-button rail-approvals" href="\/settings\/approvals">/);
+    assert.match(more, /id="nav-approvals-count"/);
+    assert.match(html, /text\(approvalsCount, waiting\)/);
+  });
+});

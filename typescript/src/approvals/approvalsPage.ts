@@ -192,7 +192,7 @@ export function renderApprovalsPage(): string {
 <body>
   <main>
     <nav aria-label="Settings">
-      <a class="tab" href="/hud">HUD</a>
+      <a class="tab" href="/hud">← NOLAN HUD</a>
       <a class="tab" href="${APPROVALS_PAGE_HREF}" aria-current="page">Approvals</a>
       <a class="tab" href="/settings/owner-decisions">Owner decisions</a>
       <a class="tab" href="/settings/credentials">Credentials</a>

@@ -645,6 +645,7 @@
           const approvals = byId("today-approvals");
           approvals.hidden = waiting === 0;
           text(approvals, waiting === 1 ? "1 thing is waiting for your approval" : waiting + " things are waiting for your approval");
+          const approvalsCount = byId("nav-approvals-count"); if (approvalsCount) text(approvalsCount, waiting);
           renderQuoteChase(now);
           text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded));
           const navCount = byId("nav-today-count"); if (navCount) text(navCount, open.length + overdue);
