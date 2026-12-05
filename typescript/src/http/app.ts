@@ -119,6 +119,7 @@ import {
   resolveHttpRateLimitConfig,
 } from "./httpRateLimit.js";
 import { evaluateRemoteGatewayRequest } from "./remoteGateway.js";
+import { evaluateTailnetRequest, tailnetOwnerLoginsFromEnv } from "./tailnetAccess.js";
 import { createOidcVerifier, type OidcVerifier } from "./oidcVerifier.js";
 import { JarvisHttpModule } from "./jarvisHttpModule.js";
 import {
@@ -213,6 +214,11 @@ export type CreateJarvisHttpAppOptions = (
    */
   httpRateLimit?: HttpRateLimitConfig;
   limits?: LimitsReader;
+  /**
+   * Tailscale logins allowed through Tailscale Serve on a loopback bind; null
+   * means any signed-in tailnet user. Omitted: JARVIS_TAILNET_OWNER_LOGINS.
+   */
+  tailnetOwnerLogins?: ReadonlySet<string> | null;
   /**
    * Fingerprint read model captured at process start. Tests inject this so a
    * fixture token never has to live in `process.env`.
@@ -502,6 +508,31 @@ export async function createJarvisHttpApp(
           title: "Remote Gateway Request Rejected",
           status,
           detail: "The request did not satisfy the configured remote gateway policy.",
+          instance: redactedRequestPath(request.url, config),
+        });
+    });
+  }
+  if (remoteGateway === undefined) {
+    // Loopback bind: Tailscale Serve may proxy other devices in as loopback.
+    // A proxied request must carry a verified Tailscale login (see tailnetAccess.ts).
+    const ownerLogins =
+      options.tailnetOwnerLogins !== undefined
+        ? options.tailnetOwnerLogins
+        : tailnetOwnerLoginsFromEnv(usesEnvironment ? process.env : {});
+    adapter.getInstance().addHook("onRequest", async (request, reply) => {
+      const decision = evaluateTailnetRequest(request.headers, ownerLogins);
+      if (decision.allowed) return;
+      await reply
+        .code(403)
+        .type("application/problem+json")
+        .send({
+          type: `urn:jarvis:problem:tailnet-${decision.reason}`,
+          title: "Tailnet Request Rejected",
+          status: 403,
+          detail:
+            decision.reason === "not-owner"
+              ? "This Tailscale login is not an owner of this Jarvis."
+              : "Requests proxied to this Jarvis must come from a signed-in Tailscale user.",
           instance: redactedRequestPath(request.url, config),
         });
     });

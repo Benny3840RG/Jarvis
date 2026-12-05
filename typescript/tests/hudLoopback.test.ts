@@ -126,6 +126,7 @@ async function open(
   host: string,
   store: PersistenceProvider = persistence(),
   toolActionService: ToolActionService | null = null,
+  tailnetOwnerLogins: ReadonlySet<string> | null = null,
 ): Promise<NestFastifyApplication> {
   const app = await createJarvisHttpApp({
     config: config(),
@@ -134,6 +135,7 @@ async function open(
     providerName: "json",
     logger: false,
     toolActionService,
+    tailnetOwnerLogins,
   });
   openApps.push(app);
   return app;
@@ -601,5 +603,74 @@ describe("NOLAN's ElevenLabs voice on the HUD", () => {
       payload: { text: "Hello" },
     });
     assert.equal(response.statusCode, 401);
+  });
+});
+
+describe("Tailscale Serve in front of the loopback HUD (#306)", () => {
+  // What Tailscale Serve adds when it proxies a signed-in tailnet user (probed live, 5 Dec 2026).
+  const viaServe = {
+    host: "jarvis-host.example.ts.net:9443",
+    "x-forwarded-for": "100.64.0.7",
+    "x-forwarded-host": "jarvis-host.example.ts.net:9443",
+    "x-forwarded-proto": "https",
+    "tailscale-headers-info": "https://tailscale.com/s/serve-headers",
+  };
+  const owner = { ...viaServe, "tailscale-user-login": "Owner@github" };
+
+  it("leaves direct loopback requests unchanged", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const page = await app.inject({ method: "GET", url: "/hud" });
+    assert.equal(page.statusCode, 200);
+  });
+
+  it("lets a signed-in tailnet owner use the HUD and its buttons", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const page = await app.inject({ method: "GET", url: "/hud", headers: owner });
+    assert.equal(page.statusCode, 200);
+    const snapshot = await app.inject({
+      method: "GET",
+      url: "/api/v1/hud/snapshot",
+      headers: owner,
+    });
+    assert.equal(snapshot.statusCode, 200);
+  });
+
+  it("refuses proxied requests with no Tailscale login, such as Funnel", async () => {
+    const app = await open("127.0.0.1");
+    for (const url of ["/hud", "/api/v1/hud/snapshot", "/healthz"]) {
+      const response = await app.inject({ method: "GET", url, headers: viaServe });
+      assert.equal(response.statusCode, 403, url);
+      assert.equal(response.json().type, "urn:jarvis:problem:tailnet-anonymous-proxied");
+    }
+    const write = await app.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: { ...viaServe, origin: "https://jarvis-host.example.ts.net:9443" },
+      payload: { title: "Injected", category: "General" },
+    });
+    assert.equal(write.statusCode, 403);
+  });
+
+  it("refuses a tailnet login that is not an owner", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const response = await app.inject({
+      method: "GET",
+      url: "/hud",
+      headers: { ...viaServe, "tailscale-user-login": "guest@github" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().type, "urn:jarvis:problem:tailnet-not-owner");
+  });
+
+  it("refuses an empty or repeated login header", async () => {
+    const app = await open("127.0.0.1");
+    for (const login of ["", ["a@github", "b@github"]]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/hud",
+        headers: { ...viaServe, "tailscale-user-login": login },
+      });
+      assert.equal(response.statusCode, 403);
+    }
   });
 });

@@ -235,6 +235,28 @@ OIDC bearer verification, TLS termination, HTTPS origin policy, request-size and
 an approved hosting/deployment review. These variables create a fail-closed boundary; they do not
 constitute production commissioning or authorise public exposure.
 
+## Tailscale Serve in front of a loopback bind
+
+On a loopback bind the HUD and its buttons need no token, because only this
+machine can connect. Tailscale Serve (`tailscale serve --https=9443
+http://127.0.0.1:3000`) proxies tailnet devices in from 127.0.0.1, so Jarvis
+checks who they are:
+
+- A request with no proxy headers (`X-Forwarded-*`, `Forwarded`,
+  `Tailscale-*`) is local and unchanged. Local tools such as NOLAN Mobile call
+  Jarvis directly and are unaffected.
+- A proxied request must carry `Tailscale-User-Login`, which Serve sets to the
+  signed-in requester and strips from client requests. Without it, which covers
+  all Funnel (public) traffic and tagged devices, Jarvis answers 403
+  `tailnet-anonymous-proxied`.
+- `JARVIS_TAILNET_OWNER_LOGINS` (comma-separated, e.g. `benny3840@github`)
+  limits access to those logins; another login gets 403 `tailnet-not-owner`.
+  Unset, any signed-in tailnet user is allowed.
+
+This does not authorise public exposure. Keep Serve on "tailnet only", and
+prefer removing the Funnel capability from the tailnet policy. A remote
+deployment still goes through the OIDC remote gateway (#306).
+
 ## Service-token rotation
 
 Jarvis accepts one current token and one optional previous token. Rotation must update the Convex development environment and local callers without exposing either value.
