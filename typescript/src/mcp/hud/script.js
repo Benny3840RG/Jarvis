@@ -1240,6 +1240,48 @@
           var nolanVoice = "unknown";
           var nolanVoiceRetryAt = 0;
           var nolanAudio = null;
+          // iPhone Safari only plays audio that a tap started, and NOLAN's reply arrives after the tap.
+          // One player is unlocked on the first tap (a silent clip) and reused for every reply (5 Dec 2026).
+          var SILENT_CLIP = "data:audio/mpeg;base64,SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYyLjMuMTAwAAAAAAAAAAAAAAD/83DAAAAAAAAAAAAASW5mbwAAAA8AAAAGAAADKQBaWlpaWlpaWlpaWlpaWlpae3t7e3t7e3t7e3t7e3t7e3ucnJycnJycnJycnJycnJycvb29vb29vb29vb29vb29vb3e3t7e3t7e3t7e3t7e3t7e3v////////////////////8AAAAATGF2YzYyLjExAAAAAAAAAAAAAAAAJAKjAAAAAAAAAykb3KoBAAAAAAAAAAAAAAAAAP/zQMQAAAADSAAAAABMQU1FMy4xMDEgKGJldGEgMylVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxFsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDEgKGJldGEgMylVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDEgKGJldGEgMylVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==";
+          var nolanPlayer = null;
+          var nolanPlayerUnlocked = false;
+          function nolanAudioPlayer() {
+            if (!nolanPlayer && typeof window.Audio === "function") {
+              nolanPlayer = new window.Audio();
+              nolanPlayer.preload = "auto";
+              try { nolanPlayer.setAttribute("playsinline", ""); } catch (error) { /* best-effort */ }
+            }
+            return nolanPlayer;
+          }
+          // The page only plays blob: audio (media-src blob:), so the silent clip becomes a blob once.
+          var silentClipUrl = null;
+          function silentClip() {
+            if (silentClipUrl) return silentClipUrl;
+            var raw = window.atob(SILENT_CLIP.slice(SILENT_CLIP.indexOf(",") + 1));
+            var bytes = new Uint8Array(raw.length);
+            for (var i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+            silentClipUrl = window.URL.createObjectURL(new window.Blob([bytes], { type: "audio/mpeg" }));
+            return silentClipUrl;
+          }
+          function unlockNolanAudio() {
+            if (nolanPlayerUnlocked) return;
+            var player = nolanAudioPlayer();
+            if (!player || typeof window.atob !== "function" || typeof window.Blob !== "function" || !window.URL || typeof window.URL.createObjectURL !== "function") return;
+            nolanPlayerUnlocked = true;
+            try {
+              player.onended = null;
+              player.onerror = null;
+              player.src = silentClip();
+              var unlocked = player.play();
+              // A reply that starts before the silent clip ends cuts it off (AbortError); only a refusal relocks.
+              if (unlocked && typeof unlocked.catch === "function") unlocked.catch(function (error) { if (error && error.name === "NotAllowedError") nolanPlayerUnlocked = false; });
+            } catch (error) { nolanPlayerUnlocked = false; }
+          }
+          if (typeof document.addEventListener === "function") {
+            ["pointerdown", "touchend", "keydown"].forEach(function (type) {
+              document.addEventListener(type, unlockNolanAudio, { capture: true, passive: true });
+            });
+          }
           function stopNolanAudio() {
             if (!nolanAudio) return;
             try { nolanAudio.pause(); } catch (error) { /* best-effort */ }
@@ -1267,14 +1309,21 @@
                 if (generation !== speechGeneration) return;
                 nolanVoice = "elevenlabs";
                 var url = window.URL.createObjectURL(blob);
-                var audio = new window.Audio(url);
+                var audio = nolanAudioPlayer() || new window.Audio();
                 nolanAudio = audio;
                 var done = function () { try { window.URL.revokeObjectURL(url); } catch (error) { /* best-effort */ } if (nolanAudio === audio) nolanAudio = null; };
                 audio.onended = function () { done(); if (generation === speechGeneration) { speechInFlight = false; speechStatus("NOLAN finished speaking."); } };
                 audio.onerror = function () { done(); fallBack(); };
+                audio.src = url;
                 speechStatus("NOLAN is speaking.");
                 var played = audio.play();
-                if (played && typeof played.catch === "function") played.catch(function () { done(); fallBack(); });
+                // A browser that blocks playback says so with NotAllowedError: use the browser voice for
+                // this reply only, because NOLAN's voice works again after the next tap.
+                if (played && typeof played.catch === "function") played.catch(function (error) {
+                  done();
+                  if (error && error.name === "NotAllowedError") { nolanPlayerUnlocked = false; if (generation === speechGeneration) browserSpeak(text, generation); }
+                  else fallBack();
+                });
               })
               .catch(fallBack);
           }

@@ -75,3 +75,24 @@ describe("HUD bottom bar on a phone", () => {
     assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes" \/>/);
   });
 });
+
+describe("NOLAN's voice on an iPhone", () => {
+  it("unlocks one audio player on the first tap and reuses it for every reply", () => {
+    assert.match(html, /\["pointerdown", "touchend", "keydown"\]\.forEach/);
+    assert.match(html, /var audio = nolanAudioPlayer\(\) \|\| new window\.Audio\(\);/);
+    assert.match(html, /audio\.src = url;/);
+    assert.doesNotMatch(html, /new window\.Audio\(url\)/);
+  });
+
+  it("plays the unlock clip from a blob, which the page's media-src allows", () => {
+    assert.match(html, /var SILENT_CLIP = "data:audio\/mpeg;base64,[A-Za-z0-9+/=]+";/);
+    assert.match(html, /player\.src = silentClip\(\);/);
+  });
+
+  it("falls back to the browser voice for one reply only when playback is refused", () => {
+    assert.match(
+      html,
+      /error\.name === "NotAllowedError"\) \{ nolanPlayerUnlocked = false; if \(generation === speechGeneration\) browserSpeak\(text, generation\); \}/,
+    );
+  });
+});
