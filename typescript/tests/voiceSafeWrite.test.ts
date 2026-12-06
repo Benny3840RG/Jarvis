@@ -1890,7 +1890,7 @@ describe("voice spoken errand removal", () => {
   });
 });
 
-describe("voice spoken reminder reschedule (AM-017, planned)", () => {
+describe("voice spoken reminder reschedule (AM-017)", () => {
   async function rescheduleApp(table: ReminderTable, enabled: boolean) {
     const previous = process.env[REMINDER_RESCHEDULE_ENABLED_ENV];
     if (enabled) process.env[REMINDER_RESCHEDULE_ENABLED_ENV] = "true";
@@ -1922,7 +1922,7 @@ describe("voice spoken reminder reschedule (AM-017, planned)", () => {
     const dispatch = response.json().dispatch;
     assert.equal(dispatch.decision, "completion-unresolved");
     assert.equal(dispatch.command.id, "client.reschedule-reminder");
-    assert.match(dispatch.reason, /not enabled yet \(AM-017 is planned\)/);
+    assert.match(dispatch.reason, /by voice is turned off on this server/);
     assert.equal(response.json().pending, null);
     assert.equal(actions.rows.size, 0);
     assert.equal(table.rows[0]?.dueRaw, "tomorrow");

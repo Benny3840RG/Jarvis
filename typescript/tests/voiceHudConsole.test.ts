@@ -424,7 +424,7 @@ describe("voice HUD dictation read-back", () => {
     const unresolved = logic.describeVoiceDispatch({
       decision: "completion-unresolved",
       command: rescheduleReminder,
-      reason: "Rescheduling reminders by voice is not enabled yet (AM-017 is planned).",
+      reason: "Rescheduling reminders by voice is turned off on this server.",
     } as never);
     assert.match(unresolved.label, /^Nothing rescheduled\. Rescheduling reminders by voice/);
   });

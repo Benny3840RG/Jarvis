@@ -609,7 +609,7 @@ export async function createJarvisHttpApp(
           timezone: config.timezone,
           // Spoken completions resolve against the same records the queries
           // read; tasks are only offered inside the dedicated voice project.
-          // AM-017 is planned: spoken reschedules follow the same explicit
+          // AM-017: spoken reschedules follow the same explicit
           // flag that registers the reminders:reschedule executor.
           rescheduleReminders: reminderRescheduleEnabledFromEnv(),
           completions: new AuthoritativeVoiceCompletionResolver({

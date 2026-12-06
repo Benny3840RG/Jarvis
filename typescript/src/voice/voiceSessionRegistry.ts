@@ -34,7 +34,7 @@ export type VoiceSessionRegistryOptions = Readonly<{
   timezone?: string;
   /** Resolves spoken completions ("tick off bar oil") in each session. */
   completions?: VoiceCompletionResolver;
-  /** AM-017 (planned): spoken reschedules are refused unless this is true. */
+  /** AM-017: spoken reschedules are refused unless this is true. */
   rescheduleReminders?: boolean;
   /** Id generator (tests). */
   idFactory?: () => string;
