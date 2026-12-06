@@ -185,6 +185,9 @@ class FakeNode {
   async click() {
     for (const listener of this.listeners.get("click") ?? []) await listener();
   }
+  dispatch(event: string) {
+    for (const listener of this.listeners.get(event) ?? []) void listener();
+  }
   text(): string {
     return [this.textContent, ...this.children.map((child) => child.text())]
       .filter(Boolean)
@@ -203,6 +206,7 @@ async function page(app: NestFastifyApplication) {
       ? html.slice(scriptStart + "<script>".length, scriptEnd)
       : "";
   assert.ok(script, "the page carries its script inline");
+  const timers: Array<() => unknown> = [];
   const elements = new Map<string, FakeNode>();
   for (const id of [
     "service-token",
@@ -247,6 +251,13 @@ async function page(app: NestFastifyApplication) {
         json: async () => JSON.parse(response.body),
       };
     },
+    setTimeout: (run: () => unknown) => {
+      timers.push(run);
+      return timers.length;
+    },
+    clearTimeout: (id: number) => {
+      timers[id - 1] = () => undefined;
+    },
     Promise,
     JSON,
     Error,
@@ -258,7 +269,10 @@ async function page(app: NestFastifyApplication) {
   vm.runInNewContext(script, context);
   const byId = (id: string) => elements.get(id) as FakeNode;
   const buttons = (container: string) => byId(container).querySelectorAll("button");
-  return { byId, buttons, requests };
+  const runTimers = async () => {
+    for (const run of timers.splice(0)) await run();
+  };
+  return { byId, buttons, requests, runTimers };
 }
 
 async function stageErrand(actions: Actions, title: string, actionId: string) {
@@ -310,6 +324,25 @@ describe("approvals page HTTP posture", () => {
 });
 
 describe("approvals page script against the real routes", () => {
+  it("loads by itself once the service token is pasted, without pressing Load", async () => {
+    const { app, actions } = await open();
+    await stageErrand(actions, "Milk", "voice-safe-write:v1:milk-auto");
+    const { byId, requests, runTimers } = await page(app);
+
+    byId("service-token").dispatch("input");
+    await runTimers();
+    assert.equal(requests.length, 0, "no request without a token");
+
+    byId("service-token").value = "partial";
+    byId("service-token").dispatch("input");
+    byId("service-token").value = SERVICE;
+    byId("service-token").dispatch("input");
+    await runTimers();
+    assert.equal(requests.length, 2, "only the last keystroke asks, once per list");
+    assert.match(byId("proposed").text(), /Milk/);
+    assert.match(byId("loaded").textContent, /^Loaded /);
+  });
+
   it("lists a staged change in plain words, then approves and runs it exactly once", async () => {
     const { app, actions, errands } = await open();
     await stageErrand(actions, "Milk", "voice-safe-write:v1:milk");
