@@ -14,6 +14,7 @@
     "paddock": "node --import tsx src/tools/runPaddock.ts",
     "monitor": "node --import tsx src/tools/runLiveWorkMonitor.ts",
     "owner:approve": "node --import tsx src/tools/runOwnerApproveToolAction.ts",
+    "mission:close": "node --import tsx src/tools/runMissionClose.ts",
     "dev:live-work": "node --import tsx src/tools/runLiveWorkDev.ts",
     "quote:demo": "node --import tsx src/tools/runQuoteDemo.ts",
     "quote:create": "node --import tsx src/tools/runQuoteCreate.ts",
@@ -58,21 +59,21 @@
     "commission:voice-project": "node --import tsx src/tools/runVoiceProjectCommissioning.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.10.0",
+    "@anthropic-ai/sdk": "^1.17.0",
     "@convex-dev/rate-limiter": "^0.4.3",
-    "@fastify/rate-limit": "^11.2.2",
+    "@fastify/rate-limit": "^11.3.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",
     "@modelcontextprotocol/ext-apps": "^2.0.0",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@nestjs/common": "^12.5.1",
-    "@nestjs/core": "^12.5.1",
-    "@nestjs/platform-fastify": "^12.5.1",
-    "@temporalio/activity": "^1.26.0",
-    "@temporalio/client": "^1.26.0",
-    "@temporalio/common": "^1.26.0",
-    "@temporalio/worker": "^1.26.0",
-    "@temporalio/workflow": "^1.26.0",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-fastify": "^12.6.3",
+    "@temporalio/activity": "^1.27.0",
+    "@temporalio/client": "^1.27.0",
+    "@temporalio/common": "^1.27.0",
+    "@temporalio/worker": "^1.27.0",
+    "@temporalio/workflow": "^1.27.0",
     "bonjour-service": "^1.4.4",
     "castv2-client": "^1.2.0",
     "convex": "1.51.0",
@@ -80,29 +81,29 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "text2wav": "^0.0.14",
-    "undici": "^8.12.4",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@convex-dev/eslint-plugin": "^5.0.1",
+    "@convex-dev/eslint-plugin": "^6.0.0",
     "@edge-runtime/vm": "5.0.0",
     "@eslint/js": "^10.0.1",
     "@opentelemetry/api": "^1.10.0",
-    "@redocly/cli": "^2.82.0",
-    "@temporalio/testing": "^1.26.0",
-    "@types/node": "^24.19.2",
+    "@redocly/cli": "^2.87.0",
+    "@temporalio/testing": "^1.27.0",
+    "@types/node": "^24.19.4",
     "ajv": "^8.20.0",
     "concurrently": "10.0.7",
-    "convex-test": "0.0.73",
-    "eslint": "^10.15.0",
-    "fast-check": "4.10.3",
+    "convex-test": "0.0.75",
+    "eslint": "^10.16.0",
+    "fast-check": "4.11.0",
     "globals": "^17.14.0",
     "js-yaml": "^4.3.2",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.73.0",
-    "vitest": "5.1.1"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "5.1.2"
   },
   "allowScripts": {
     "esbuild": false,
@@ -128,6 +129,7 @@
     "@nestjs/platform-fastify": {
       "fastify": "$fastify"
     },
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.10",
+    "ws": "^8.23.1"
   }
 }

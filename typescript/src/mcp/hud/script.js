@@ -1,7 +1,7 @@
 
       (() => {
         "use strict";
-        const state = { status: null, generalSettings: null, lastStatusAt: 0, tasks: [], reminders: [], tasksLoaded: false, remindersLoaded: false, brief: null, quotes: [], quoteRegisterStatus: "unavailable", counts: { activeTasks: 0, completedTasks: 0, reminders: 0 }, captureMode: "task", activities: [], selectedQuoteSummary: null, selectedQuote: null, quoteDetailState: "empty", quoteRequestGeneration: 0, inbox: null, activity: null, liveWork: null, credentials: null, approvals: null };
+        const state = { status: null, generalSettings: null, lastStatusAt: 0, tasks: [], reminders: [], tasksLoaded: false, remindersLoaded: false, brief: null, quotes: [], quoteRegisterStatus: "unavailable", counts: { activeTasks: 0, completedTasks: 0, reminders: 0 }, captureMode: "task", activities: [], selectedQuoteSummary: null, selectedQuote: null, quoteDetailState: "empty", quoteRequestGeneration: 0, inbox: null, activity: null, liveWork: null, credentials: null, approvals: null, limits: null };
         const STATUS_STALE_MS = 45000;
         let rpcId = 0;
         let healthCheckInFlight = false;
@@ -164,6 +164,13 @@
         function structured(result) { return result && typeof result === "object" && result.structuredContent ? result.structuredContent : result; }
         function recalc() { state.counts = { activeTasks: state.tasks.filter((task) => !task.completed).length, completedTasks: state.tasks.filter((task) => task.completed).length, reminders: state.reminders.length }; }
         function isConnectionStale(lastUpdateAt, now, thresholdMs) { return lastUpdateAt === 0 || now - lastUpdateAt > thresholdMs; }
+        const LATENCY_WINDOW_MS = 600000;
+        function recordLatency(ms, ok, now = Date.now()) { const samples = (state.latency || []).concat({ at: now, ms: ok ? Math.max(0, Math.round(ms)) : null, ok: !!ok }); state.latency = samples.filter((sample) => sample.at > now - LATENCY_WINDOW_MS).slice(-80); }
+        function waveformScale(samples) { const worst = Math.max(0, ...samples.filter((sample) => sample.ok).map((sample) => sample.ms)); return Math.max(100, Math.ceil((worst * 1.2) / 50) * 50); }
+        function waveformPoints(samples, now, scaleMs) { const span = Math.max(120000, Math.min(LATENCY_WINDOW_MS, samples.length ? now - samples[0].at : LATENCY_WINDOW_MS)); return samples.map((sample) => { const x = 8 + Math.max(0, Math.min(1, (sample.at - (now - span)) / span)) * 284; const y = sample.ok ? 64 - (Math.min(sample.ms, scaleMs) / scaleMs) * 56 : 8; return x.toFixed(1) + "," + y.toFixed(1); }).join(" "); }
+        function waveformSummary(samples) { if (!samples.length) return "No waveform signal."; const last = samples[samples.length - 1]; const answered = samples.filter((sample) => sample.ok); const missed = samples.length - answered.length; const peak = answered.length ? Math.max(...answered.map((sample) => sample.ms)) : null; return "Response time · now " + (last.ok ? last.ms + " ms" : "no answer") + (peak === null ? "" : " · peak " + peak + " ms") + " · " + samples.length + (samples.length === 1 ? " check" : " checks") + " in 10 min" + (missed ? " · " + missed + " missed" : ""); }
+        function renderWaveform(now = Date.now()) { const samples = (state.latency || []).filter((sample) => sample.at > now - LATENCY_WINDOW_MS); const line = byId("waveform-line"); const flat = byId("waveform-flat"); const scaleMs = waveformScale(samples); if (line) line.setAttribute("points", samples.length > 1 ? waveformPoints(samples, now, scaleMs) : ""); if (flat) flat.setAttribute("opacity", samples.length > 1 ? "0.2" : "1"); text(byId("waveform-axis-top"), samples.length ? String(scaleMs) : "100"); text(byId("waveform-axis-mid"), samples.length ? String(scaleMs / 2) : "50"); text(byId("waveform-state"), waveformSummary(samples)); }
+        async function sampleLatency() { if (typeof location === "undefined" || location.pathname !== "/hud" || document.visibilityState !== "visible") return; const started = performance.now(); try { const response = await fetch("/healthz", { cache: "no-store", headers: { accept: "application/json" } }); recordLatency(performance.now() - started, response.ok); } catch { recordLatency(0, false); } renderWaveform(); }
         async function checkConnectionHealth(force = false) {
           if (!bridgeInitialised || document.visibilityState !== "visible" || healthCheckInFlight) return;
           if (!force && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS)) return;
@@ -171,7 +178,9 @@
           const observedAt = state.lastStatusAt;
           const observedStatus = state.status;
           try {
+            const started = typeof performance !== "undefined" ? performance.now() : Date.now();
             const result = await request("tools/call", { name: "show_jarvis_dashboard", arguments: {} }, 10000);
+            if (typeof location === "undefined" || location.pathname !== "/hud") recordLatency((typeof performance !== "undefined" ? performance.now() : Date.now()) - started, true);
             const data = structured(result);
             if (!data?.status || typeof data.status !== "object") throw new Error("Status unavailable");
             if (state.lastStatusAt === observedAt && state.status === observedStatus) update(result);
@@ -185,7 +194,7 @@
             healthCheckInFlight = false;
           }
         }
-        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
+        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) { state.host = data.host && typeof data.host === "object" ? data.host : null; state.development = data.development && typeof data.development === "object" ? data.development : null; state.network = data.network && typeof data.network === "object" ? data.network : null; } if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
         window.addEventListener("message", (event) => { if (event.source !== window.parent) return; const message = event.data; if (!message || message.jsonrpc !== "2.0") return; if (typeof message.id === "number") { const waiting = pending.get(message.id); if (!waiting) return; pending.delete(message.id); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; } if (message.method === "ui/notifications/tool-result") update(message.params); }, { passive: true });
         const bridgeReady = (async () => { await request("ui/initialize", { appInfo: { name: "jarvis-dashboard", version: "0.2.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }); notify("ui/notifications/initialized", {}); bridgeInitialised = true; void checkConnectionHealth(true); activity("HUD bridge online", "MCP Apps connection initialised"); })();
         async function callTool(name, args = {}) { await bridgeReady; const result = await request("tools/call", { name, arguments: args }); update(result); return result; }
@@ -364,7 +373,7 @@
         function renderRightReminders() { const reminders = state.reminders.slice().sort((a,b) => reminderDue(a) - reminderDue(b)).slice(0,3); const list = byId("right-reminder-list"); list.replaceChildren(); if (!reminders.length) list.append(empty("No reminder contacts.","compact-row empty")); else reminders.forEach((reminder) => { const row = document.createElement("li"); row.className = "compact-row"; const title = document.createElement("strong"); const meta = document.createElement("small"); text(title,reminder.title); text(meta,reminderTime(reminder)); row.append(title,meta); list.append(row); }); text(byId("right-reminder-count"),`${state.reminders.length} TRACKED`); }
         const aud = new Intl.NumberFormat("en-AU",{style:"currency",currency:"AUD",minimumFractionDigits:2,maximumFractionDigits:2});
         function operationsRow(titleValue, metaValue) { const row = document.createElement("li"); row.className = "compact-row"; const title = document.createElement("strong"); const meta = document.createElement("small"); text(title,titleValue); text(meta,metaValue); row.append(title,meta); return row; }
-        function quotePipelineRow(quote) { const row = document.createElement("li"); row.className = "compact-row"; const button = document.createElement("button"); button.className = "quote-pipeline-button"; button.type = "button"; const title = document.createElement("strong"); const meta = document.createElement("small"); text(title,`#${quote.number}`); text(meta,`${(quote.revisionStatus || "draft").toUpperCase()} · ${(quote.commercialStatus || "open").toUpperCase()} · ${aud.format(quote.total || 0)}`); button.append(title,meta); button.addEventListener("click",() => openQuote(quote)); row.append(button); return row; }
+        function quotePipelineRow(quote) { const row = document.createElement("li"); row.className = "compact-row"; const button = document.createElement("button"); button.className = "quote-pipeline-button"; button.type = "button"; const title = document.createElement("strong"); const meta = document.createElement("small"); text(title,`#${quote.number}`); const followUp = quoteFollowUpInfo(quote, Date.now()); text(meta,`${(quote.revisionStatus || "draft").toUpperCase()} · ${(quote.commercialStatus || "open").toUpperCase()} · ${aud.format(quote.total || 0)}${followUp ? " · " + followUp.label : ""}`); if (followUp) row.dataset.followUp = followUp.state; button.append(title,meta); button.addEventListener("click",() => openQuote(quote)); row.append(button); return row; }
         async function openQuote(summary) {
           const quoteId = summary.quoteId;
           const requestGeneration = ++state.quoteRequestGeneration;
@@ -394,11 +403,13 @@
         function renderQuoteDetail() {
           const phase = state.quoteDetailState;
           const quote = state.selectedQuote;
+          renderQuoteSend();
           const status = byId("quote-detail-state");
           const retry = byId("quote-detail-retry");
           retry.hidden = phase !== "error" && phase !== "not-found";
           retry.onclick = state.selectedQuoteSummary ? () => openQuote(state.selectedQuoteSummary) : null;
           status.classList?.toggle("error",phase === "error" || phase === "not-found");
+          status.classList?.toggle("idle",!phase || phase === "empty");
           if (phase !== "ready" || !quote) {
             const labels = { empty:"SELECT A REGISTER QUOTE",loading:"LOADING QUOTE","not-found":"QUOTE NOT FOUND",error:"QUOTE READ FAILED" };
             text(status,labels[phase] || labels.empty);
@@ -429,21 +440,26 @@
           text(byId("quote-detail-notes"),revision.notes || "No quote notes.");
           fillList(byId("quote-detail-items"),items,(item) => operationsRow(item.description,`${item.quantity} × ${aud.format(item.unitPrice)}`),"No line items recorded.");
         }
-        function renderOperations() { const brief = state.brief; if (!brief) { text(byId("brief-headline"),"Live daily operations will appear here."); text(byId("brief-generated"),"AWAITING BRIEF"); text(byId("nav-operations-count"),0); fillList(byId("operations-project-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-quote-list"),[],() => empty(""),"No lifecycle quote register loaded."); fillList(byId("operations-maintenance-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-enquiry-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-invoice-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-errand-list"),[],() => empty(""),"No daily brief loaded."); text(byId("brief-enquiry-count"),0); text(byId("brief-unpaid-total"),aud.format(0)); text(byId("brief-errand-count"),0); text(byId("operations-enquiry-count"),"0 OPEN"); text(byId("operations-invoice-count"),"0 UNPAID"); text(byId("operations-errand-count"),"0 TO RUN"); text(byId("brief-scheduled-today"),0); text(byId("operations-scheduled-count"),"0 OVERDUE · 0 TODAY · 0 THIS WEEK"); fillList(byId("operations-scheduled-list"),[],() => empty(""),"No daily brief loaded."); renderQuoteDetail(); return; } const projects = Array.isArray(brief.projects?.active) ? brief.projects.active : []; const registerReady = state.quoteRegisterStatus === "ready"; const summaries = registerReady && Array.isArray(state.quotes) ? state.quotes : []; const pipeline = summaries.filter((quote) => quote.revisionStatus === "finalized" && quote.commercialStatus === "open"); const draftCount = summaries.filter((quote) => quote.revisionStatus === "draft").length; const acceptedTotal = summaries.filter((quote) => quote.commercialStatus === "accepted").reduce((sum,quote) => sum + (quote.total || 0),0); const pipelineTotal = pipeline.reduce((sum,quote) => sum + (quote.total || 0),0); const due = Array.isArray(brief.maintenance?.due) ? brief.maintenance.due : []; const dueSoon = Array.isArray(brief.maintenance?.dueSoon) ? brief.maintenance.dueSoon : []; text(byId("brief-headline"),brief.headline || "Daily brief loaded."); text(byId("brief-generated"),brief.generatedAt ? new Date(brief.generatedAt).toLocaleString("en-AU") : "TIME UNAVAILABLE"); text(byId("brief-reminders-due"),brief.reminders?.dueCount || 0); text(byId("brief-reminders-upcoming"),brief.reminders?.upcomingCount || 0); text(byId("brief-project-count"),brief.projects?.activeCount || 0); text(byId("brief-quote-count"),registerReady ? pipeline.length : "—"); text(byId("brief-draft-count"),registerReady ? draftCount : "—"); text(byId("brief-accepted-total"),registerReady ? aud.format(acceptedTotal) : "—"); const attentionProjectIds = new Set([...projects,...(Array.isArray(brief.scheduled?.overdue) ? brief.scheduled.overdue : []),...(Array.isArray(brief.scheduled?.today) ? brief.scheduled.today : [])].map((project) => project.id)); text(byId("nav-operations-count"),attentionProjectIds.size + pipeline.length + due.length + (brief.enquiries?.openCount || 0) + (brief.invoices?.unpaidCount || 0) + (brief.errands?.openCount || 0)); text(byId("operations-project-count"),`${brief.projects?.activeCount || 0} ACTIVE`); fillList(byId("operations-project-list"),projects,(project) => operationsRow(project.title,(project.status || "active").toUpperCase()),"No active projects."); text(byId("operations-quote-total"),registerReady ? aud.format(pipelineTotal) : "UNAVAILABLE"); fillList(byId("operations-quote-list"),pipeline,quotePipelineRow,registerReady ? "No finalised open quotes." : "Lifecycle quote register unavailable."); const maintenance = [...due.map((asset) => ({...asset,dueLabel:"OVERDUE"})),...dueSoon.map((asset) => ({...asset,dueLabel:"DUE SOON"}))]; text(byId("operations-maintenance-count"),`${brief.maintenance?.dueCount || 0} DUE · ${brief.maintenance?.dueSoonCount || 0} SOON`); fillList(byId("operations-maintenance-list"),maintenance,(asset) => operationsRow(asset.name,`${asset.dueLabel} · ${asset.kind || "equipment"}`),"No scheduled maintenance pressure."); const openEnquiries = Array.isArray(brief.enquiries?.open) ? brief.enquiries.open : []; const enquiryCount = brief.enquiries?.openCount || 0; const unpaidInvoices = Array.isArray(brief.invoices?.unpaid) ? brief.invoices.unpaid : []; const unpaidCount = brief.invoices?.unpaidCount || 0; const unpaidTotal = brief.invoices?.unpaidTotal || 0; text(byId("brief-enquiry-count"),enquiryCount); text(byId("brief-unpaid-total"),aud.format(unpaidTotal)); text(byId("operations-enquiry-count"),`${enquiryCount} OPEN`); fillList(byId("operations-enquiry-list"),openEnquiries,(enquiry) => operationsRow(enquiry.requestedWork || "Enquiry",`${(enquiry.urgency || "standard").toUpperCase()} · ${enquiry.source || "enquiry"}`),"No open enquiries."); text(byId("operations-invoice-count"),`${unpaidCount} UNPAID`); fillList(byId("operations-invoice-list"),unpaidInvoices,(invoice) => operationsRow(`#${invoice.number}`,`${aud.format(invoice.balanceDue || 0)} · ${invoice.clientId || "client"}`),"No unpaid invoices."); const openErrands = Array.isArray(brief.errands?.open) ? brief.errands.open : []; const errandCount = brief.errands?.openCount || 0; text(byId("brief-errand-count"),errandCount); text(byId("operations-errand-count"),`${errandCount} TO RUN`); fillList(byId("operations-errand-list"),openErrands,(errand) => operationsRow(errand.title || "Errand",errand.location?.label ? errand.location.label.toUpperCase() : "NO SET PLACE"),"No errands to run."); const scheduledOverdue = Array.isArray(brief.scheduled?.overdue) ? brief.scheduled.overdue : []; const scheduledToday = Array.isArray(brief.scheduled?.today) ? brief.scheduled.today : []; const scheduledWeek = Array.isArray(brief.scheduled?.thisWeek) ? brief.scheduled.thisWeek : []; const scheduledOverdueCount = brief.scheduled?.overdueCount || 0; const scheduledTodayCount = brief.scheduled?.todayCount || 0; const scheduledWeekCount = brief.scheduled?.thisWeekCount || 0; text(byId("brief-scheduled-today"),scheduledTodayCount); text(byId("operations-scheduled-count"),`${scheduledOverdueCount} OVERDUE · ${scheduledTodayCount} TODAY · ${scheduledWeekCount} THIS WEEK`); const scheduledRows = [...scheduledOverdue.map((project) => ({...project,whenLabel:"OVERDUE"})),...scheduledToday.map((project) => ({...project,whenLabel:"TODAY"})),...scheduledWeek.map((project) => ({...project,whenLabel:"THIS WEEK"}))]; fillList(byId("operations-scheduled-list"),scheduledRows,(project) => operationsRow(project.title || "Job",`${project.whenLabel} · ${(project.status || "active").toUpperCase()}`),"No jobs booked this week."); renderQuoteDetail(); }
+        function renderOperations() { const brief = state.brief; if (!brief) { text(byId("brief-headline"),"Live daily operations will appear here."); text(byId("brief-generated"),"AWAITING BRIEF"); text(byId("nav-operations-count"),0); fillList(byId("operations-project-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-quote-list"),[],() => empty(""),"No lifecycle quote register loaded."); fillList(byId("operations-maintenance-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-enquiry-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-invoice-list"),[],() => empty(""),"No daily brief loaded."); fillList(byId("operations-errand-list"),[],() => empty(""),"No daily brief loaded."); text(byId("brief-enquiry-count"),0); text(byId("brief-unpaid-total"),aud.format(0)); text(byId("brief-errand-count"),0); text(byId("operations-enquiry-count"),"0 OPEN"); text(byId("operations-invoice-count"),"0 UNPAID"); text(byId("operations-errand-count"),"0 TO RUN"); text(byId("brief-scheduled-today"),0); text(byId("operations-scheduled-count"),"0 OVERDUE · 0 TODAY · 0 THIS WEEK"); fillList(byId("operations-scheduled-list"),[],() => empty(""),"No daily brief loaded."); renderQuoteDetail(); return; } const projects = Array.isArray(brief.projects?.active) ? brief.projects.active : []; const registerReady = state.quoteRegisterStatus === "ready"; const summaries = registerReady && Array.isArray(state.quotes) ? state.quotes : []; const pipeline = summaries.filter((quote) => quote.revisionStatus === "finalized" && quote.commercialStatus === "open"); const draftCount = summaries.filter((quote) => quote.revisionStatus === "draft").length; const acceptedTotal = summaries.filter((quote) => quote.commercialStatus === "accepted").reduce((sum,quote) => sum + (quote.total || 0),0); const pipelineTotal = pipeline.reduce((sum,quote) => sum + (quote.total || 0),0); const due = Array.isArray(brief.maintenance?.due) ? brief.maintenance.due : []; const dueSoon = Array.isArray(brief.maintenance?.dueSoon) ? brief.maintenance.dueSoon : []; text(byId("brief-headline"),brief.headline || "Daily brief loaded."); text(byId("brief-generated"),brief.generatedAt ? new Date(brief.generatedAt).toLocaleString("en-AU") : "TIME UNAVAILABLE"); text(byId("brief-reminders-due"),brief.reminders?.dueCount || 0); text(byId("brief-reminders-upcoming"),brief.reminders?.upcomingCount || 0); text(byId("brief-project-count"),brief.projects?.activeCount || 0); text(byId("brief-quote-count"),registerReady ? pipeline.length : "—"); text(byId("brief-draft-count"),registerReady ? draftCount : "—"); text(byId("brief-accepted-total"),registerReady ? aud.format(acceptedTotal) : "—"); const attentionProjectIds = new Set([...projects,...(Array.isArray(brief.scheduled?.overdue) ? brief.scheduled.overdue : []),...(Array.isArray(brief.scheduled?.today) ? brief.scheduled.today : [])].map((project) => project.id)); text(byId("nav-operations-count"),attentionProjectIds.size + pipeline.length + due.length + (brief.enquiries?.openCount || 0) + (brief.invoices?.unpaidCount || 0) + (brief.errands?.openCount || 0)); text(byId("operations-project-count"),`${brief.projects?.activeCount || 0} ACTIVE`); fillList(byId("operations-project-list"),projects,(project) => operationsRow(project.title,(project.status || "active").toUpperCase()),"No active projects."); const toChase = registerReady ? quotesToChase(pipeline, Date.now()) : 0; text(byId("operations-quote-total"),registerReady ? aud.format(pipelineTotal) + (toChase ? " · " + toChase + " TO CHASE" : "") : "UNAVAILABLE"); fillList(byId("operations-quote-list"),pipeline,quotePipelineRow,registerReady ? "No finalised open quotes." : "Lifecycle quote register unavailable."); const maintenance = [...due.map((asset) => ({...asset,dueLabel:"OVERDUE"})),...dueSoon.map((asset) => ({...asset,dueLabel:"DUE SOON"}))]; text(byId("operations-maintenance-count"),`${brief.maintenance?.dueCount || 0} DUE · ${brief.maintenance?.dueSoonCount || 0} SOON`); fillList(byId("operations-maintenance-list"),maintenance,(asset) => operationsRow(asset.name,`${asset.dueLabel} · ${asset.kind || "equipment"}`),"No scheduled maintenance pressure."); const openEnquiries = Array.isArray(brief.enquiries?.open) ? brief.enquiries.open : []; const enquiryCount = brief.enquiries?.openCount || 0; const unpaidInvoices = Array.isArray(brief.invoices?.unpaid) ? brief.invoices.unpaid : []; const unpaidCount = brief.invoices?.unpaidCount || 0; const unpaidTotal = brief.invoices?.unpaidTotal || 0; text(byId("brief-enquiry-count"),enquiryCount); text(byId("brief-unpaid-total"),aud.format(unpaidTotal)); text(byId("operations-enquiry-count"),`${enquiryCount} OPEN`); fillList(byId("operations-enquiry-list"),openEnquiries,(enquiry) => operationsRow(enquiry.requestedWork || "Enquiry",`${(enquiry.urgency || "standard").toUpperCase()} · ${enquiry.source || "enquiry"}`),"No open enquiries."); text(byId("operations-invoice-count"),`${unpaidCount} UNPAID`); fillList(byId("operations-invoice-list"),unpaidInvoices,(invoice) => operationsRow(`#${invoice.number}`,`${aud.format(invoice.balanceDue || 0)} · ${invoice.clientId || "client"}`),"No unpaid invoices."); const openErrands = Array.isArray(brief.errands?.open) ? brief.errands.open : []; const errandCount = brief.errands?.openCount || 0; text(byId("brief-errand-count"),errandCount); text(byId("operations-errand-count"),`${errandCount} TO RUN`); fillList(byId("operations-errand-list"),openErrands,(errand) => operationsRow(errand.title || "Errand",errand.location?.label ? errand.location.label.toUpperCase() : "NO SET PLACE"),"No errands to run."); const scheduledOverdue = Array.isArray(brief.scheduled?.overdue) ? brief.scheduled.overdue : []; const scheduledToday = Array.isArray(brief.scheduled?.today) ? brief.scheduled.today : []; const scheduledWeek = Array.isArray(brief.scheduled?.thisWeek) ? brief.scheduled.thisWeek : []; const scheduledOverdueCount = brief.scheduled?.overdueCount || 0; const scheduledTodayCount = brief.scheduled?.todayCount || 0; const scheduledWeekCount = brief.scheduled?.thisWeekCount || 0; text(byId("brief-scheduled-today"),scheduledTodayCount); text(byId("operations-scheduled-count"),`${scheduledOverdueCount} OVERDUE · ${scheduledTodayCount} TODAY · ${scheduledWeekCount} THIS WEEK`); const scheduledRows = [...scheduledOverdue.map((project) => ({...project,whenLabel:"OVERDUE"})),...scheduledToday.map((project) => ({...project,whenLabel:"TODAY"})),...scheduledWeek.map((project) => ({...project,whenLabel:"THIS WEEK"}))]; fillList(byId("operations-scheduled-list"),scheduledRows,(project) => operationsRow(project.title || "Job",`${project.whenLabel} · ${(project.status || "active").toUpperCase()}`),"No jobs booked this week."); renderQuoteDetail(); }
         function renderActivity() { const list = byId("activity-list"); list.replaceChildren(); if (!state.activities.length) { list.append(empty("No operator activity yet.","activity-row empty")); return; } state.activities.slice(0,6).forEach((item) => { const row = document.createElement("li"); row.className = "activity-row"; const title = document.createElement("strong"); const meta = document.createElement("small"); text(title,item.title); text(meta,`${item.detail} · ${item.at.toLocaleTimeString("en-AU",{hour:"2-digit",minute:"2-digit"})}`); row.append(title,meta); list.append(row); }); }
         function inboxHasDegradedSource(inbox) { return inbox.sources.some((source) => source.status === "unavailable" || source.status === "degraded"); }
+        function friendlyTimes(value) { return String(value ?? "").replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})\b/g, (stamp) => { const when = new Date(stamp); return Number.isNaN(when.getTime()) ? stamp : when.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }); }); }
         function inboxSummaryLabel(inbox) { if (!inbox) return "INBOX UNAVAILABLE"; if (inbox.items.length) return inbox.items.length === 1 ? "1 ITEM NEEDS ATTENTION" : `${inbox.items.length} ITEMS NEED ATTENTION`; return inboxHasDegradedSource(inbox) ? "NO ITEMS FROM AVAILABLE SOURCES" : "NOTHING NEEDS ATTENTION"; }
         function inboxEmptyMessage(inbox) { return inboxHasDegradedSource(inbox) ? "No items from available sources — see source status below for what could not be checked." : "Nothing needs attention right now."; }
-        function inboxItemRow(item) { const row = document.createElement("li"); row.className = "inbox-row"; const head = document.createElement("div"); const sev = document.createElement("span"); sev.className = `sev sev-${item.severity}`; text(sev,item.severity); const title = document.createElement("strong"); text(title,item.title); head.append(sev,title); const meta = document.createElement("small"); text(meta,item.explanation); row.append(head,meta); return row; }
+        function inboxItemRow(item) { const row = document.createElement("li"); row.className = "inbox-row"; const head = document.createElement("div"); const sev = document.createElement("span"); sev.className = `sev sev-${item.severity}`; text(sev,item.severity); const title = document.createElement("strong"); text(title,item.title); head.append(sev,title); const meta = document.createElement("small"); text(meta,friendlyTimes(item.explanation)); row.append(head,meta); return row; }
         function sourceStatusRow(source) { const row = document.createElement("div"); row.className = "source-status-row"; const name = document.createElement("span"); text(name,source.source); const stateChip = document.createElement("span"); stateChip.className = `state ${source.status}`; text(stateChip,source.status); row.append(name,stateChip); return row; }
         function renderInbox() { const inbox = state.inbox; text(byId("inbox-summary"),inboxSummaryLabel(inbox)); const sourceList = byId("inbox-source-list"); sourceList.replaceChildren(); if (!inbox) { fillList(byId("inbox-item-list"),[],() => empty(""),"Operations inbox could not be reached."); return; } fillList(byId("inbox-item-list"),inbox.items,inboxItemRow,inboxEmptyMessage(inbox)); inbox.sources.forEach((source) => sourceList.append(sourceStatusRow(source))); }
-        function activityEventRow(event) { const row = document.createElement("li"); row.className = "activity-row"; const title = document.createElement("strong"); text(title,event.summary); const meta = document.createElement("small"); text(meta,`${event.actor} · ${new Date(event.occurredAt).toLocaleString("en-AU")}`); row.append(title,meta); return row; }
+        function friendlyActivitySummary(event) { let summary = String(event.summary ?? ""); if (event.eventType && summary === `${event.eventType} event.`) { const words = String(event.eventType).replace(/[._-]+/g, " ").trim(); if (words) summary = `${words[0].toUpperCase()}${words.slice(1)}.`; } return friendlyTimes(summary.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "$1…").replace(/\b([0-9a-f]{8})[0-9a-f]{16,}\b/gi, "$1…").replace(/\.{2,}$/, ".")); }
+        function activityEventRow(event) { const row = document.createElement("li"); row.className = "activity-row"; const title = document.createElement("strong"); text(title,friendlyActivitySummary(event)); const meta = document.createElement("small"); text(meta,`${event.actor} · ${new Date(event.occurredAt).toLocaleString("en-AU")}`); row.append(title,meta); return row; }
         function renderActivityTimeline() { const activity = state.activity; const statusEl = byId("activity-timeline-status"); if (!activity || activity.status === "unavailable") { text(statusEl,"DURABLE · UNAVAILABLE"); fillList(byId("activity-timeline-list"),[],() => empty(""),!activity ? "Activity timeline could not be reached." : activity.reason || "Activity timeline unavailable."); return; } text(statusEl,`DURABLE · ${activity.events.length} EVENT${activity.events.length === 1 ? "" : "S"}`); fillList(byId("activity-timeline-list"),activity.events,activityEventRow,"No recent activity."); }
         function renderCounts() { recalc(); text(byId("active-count"),state.counts.activeTasks); text(byId("done-count"),state.counts.completedTasks); text(byId("reminder-count"),state.counts.reminders); text(byId("telemetry-queue"),`${state.counts.activeTasks} TASKS`); text(byId("nav-focus-count"),state.counts.activeTasks ? 1 : 0); text(byId("nav-board-count"),state.tasks.length); text(byId("nav-reminder-count"),state.counts.reminders); }
         const LIVE_WORK_KEYS = ["mission", "stage", "issue", "pr", "worker", "review", "ci", "merge", "omega"];
         function liveWorkNodeApply(key, status, detail) { const node = byId(`lw-node-${key}`); ["done", "active", "pending", "blocked", "unavailable"].forEach((name) => node.classList.toggle(name, name === status)); text(byId(`lw-status-${key}`), status ? String(status).toUpperCase() : "—"); text(byId(`lw-detail-${key}`), detail); }
         function liveWorkRailRow(stage) { const node = document.createElement("div"); node.className = "lw-node"; ["done", "active", "pending", "blocked", "unavailable"].forEach((name) => node.classList.toggle(name, name === stage.status)); const label = document.createElement("span"); label.className = "lw-label"; const dot = document.createElement("span"); dot.className = "lw-dot"; const title = document.createElement("span"); text(title, stage.label); label.append(dot, title); const status = document.createElement("b"); status.className = "lw-status"; text(status, stage.status); node.append(label, status); return node; }
         function clearLiveWorkRail(message) { fillList(byId("livework-pipeline"), [], () => empty(""), message); text(byId("livework-bindings"), ""); fillList(byId("livework-omega-failures"), [], () => empty(""), "Readiness not reported."); }
+        function plainMissionState(value) { const words = String(value || "").toLowerCase().replace(/_/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : "Unknown"; }
+        function openMissionRow(mission) { const row = document.createElement("li"); row.className = "compact-row"; const title = document.createElement("strong"); const meta = document.createElement("small"); const when = new Date(mission.updatedAt); text(title, mission.label); text(meta, `${plainMissionState(mission.state)} · last moved ${Number.isNaN(when.getTime()) ? "at an unknown time" : when.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`); row.append(title, meta); return row; }
+        function liveWorkQuiet(quiet, missions) { byId("view-livework").classList.toggle("lw-quiet", quiet); const list = byId("livework-open-missions"); list.replaceChildren(); missions.forEach((mission) => list.append(openMissionRow(mission))); const hint = byId("livework-close-hint"); hint.hidden = missions.length < 2; text(hint, missions.length < 2 ? "" : `To close stale ones, run in your terminal: npm run mission:close -- ${missions.map((mission) => mission.label.replace(/^#/, "")).join(" ")} --reason "why" (asks for your approval token). Keep any that are still real work.`); }
         function renderLiveWork() {
           const lw = state.liveWork;
           const objective = byId("livework-objective");
@@ -451,9 +467,10 @@
           const stateEl = byId("livework-state");
           const eventsStatus = byId("livework-events-status");
           if (!lw) {
+            liveWorkQuiet(true, []);
             clearLiveWorkRail("Live-work pipeline could not be reached.");
-            text(objective, "LIVE-WORK LINK UNAVAILABLE");
-            text(subject, "The development live-work pipeline could not be reached.");
+            text(objective, "Live work can't be reached");
+            text(subject, "NOLAN couldn't reach the development pipeline. It will try again on the next refresh.");
             text(stateEl, "OFFLINE");
             LIVE_WORK_KEYS.forEach((key) => liveWorkNodeApply(key, "unavailable", "Could not be reached."));
             text(eventsStatus, "UNAVAILABLE");
@@ -463,9 +480,11 @@
           }
           if (lw.status === "unavailable" || !lw.pipeline) {
             const unavailable = lw.status === "unavailable";
-            const detail = unavailable ? lw.reason : "NO MISSION IN FLIGHT";
+            const missions = unavailable && Array.isArray(lw.openMissions) ? lw.openMissions : [];
+            const detail = unavailable ? lw.reason : "Nothing is being built right now.";
+            liveWorkQuiet(true, missions);
             clearLiveWorkRail(detail);
-            text(objective, unavailable ? "LIVE WORK UNAVAILABLE" : "NO MISSION IN FLIGHT");
+            text(objective, missions.length ? `${missions.length} development missions are still open` : unavailable ? "Live work unavailable" : "No mission in flight");
             text(subject, detail);
             text(stateEl, unavailable ? "UNAVAILABLE" : "IDLE");
             LIVE_WORK_KEYS.forEach((key) => liveWorkNodeApply(key, unavailable ? "unavailable" : "pending", detail));
@@ -474,13 +493,14 @@
             text(byId("nav-livework-count"), 0);
             return;
           }
+          liveWorkQuiet(false, []);
           const pipeline = lw.pipeline;
           text(objective, pipeline.objective || pipeline.subjectId);
           text(subject, [pipeline.repository, pipeline.branch].filter(Boolean).join(" · ") || pipeline.subjectId);
           text(stateEl, pipeline.completionLabel || pipeline.state);
           fillList(byId("livework-pipeline"), pipeline.rail || [], liveWorkRailRow, "Mission stages not reported.");
           text(byId("livework-bindings"), `Subject version ${pipeline.subjectVersion ?? "unavailable"} · Run ${pipeline.orchestrationRunId ?? "unavailable"} · Node ${pipeline.orchestrationNodeId ?? "unavailable"} · Fence ${pipeline.fencingToken ?? "unavailable"}`);
-          fillList(byId("livework-omega-failures"), pipeline.omegaReadiness?.failures || [], (failure) => { const row = document.createElement("li"); text(row, failure); return row; }, pipeline.omegaReadiness ? "No readiness failures reported." : "Readiness not reported.");
+          fillList(byId("livework-omega-failures"), Array.isArray(pipeline.readinessSummary) ? pipeline.readinessSummary : pipeline.omegaReadiness?.failures || [], (failure) => { const row = document.createElement("li"); text(row, failure); return row; }, pipeline.omegaReadiness ? "No readiness failures reported." : "Readiness not reported.");
           const byKey = new Map((pipeline.nodes || []).map((node) => [node.key, node]));
           LIVE_WORK_KEYS.forEach((key) => { const node = byKey.get(key); if (node) liveWorkNodeApply(key, node.status, node.detail); else liveWorkNodeApply(key, "unavailable", "Not reported."); });
           text(eventsStatus, `${pipeline.events.length} EVENT${pipeline.events.length === 1 ? "" : "S"}`);
@@ -625,10 +645,12 @@
           const approvals = byId("today-approvals");
           approvals.hidden = waiting === 0;
           text(approvals, waiting === 1 ? "1 thing is waiting for your approval" : waiting + " things are waiting for your approval");
+          const approvalsCount = byId("nav-approvals-count"); if (approvalsCount) text(approvalsCount, waiting);
+          renderQuoteChase(now);
           text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded));
           const navCount = byId("nav-today-count"); if (navCount) text(navCount, open.length + overdue);
         }
-        function render() { renderToday(); renderCounts(); renderFocus(); renderBoard(); renderReminders(); renderSystems(); renderCategories(); renderPriorities(); renderRightReminders(); renderOperations(); renderActivity(); renderInbox(); renderActivityTimeline(); renderLiveWork(); renderGeneral(); renderCredentials();  renderTeamBoard(); hudPanelRegistry.forEach((panel) => { if (typeof panel.render !== "function") return; try { panel.render(state); } catch { /* an extension panel stays fail-closed */ } }); }
+        function render() { renderToday(); renderCounts(); renderFocus(); renderBoard(); renderReminders(); renderSystems(); renderCategories(); renderPriorities(); renderRightReminders(); renderOperations(); renderActivity(); renderInbox(); renderActivityTimeline(); renderLiveWork(); renderGeneral(); renderCredentials(); renderLimitsChip(); renderTeamBoard(); hudPanelRegistry.forEach((panel) => { if (typeof panel.render !== "function") return; try { panel.render(state); } catch { /* an extension panel stays fail-closed */ } }); }
 
         // BEGIN hud-team-board
         const BACKDROP_RANK = { STOPPED: 4, UNKNOWN: 3, WARN: 2, OK: 1, "NO LIMIT": 0 };
@@ -683,6 +705,8 @@
           }
           return { status: state.status };
         }
+        /*hud:include scripts/01-focus-predictor.js*/
+        function renderLimitsChip() { const chip = byId("limits-now-chip"); const limits = state.limits; if (!chip || !limits || typeof limits.label !== "string") return; text(chip, limits.label); chip.setAttribute("data-state", String(limits.state || "UNKNOWN")); const status = byId("limits-settings-status"); if (status) text(status, `${limits.label}: the worst of the limits enforced now.`); }
         function limitsChipState() {
           const chip = byId("limits-now-chip");
           const label = chip && chip.textContent ? chip.textContent : "";
@@ -718,9 +742,6 @@
           text(source, toolActions.reason || "No proposal list is attached to the dashboard snapshot. This console does not approve, reject, or execute.");
         }
         function renderTeamBoard() {
-          text(byId("crew-status"), "UNKNOWN");
-          text(byId("chip-crew"), "Crew · UNKNOWN");
-          text(byId("crew-detail"), "No crew roster is on this NOLAN. Names are not invented.");
           if (!state.tasksLoaded) text(byId("chip-load"), "Load · UNKNOWN");
           else text(byId("chip-load"), "Load · " + state.counts.activeTasks);
           if (!state.remindersLoaded) text(byId("chip-next"), "Next · UNKNOWN");
@@ -747,6 +768,10 @@
           if (caption) text(caption, "Showing " + shown + " of " + queued);
           renderConsole();
         }
+        /*hud:include scripts/02-focus-instruments.js*/
+        /*hud:include scripts/03-data-sources.js*/
+        /*hud:include scripts/04-quote-follow-up.js*/
+        /*hud:include scripts/05-quote-mark-sent.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -763,32 +788,8 @@
           text(byId("ring-z"), zState);
           text(byId("totality-state-value"), status && status.status ? String(status.status).toUpperCase() : "UNKNOWN");
           text(byId("core-side-status"), status && status.status ? String(status.status).toUpperCase() : "UNKNOWN");
-          const predictor = byId("predictor-state");
-          const line = byId("predictor-line");
-          if (!state.tasksLoaded) {
-            text(predictor, "UNKNOWN");
-            if (line) line.setAttribute("points", "");
-          } else {
-            const counts = {};
-            state.tasks.forEach((task) => {
-              const key = task.category || "personal";
-              counts[key] = (counts[key] || 0) + 1;
-            });
-            const entries = Object.entries(counts);
-            text(predictor, entries.length ? entries.map(([key, value]) => key + " " + value).join(" · ") : "No tasks recorded.");
-            if (line) {
-              if (!entries.length) line.setAttribute("points", "16,100 284,100");
-              else {
-                const max = Math.max(1, ...entries.map(([, value]) => value));
-                line.setAttribute("points", entries.map(([, value], index) => {
-                  const x = entries.length === 1 ? 150 : 16 + (index * 268) / (entries.length - 1);
-                  const y = 100 - (value / max) * 72;
-                  return x + "," + y;
-                }).join(" "));
-              }
-            }
-          }
-          text(byId("waveform-state"), "No waveform signal.");
+          renderPredictor();
+          renderWaveform();
           // Real health from the snapshot: the service, Nolan's brain, the store, and how fresh this page's link is.
           const dialWord = (value) => typeof value === "string" && value ? value.replace(/-/g, " ").toUpperCase() : "UNKNOWN";
           const provider = status && status.provider && typeof status.provider === "object" ? status.provider : null;
@@ -797,33 +798,14 @@
           text(byId("dial-mem"), brain ? dialWord(brain.status === "configured" ? "ready" : brain.status) : "UNKNOWN");
           text(byId("dial-store"), provider ? dialWord(provider.reachability) : "UNKNOWN");
           text(byId("dial-link"), status && !isConnectionStale(state.lastStatusAt, Date.now(), STATUS_STALE_MS) ? "LIVE" : "STALE");
-          const list = byId("data-list");
-          if (list) {
-            list.replaceChildren();
-            const integrations = status && Array.isArray(status.integrations) ? status.integrations : null;
-            if (!status || !integrations) list.append(empty("UNKNOWN"));
-            else if (!integrations.length) list.append(empty("No integrations recorded."));
-            else integrations.forEach((item) => {
-              const row = document.createElement("div");
-              row.className = "data-row";
-              const name = document.createElement("span");
-              const stage = document.createElement("b");
-              const bar = document.createElement("i");
-              text(name, item.name || "integration");
-              const stageWord = String(item.stage || "UNKNOWN");
-              text(stage, stageWord.toUpperCase());
-              const width = stageWord === "production-approved" || stageWord === "commissioned" ? "100%" : stageWord === "configured" ? "55%" : stageWord === "implemented" ? "30%" : "8%";
-              bar.style.width = width;
-              row.append(name, bar, stage);
-              list.append(row);
-            });
-          }
+          renderStabilityNeedles(status, Date.now());
+          renderDataSources(Date.now());
           text(byId("tile-tasks"), state.tasksLoaded ? String(state.counts.activeTasks) : "UNKNOWN");
           text(byId("tile-reminders"), state.remindersLoaded ? String(state.counts.reminders) : "UNKNOWN");
           const inbox = state.inbox;
           text(byId("tile-inbox"), inbox && Array.isArray(inbox.items) ? String(inbox.items.length) : "UNKNOWN");
-          text(byId("network-version"), status && status.version ? String(status.version) : "UNKNOWN");
-          text(byId("dev-status"), "DEVELOPMENT · NOT AUTHORISED");
+          renderDevStatus(Date.now());
+          renderNetworkPlate();
           const map = byId("tactical-map");
           if (map) {
             map.replaceChildren();
@@ -850,7 +832,7 @@
           let liveWord = "UNKNOWN";
           if (live && live.status === "unavailable") liveWord = "UNAVAILABLE";
           else if (live && live.pipeline && live.pipeline.state) liveWord = String(live.pipeline.state);
-          else if (live && live.status === "ready") liveWord = "NONE";
+          else if (live && (live.status === "ready" || live.status === "available")) liveWord = "NONE";
           text(byId("analyzer-live"), liveWord);
           const bar = byId("totality-bar");
           if (bar) {
@@ -865,8 +847,7 @@
               text(byId("totality-bar-label"), ready + "/" + layers.length + " layers ready");
             }
           }
-          text(byId("gauge-load"), "UNKNOWN");
-          text(byId("gauge-efficiency"), "UNKNOWN");
+          renderHostGauges();
         }
         // BEGIN voice-console (#567)
         function normalizeVoicePhrase(raw) {
@@ -1022,6 +1003,14 @@
         function voiceCaptureWhat(command, capture) {
           var tool = command && command.proposes ? command.proposes.tool : "";
           var operation = command && command.proposes ? command.proposes.operation : "";
+          if (tool === "quotes" && operation === "recordOutcome") {
+            var answered = "quote " + capture.title + " as " + capture.outcome;
+            return { ask: "Mark " + answered, staged: "marking " + answered, pending: "mark " + answered, effect: "changes" };
+          }
+          if (tool === "quotes" && operation === "markSent") {
+            var sentQuote = "quote " + capture.title + " as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt);
+            return { ask: "Mark " + sentQuote, staged: "marking " + sentQuote, pending: "mark " + sentQuote, effect: "changes" };
+          }
           if (operation === "complete") {
             var item = (tool === "tasks" ? "task" : "errand") + " “" + capture.title + "”";
             return { ask: "Mark " + item + " done", staged: "completing " + item, pending: "mark " + item + " done", effect: "changes" };
@@ -1053,13 +1042,20 @@
           }
         }
         // Owner-approved direct writes (#voice-direct): short, human replies with no read-back.
+        function voiceSentDay(sentAt) {
+          if (typeof sentAt !== "number") return "today";
+          var day = function (ms) { var d = new Date(ms); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); };
+          if (day(sentAt) === day(Date.now())) return "today";
+          if (day(sentAt) === day(Date.now() - 86400000)) return "yesterday";
+          return "on " + new Date(sentAt).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" });
+        }
         function describeVoiceDirect(dispatch, capture) {
           var proposes = dispatch.command && dispatch.command.proposes ? dispatch.command.proposes : {};
           var key = proposes.tool + ":" + proposes.operation;
           var title = capture.title;
           if (dispatch.decision === "undone") {
             var reopened = key === "tasks:complete" || key === "errands:complete";
-            var undone = reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
+            var undone = key === "quotes:recordOutcome" ? "Okay, quote " + title + " is open again." : key === "quotes:markSent" ? "Okay, quote " + title + " is no longer marked as sent." : reopened ? "Okay, " + title + " is back on the list." : "Okay, I've taken " + title + " off.";
             return { label: undone, tone: "muted" };
           }
           var spoken;
@@ -1068,6 +1064,8 @@
           else if (key === "errands:create") spoken = "Got it. " + title + " is on your errands.";
           else if (key === "tasks:complete") spoken = "Nice. " + title + " is done.";
           else if (key === "errands:complete") spoken = "Ticked off " + title + ".";
+          else if (key === "quotes:recordOutcome") spoken = capture.outcome === "accepted" ? "Nice one. Quote " + title + " is marked accepted, so there's nothing to chase." : "Okay. Quote " + title + " is marked declined, so it's off the follow-up list.";
+          else if (key === "quotes:markSent") spoken = "Got it. Quote " + title + " is marked as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt) + ". It'll show up to chase in a week if there's no answer.";
           else spoken = "Done.";
           var undoHint = typeof dispatch.undoExpiresAt === "number" && dispatch.undoExpiresAt > 0 ? " Say “Nolan undo” to reverse it." : "";
           return { label: spoken + undoHint, speech: spoken, tone: "ok" };
@@ -1239,8 +1237,98 @@
             }
             return best;
           }
+          // NOLAN's own voice (ElevenLabs, owner request 2 Dec 2026), with the browser voice as the fallback.
+          var nolanVoice = "unknown";
+          var nolanVoiceRetryAt = 0;
+          var nolanAudio = null;
+          // iPhone Safari only plays audio that a tap started, and NOLAN's reply arrives after the tap.
+          // One player is unlocked on the first tap (a silent clip) and reused for every reply (5 Dec 2026).
+          var SILENT_CLIP = "data:audio/mpeg;base64,SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYyLjMuMTAwAAAAAAAAAAAAAAD/83DAAAAAAAAAAAAASW5mbwAAAA8AAAAGAAADKQBaWlpaWlpaWlpaWlpaWlpae3t7e3t7e3t7e3t7e3t7e3ucnJycnJycnJycnJycnJycvb29vb29vb29vb29vb29vb3e3t7e3t7e3t7e3t7e3t7e3v////////////////////8AAAAATGF2YzYyLjExAAAAAAAAAAAAAAAAJAKjAAAAAAAAAykb3KoBAAAAAAAAAAAAAAAAAP/zQMQAAAADSAAAAABMQU1FMy4xMDEgKGJldGEgMylVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxFsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAxIChiZXRhIDMpVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDEgKGJldGEgMylVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDEgKGJldGEgMylVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==";
+          var nolanPlayer = null;
+          var nolanPlayerUnlocked = false;
+          function nolanAudioPlayer() {
+            if (!nolanPlayer && typeof window.Audio === "function") {
+              nolanPlayer = new window.Audio();
+              nolanPlayer.preload = "auto";
+              try { nolanPlayer.setAttribute("playsinline", ""); } catch (error) { /* best-effort */ }
+            }
+            return nolanPlayer;
+          }
+          // The page only plays blob: audio (media-src blob:), so the silent clip becomes a blob once.
+          var silentClipUrl = null;
+          function silentClip() {
+            if (silentClipUrl) return silentClipUrl;
+            var raw = window.atob(SILENT_CLIP.slice(SILENT_CLIP.indexOf(",") + 1));
+            var bytes = new Uint8Array(raw.length);
+            for (var i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+            silentClipUrl = window.URL.createObjectURL(new window.Blob([bytes], { type: "audio/mpeg" }));
+            return silentClipUrl;
+          }
+          function unlockNolanAudio() {
+            if (nolanPlayerUnlocked) return;
+            var player = nolanAudioPlayer();
+            if (!player || typeof window.atob !== "function" || typeof window.Blob !== "function" || !window.URL || typeof window.URL.createObjectURL !== "function") return;
+            nolanPlayerUnlocked = true;
+            try {
+              player.onended = null;
+              player.onerror = null;
+              player.src = silentClip();
+              var unlocked = player.play();
+              // A reply that starts before the silent clip ends cuts it off (AbortError); only a refusal relocks.
+              if (unlocked && typeof unlocked.catch === "function") unlocked.catch(function (error) { if (error && error.name === "NotAllowedError") nolanPlayerUnlocked = false; });
+            } catch (error) { nolanPlayerUnlocked = false; }
+          }
+          if (typeof document.addEventListener === "function") {
+            ["pointerdown", "touchend", "keydown"].forEach(function (type) {
+              document.addEventListener(type, unlockNolanAudio, { capture: true, passive: true });
+            });
+          }
+          function stopNolanAudio() {
+            if (!nolanAudio) return;
+            try { nolanAudio.pause(); } catch (error) { /* best-effort */ }
+            nolanAudio = null;
+          }
           function speak(label) {
             var generation = ++speechGeneration;
+            speechInFlight = false;
+            stopNolanAudio();
+            var text = String(label || "");
+            if ((nolanVoice === "browser" && Date.now() < nolanVoiceRetryAt) || text.length > 900 || typeof fetch !== "function" || typeof window.Audio !== "function" || !window.URL || typeof window.URL.createObjectURL !== "function") {
+              browserSpeak(text, generation);
+              return;
+            }
+            speechInFlight = true;
+            speechStatus("Fetching NOLAN's voice.");
+            // Any failure keeps the browser voice for 5 minutes before ElevenLabs is tried again.
+            var fallBack = function () { nolanVoice = "browser"; nolanVoiceRetryAt = Date.now() + 300000; if (generation === speechGeneration) browserSpeak(text, generation); };
+            fetch("/api/v1/hud/speech", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: text }) })
+              .then(function (response) {
+                if (!response.ok) throw new Error("speech " + response.status);
+                return response.blob();
+              })
+              .then(function (blob) {
+                if (generation !== speechGeneration) return;
+                nolanVoice = "elevenlabs";
+                var url = window.URL.createObjectURL(blob);
+                var audio = nolanAudioPlayer() || new window.Audio();
+                nolanAudio = audio;
+                var done = function () { try { window.URL.revokeObjectURL(url); } catch (error) { /* best-effort */ } if (nolanAudio === audio) nolanAudio = null; };
+                audio.onended = function () { done(); if (generation === speechGeneration) { speechInFlight = false; speechStatus("NOLAN finished speaking."); } };
+                audio.onerror = function () { done(); fallBack(); };
+                audio.src = url;
+                speechStatus("NOLAN is speaking.");
+                var played = audio.play();
+                // A browser that blocks playback says so with NotAllowedError: use the browser voice for
+                // this reply only, because NOLAN's voice works again after the next tap.
+                if (played && typeof played.catch === "function") played.catch(function (error) {
+                  done();
+                  if (error && error.name === "NotAllowedError") { nolanPlayerUnlocked = false; if (generation === speechGeneration) browserSpeak(text, generation); }
+                  else fallBack();
+                });
+              })
+              .catch(fallBack);
+          }
+          function browserSpeak(label, generation) {
             speechInFlight = false;
             if (!caps.synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
               speechStatus("Spoken output unavailable in this browser. Text remains available.");
@@ -1403,6 +1491,8 @@
           }
           function updateMicrophoneControls() {
             if (enableBtn) enableBtn.disabled = !caps.recognition || !!state.recognition || state.profilePending || state.profileFailed;
+            // The phone Talk button glows while the microphone is on.
+            if (document.body && document.body.dataset) document.body.dataset.nolanMic = state.recognition ? "on" : "off";
           }
           function interruptRecognition() {
             var recognition = state.recognition;
@@ -1416,6 +1506,7 @@
             speechGeneration += 1;
             if (speechInFlight) speechStatus("Spoken output stopped.");
             speechInFlight = false;
+            stopNolanAudio();
             if (caps.synthesis) try { window.speechSynthesis.cancel(); } catch (error) { /* best-effort */ }
           }
           function settledWithin(promise, ms) {
@@ -1623,7 +1714,6 @@
         function seedHudPanels() {
           [
             { id: "readiness", zone: "rail", mount: "ready-layer-count", title: "Readiness" },
-            { id: "crew", zone: "rail", mount: "panel-crew", title: "Crew" },
             { id: "now", zone: "now", mount: "current-task", title: "Now" },
             { id: "next", zone: "next", mount: "focus-queue", title: "Next 3" },
             { id: "ops", zone: "rail", mount: "right-provider", title: "Ops" },
@@ -1782,6 +1872,21 @@
           if (toggle) toggle.addEventListener("click", () => setMore(more.hidden));
           if (more && [...more.querySelectorAll("[data-view]")].some((button) => button.dataset.view === document.body.dataset.consoleView)) setMore(true);
           const talk = byId("today-talk"); if (talk) talk.addEventListener("click", () => { const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click(); });
+          // Phone bottom bar (5 Dec 2026). Talk opens Voice and starts or stops the microphone in the
+          // same tap, which the browser needs before it allows the mic; More closes once a view is picked.
+          const phone = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+          const phoneMic = byId("phone-mic");
+          if (phoneMic) phoneMic.addEventListener("click", () => {
+            setMore(false);
+            const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click();
+            const micOn = document.body.dataset.nolanMic === "on";
+            const control = byId(micOn ? "voice-stop" : "voice-enable");
+            if (control && !control.disabled) control.click();
+          });
+          document.querySelectorAll("[data-phone-view]").forEach((button) => button.addEventListener("click", () => {
+            const target = document.querySelector(`[data-view=${button.dataset.phoneView}]`); if (target) target.click();
+          }));
+          if (more) more.addEventListener("click", (event) => { if (phone.matches && event.target.closest("button")) setMore(false); });
           const form = byId("today-add"); if (!form) return;
           const submit = async (kind) => {
             const titleEl = byId("today-add-title"); const whenEl = byId("today-add-when");
@@ -1812,6 +1917,8 @@
         applySettingsHash();
         document.querySelectorAll("[data-settings-jump]").forEach((link) => link.addEventListener("click", (event) => { event.preventDefault(); const tab = link.getAttribute("data-settings-jump"); activateNamedView("settings"); showSettingsTab(tab); const target = document.querySelector(link.getAttribute("href")); if (target instanceof HTMLElement) target.focus(); }));
         document.querySelectorAll("[data-capture]").forEach((button) => button.addEventListener("click",() => setCaptureMode(button.dataset.capture)));
+        bindQuoteSend();
+        const todayQuotes = byId("today-quotes"); if (todayQuotes) todayQuotes.addEventListener("click", () => { const view = document.querySelector("[data-view=operations]"); if (view) view.click(); });
         byId("refresh").addEventListener("click",async () => { const button = byId("refresh"); button.disabled = true; try { await callTool("show_jarvis_dashboard"); try { update(await request("tools/call", { name: "get_general_settings", arguments: {} }, 10000)); } catch { state.generalSettings = null; renderGeneral(); } void loadPersistence(); activity("Snapshot refreshed","Live dashboard state reloaded"); toast("NOLAN HUD refreshed."); } catch { toast("NOLAN refresh failed.",true); } finally { button.disabled = false; } });
         byId("save-display-preferences").addEventListener("click", saveDisplayPreferences);
         const savedDisplay = loadSavedDisplayPreferences();
@@ -1849,6 +1956,6 @@
         bridgeReady.then(async () => { try { update(await request("tools/call", { name: "get_general_settings", arguments: {} }, 10000)); } catch { state.generalSettings = null; renderGeneral(); } }).catch(() => {});
         bridgeReady.catch(() => { activity("HUD bridge failed","ChatGPT Apps bridge did not initialise"); toast("The ChatGPT app bridge did not initialise.",true); });
         document.addEventListener("visibilitychange",() => { if (document.visibilityState !== "visible") return; void checkConnectionHealth(true); });
-        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkConnectionHealth,15000);
+        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkConnectionHealth,15000); window.setInterval(sampleLatency,15000); void sampleLatency();
       })();
     

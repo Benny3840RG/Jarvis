@@ -20,6 +20,8 @@ import { randomUUID } from "node:crypto";
 import { canonicalJson } from "../actions/canonicalJson.js";
 import { sha256Hex } from "../actions/sha256.js";
 import type { ErrandStore } from "../errands/errand.js";
+import type { QuoteRepository } from "../quotes/quoteRepository.js";
+import { createQuoteRepositoryFromEnv } from "../quotes/quoteRepositoryFactory.js";
 import type { ControlledReminderStore } from "../reminders/controlledReminder.js";
 import type { ControlledTaskStore, InternalActionContext } from "../tasks/controlledTask.js";
 import { JsonErrandStore } from "../errands/jsonErrandStore.js";
@@ -38,6 +40,10 @@ const DIRECT_WRITES = new Set([
   "errands:create",
   "tasks:complete",
   "errands:complete",
+  // Recording that a quote went out outside Jarvis (owner decision, 2 Dec 2026). It sends nothing.
+  "quotes:markSent",
+  // "Quote 1042 was accepted": closes its follow-up; "Nolan undo" reopens it.
+  "quotes:recordOutcome",
 ]);
 
 /** Phrases that ask to reverse the last direct write (after the wake word). */
@@ -76,11 +82,20 @@ export const VOICE_UNDO_EXPIRED_REASON = "That was too long ago to undo by voice
 export const VOICE_UNDO_FAILED_REASON = "I couldn't undo that one. It may have changed since.";
 export const VOICE_DIRECT_INCOMPLETE_REASON = "I didn't catch enough to save that.";
 export const VOICE_DIRECT_MISSING_REASON = "I couldn't find that item any more.";
+export const VOICE_QUOTE_SEND_REFUSED_REASON = "I couldn't record that quote as sent.";
+export const VOICE_QUOTE_OUTCOME_REFUSED_REASON = "I couldn't record that quote's answer.";
+
+type QuoteSendStore = Pick<
+  QuoteRepository,
+  "getQuote" | "recordExternalSend" | "clearExternalSend"
+> &
+  Partial<Pick<QuoteRepository, "recordCommercialOutcome" | "reopenCommercialOutcome">>;
 
 export class VoiceDirectWriter {
   readonly #tasks: ControlledTaskStore;
   readonly #reminders: ControlledReminderStore;
   readonly #errands: ErrandStore;
+  readonly #quotes: QuoteSendStore | undefined;
   readonly #clock: () => number;
   readonly #undoWindowMs: number;
   readonly #last = new WeakMap<object, LastWrite>();
@@ -89,9 +104,12 @@ export class VoiceDirectWriter {
     tasks: ControlledTaskStore;
     reminders: ControlledReminderStore;
     errands: ErrandStore;
+    /** The quote lifecycle repository; without it "I sent quote …" is refused. */
+    quotes?: QuoteSendStore;
     clock?: () => number;
     undoWindowMs?: number;
   }) {
+    this.#quotes = options.quotes;
     this.#tasks = options.tasks;
     this.#reminders = options.reminders;
     this.#errands = options.errands;
@@ -152,6 +170,76 @@ export class VoiceDirectWriter {
       if (tasks.reopen) {
         reverse = async () => (await tasks.reopen?.(projectId, taskId)) != null;
       }
+    } else if (key === "quotes:markSent") {
+      const quotes = this.#quotes;
+      if (!quotes?.recordExternalSend || !quotes.clearExternalSend) {
+        return { status: "refused", reason: VOICE_QUOTE_SEND_REFUSED_REASON };
+      }
+      const quoteId = args.quoteId as string;
+      const revision = args.revision as number;
+      let previous;
+      try {
+        previous = (await quotes.getQuote(quoteId))?.revision.externalSend;
+        await quotes.recordExternalSend({
+          quoteId,
+          revision,
+          sentAt: args.sentAt as number,
+          recipient: args.recipient as string,
+          recordedVia: "voice",
+        });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "";
+        return {
+          status: "refused",
+          reason: /already|finalized|current|future|year/i.test(message)
+            ? `I couldn't record that: ${message.replace(/^.*?Error:\s*/, "")}`
+            : VOICE_QUOTE_SEND_REFUSED_REASON,
+        };
+      }
+      reverse = async () => {
+        if (previous) {
+          await quotes.recordExternalSend?.({
+            quoteId,
+            revision,
+            sentAt: previous.sentAt,
+            recipient: previous.recipient,
+            ...(previous.note === undefined ? {} : { note: previous.note }),
+            recordedVia: previous.recordedVia,
+          });
+        } else {
+          await quotes.clearExternalSend?.({ quoteId, revision });
+        }
+        return true;
+      };
+    } else if (key === "quotes:recordOutcome") {
+      const quotes = this.#quotes;
+      if (!quotes?.recordCommercialOutcome || !quotes.reopenCommercialOutcome) {
+        return { status: "refused", reason: VOICE_QUOTE_OUTCOME_REFUSED_REASON };
+      }
+      const quoteId = args.quoteId as string;
+      const revision = args.revision as number;
+      try {
+        const current = await quotes.getQuote(quoteId);
+        if (!current) return { status: "refused", reason: VOICE_DIRECT_MISSING_REASON };
+        await quotes.recordCommercialOutcome({
+          quoteId,
+          revision,
+          expectedAggregateVersion: current.aggregate.aggregateVersion,
+          outcome: args.outcome as "accepted" | "declined",
+        });
+      } catch {
+        return { status: "refused", reason: VOICE_QUOTE_OUTCOME_REFUSED_REASON };
+      }
+      reverse = async () => {
+        const now = await quotes.getQuote(quoteId);
+        if (!now) return false;
+        await quotes.reopenCommercialOutcome?.({
+          quoteId,
+          revision,
+          expectedAggregateVersion: now.aggregate.aggregateVersion,
+        });
+        return true;
+      };
     } else if (key === "errands:complete") {
       const errandId = args.errandId as string;
       const before = await this.#errands.get(errandId);
@@ -194,11 +282,14 @@ export class VoiceDirectWriter {
 /** Convex persistence only, like the governed executors that share these stores. */
 export function createVoiceDirectWriterFromEnv(
   environment: NodeJS.ProcessEnv = process.env,
+  quotes?: QuoteSendStore | null,
 ): VoiceDirectWriter | null {
   if (resolvePersistenceProviderName(environment.PERSISTENCE_PROVIDER) !== "convex") return null;
+  const resolvedQuotes = quotes === undefined ? createQuoteRepositoryFromEnv() : quotes;
   return new VoiceDirectWriter({
     tasks: new ConvexControlledTaskStore(),
     reminders: new ConvexControlledReminderStore(),
     errands: new JsonErrandStore(),
+    ...(resolvedQuotes ? { quotes: resolvedQuotes } : {}),
   });
 }

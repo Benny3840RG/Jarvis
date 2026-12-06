@@ -3,11 +3,12 @@ import { S6_TABLES } from "../src/backup/v4/s6MutableQuotes.js";
 import { v } from "convex/values";
 import { requireApprovalToken, requireOwner } from "./authHelpers.js";
 import { query } from "./_generated/server.js";
+import { callerTime } from "./callerTime.js";
 import { S4_CAPTURE_VERSION, S4_TABLES } from "../src/backup/v4/convexCapture.js";
 
 /** Read-only, one-transaction raw S4 material; no restore or archive-sealing authority. */
 export const capture = query({
-  args: { serviceToken: v.string(), approvalToken: v.string() },
+  args: { serviceToken: v.string(), approvalToken: v.string(), capturedAt: v.number() },
   returns: v.object({
     version: v.literal(S4_CAPTURE_VERSION),
     provider: v.literal("convex"),
@@ -24,7 +25,7 @@ export const capture = query({
     requireApprovalToken(args.approvalToken);
     return buildS4Capture(
       ownerId,
-      Date.now(),
+      callerTime(args.capturedAt),
       await readBackupTables(ctx, ownerId, S4_TABLES, () => 1000),
     );
   },
@@ -32,7 +33,12 @@ export const capture = query({
 
 /** One provider-consistent capture of the supported-domain union; no restore/sealing authority. */
 export const captureJoint = query({
-  args: { serviceToken: v.string(), approvalToken: v.string(), businessChecksum: v.string() },
+  args: {
+    serviceToken: v.string(),
+    approvalToken: v.string(),
+    businessChecksum: v.string(),
+    capturedAt: v.number(),
+  },
   returns: v.object({
     s4: v.object({ payloadJson: v.string(), payloadSha256: v.string() }),
     s6: v.object({ payloadJson: v.string(), payloadSha256: v.string() }),
@@ -42,7 +48,7 @@ export const captureJoint = query({
     requireApprovalToken(args.approvalToken);
     if (!/^sha256:[a-f0-9]{64}$/.test(args.businessChecksum))
       throw new Error("Invalid business checksum.");
-    const capturedAt = Date.now();
+    const capturedAt = callerTime(args.capturedAt);
     const tables = [
       ...S4_TABLES,
       ...S6_TABLES.filter((table) => !S4_TABLES.some((value) => value === table)),

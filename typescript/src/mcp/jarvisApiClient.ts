@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import type { DailyBrief } from "../briefs/brief.js";
+import type { RegisterQuoteSummary } from "../briefs/lifecycleBriefQuotes.js";
 import type { ActivityTimelineResult } from "../operations/activityTimeline.js";
 import type { LiveWorkResult } from "../development/liveWork.js";
 import type { OperationsInbox } from "../operations/operationsInbox.js";
@@ -52,6 +53,11 @@ export type ReminderRequestUpdate = {
   due?: { text: string; timezone?: string } | null;
 };
 
+export type HudLimitsChip = {
+  state: "OK" | "WARN" | "STOPPED" | "UNKNOWN" | "NO LIMIT";
+  label: string;
+};
+
 export type DashboardSnapshot = {
   status: SystemStatus;
   tasks: PublicTask[];
@@ -59,7 +65,8 @@ export type DashboardSnapshot = {
   brief: DailyBrief;
   quoteRegister: {
     status: "ready" | "unavailable";
-    quotes: QuoteSummary[];
+    /** The loopback HUD snapshot adds `validUntil` and `sent`; the MCP path carries plain summaries. */
+    quotes: RegisterQuoteSummary[];
   };
   /** `null` means the inbox endpoint itself could not be reached — distinct from an empty inbox. */
   inbox: OperationsInbox | null;
@@ -74,11 +81,69 @@ export type DashboardSnapshot = {
    * snapshot reads this; the MCP dashboard omits it, which the HUD shows as unknown.
    */
   approvals?: HudApprovalsSummary;
+  /** Settings → Limits NOW chip. Only the loopback HUD snapshot reads this. */
+  limits?: HudLimitsChip;
+  /** Live host readings for the Focus gauges. Only the loopback HUD snapshot reads this. */
+  host?: HudHostTelemetry;
+  /** DEV STATUS plate. Only the loopback HUD snapshot reads this. */
+  development?: HudDevelopmentStatus;
+  /** NETWORK INTEGRITY plate. Only the loopback HUD snapshot reads this. */
+  network?: HudNetworkTelemetry;
   counts: {
     activeTasks: number;
     completedTasks: number;
     reminders: number;
   };
+};
+
+/**
+ * Readings from the machine NOLAN runs on, for the HUD Focus gauges and the
+ * AUX TELEMETRY plate. Every field is read live; a sensor this host does not
+ * expose is `null` (shown as "no sensor"), never a guessed number.
+ */
+export type HudHostTelemetry = {
+  readAt: string;
+  /** 1-minute load average as a share of CPU cores, clamped to 0–100. */
+  cpu: { percent: number; load1: number; cores: number };
+  /** Used = total − available (MemAvailable on Linux). */
+  memory: { percent: number; usedBytes: number; totalBytes: number };
+  /** Hottest CPU/board thermal reading, °C. */
+  temperatureC: number | null;
+  fanRpm: number | null;
+  disk: { percent: number; freeBytes: number; totalBytes: number } | null;
+  power: {
+    source: "ac" | "battery" | null;
+    batteryPercent: number | null;
+    batteryStatus: string | null;
+  };
+  uptimeSeconds: number;
+};
+
+/** DEV STATUS plate: `main`, its CI and open PRs from GitHub, against the commit this NOLAN runs. */
+export type HudDevelopmentStatus = {
+  repository: string;
+  readAt: string;
+  deployed: { sha: string; matchesMain: boolean | null; behindBy: number | null };
+  main: { sha: string; title: string; committedAt: string } | null;
+  ci: { state: "passing" | "failing" | "running" | "none"; failing: string[] } | null;
+  openPullRequests: number | null;
+  /** Set when GitHub could not be read; the unread fields stay null. */
+  error?: string;
+  /** Set when GitHub's unauthenticated rate limit is spent: no call is made before this time. */
+  rateLimitedUntil?: string;
+};
+
+/** NETWORK INTEGRITY plate: live reachability and link readings from the host. */
+export type HudNetworkTelemetry = {
+  readAt: string;
+  internet: { reachable: boolean; ms: number | null };
+  /** Null when persistence is not Convex. */
+  convex: { reachable: boolean; ms: number | null; host: string } | null;
+  /** Null on a wired link or when the host reports no wireless stats. */
+  wifi: { interface: string; qualityPercent: number; signalDbm: number } | null;
+  lan: { interface: string; address: string | null; gateway: string } | null;
+  /** Null when Tailscale is not installed on this host. */
+  tailscale: { up: boolean; address: string | null } | null;
 };
 
 export type HudApprovalsSummary =

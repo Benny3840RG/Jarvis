@@ -13,9 +13,9 @@ export const CANCEL_REMINDER_OPERATION = "cancel";
 export const RESCHEDULE_REMINDER_OPERATION = "reschedule";
 
 /**
- * AM-017 (Reschedule reminder) is lifecycle_status planned. Its executor is
- * registered only when this is exactly "true", after the owner has deployed
- * the Convex mutation and run the commissioning smoke.
+ * AM-017 (Reschedule reminder) is lifecycle_status active (commissioned
+ * 6 Dec 2026). Its executor is still registered only when this is exactly
+ * "true", so unsetting it is the kill switch.
  */
 export const REMINDER_RESCHEDULE_ENABLED_ENV = "JARVIS_REMINDER_RESCHEDULE_ENABLED";
 
@@ -219,7 +219,7 @@ export function createTaskReminderToolDefinitions(
     completeTaskToolDefinition(taskStore),
     createReminderToolDefinition(reminderStore),
     cancelReminderToolDefinition(reminderStore),
-    // AM-017 is planned: only with the explicit flag and a store that supports it.
+    // AM-017: only with the explicit flag and a store that supports it.
     ...(options.reminderReschedule === true && reminderStore.reschedule !== undefined
       ? [rescheduleReminderToolDefinition(reminderStore)]
       : []),

@@ -422,6 +422,12 @@ export function responseForRequest(request, html, fixture) {
         }),
       ),
     };
+  // The Focus waveform times a health check every 15 seconds.
+  if (request.url === `${origin}/healthz`)
+    return {
+      type: "application/json",
+      body: Buffer.from(JSON.stringify({ status: "ok", service: "jarvis" })),
+    };
   if (request.url === `${origin}/favicon.ico`)
     return { type: "image/x-icon", body: Buffer.alloc(0) };
   return null;
@@ -588,7 +594,10 @@ async function runScenario(cdp, html, fixtureName, viewport, outputDir) {
       await inspect("#current-task");
       await inspect(".queue-panel .panel-header h3");
       await inspect("#dev-status");
-      await inspect("#data-list .empty");
+      await inspect("#dev-merge-value");
+      await inspect("#src-store-value");
+      await inspect("#src-feeds-value");
+      await inspect("#data-sources-state");
       for (const selector of [
         "#predictor-state",
         "#waveform-state",

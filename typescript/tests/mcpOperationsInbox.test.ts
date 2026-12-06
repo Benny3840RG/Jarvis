@@ -112,6 +112,8 @@ describe("MCP operations inbox inspection (read-only)", () => {
         "reminder-due-soon",
         "maintenance-overdue",
         "maintenance-due-soon",
+        "quote-follow-up-due",
+        "quote-expiring",
       ]);
       const result = await client.callTool({ name: "get_operations_inbox", arguments: {} });
       assert.equal(result.isError, undefined);

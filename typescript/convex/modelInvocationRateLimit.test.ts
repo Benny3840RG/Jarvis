@@ -97,4 +97,27 @@ describe("model invocation Convex rate limit", () => {
       invocation("model-call-3", "gemini"),
     );
   });
+
+  it("reports per-provider usage for Settings → Limits without consuming the budget", async () => {
+    vi.stubEnv("JARVIS_CONVEX_MODEL_INVOCATION_RATE", "5");
+    vi.stubEnv("JARVIS_CONVEX_MODEL_INVOCATION_PERIOD_MS", "60000");
+    const t = harness();
+    await seedSubject(t);
+    const read = () =>
+      t.query(anyApi.developmentState.modelInvocationUsage, { serviceToken: SERVICE_TOKEN });
+    expect(await read()).toEqual([
+      { provider: "gemini", used: 0, limit: 5, periodMs: 60_000 },
+      { provider: "openai", used: 0, limit: 5, periodMs: 60_000 },
+    ]);
+    await t.mutation(anyApi.developmentState.recordModelInvocation, invocation("model-call-1"));
+    await t.mutation(anyApi.developmentState.recordModelInvocation, invocation("model-call-2"));
+    expect(await read()).toEqual([
+      { provider: "gemini", used: 0, limit: 5, periodMs: 60_000 },
+      { provider: "openai", used: 2, limit: 5, periodMs: 60_000 },
+    ]);
+    expect(await read()).toEqual(await read());
+    await expect(
+      t.query(anyApi.developmentState.modelInvocationUsage, { serviceToken: "wrong" }),
+    ).rejects.toThrow();
+  });
 });

@@ -80,7 +80,6 @@
       body[data-console-view="focus"] .console-deck .console-col > .plate {
         background-color: rgba(7, 14, 22, 0.56);
       }
-      body[data-console-view="focus"] .data-row { grid-template-columns: minmax(0, 1fr) 32px max-content; }
       body .chart text { paint-order: stroke; stroke: rgba(8, 10, 14, 0.85); stroke-width: 3px; }
       /* State reads on the same line as its label so the plate stays clear of the nav rail. */
       body[data-console-view] .title-plate {

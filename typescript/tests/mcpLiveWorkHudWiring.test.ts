@@ -13,6 +13,7 @@ type Element = {
     add(...names: string[]): void;
     remove(...names: string[]): void;
     toggle(name: string, force?: boolean): void;
+    contains(name: string): boolean;
   };
   setAttribute(name: string, value: string): void;
   append(...items: Element[]): void;
@@ -34,6 +35,7 @@ function makeElement(id?: string): Element {
         if (shouldAdd) classes.add(name);
         else classes.delete(name);
       },
+      contains: (name) => classes.has(name),
     },
     setAttribute: (_name, _value) => {},
     append(...items: Element[]) {
@@ -98,7 +100,12 @@ describe("Live Work HUD runtime wiring", () => {
   function render(liveWork: unknown) {
     const h = harness();
     const source = extractSource(/(const LIVE_WORK_KEYS =[\s\S]*?)\n\s+function render\(\)/);
-    const eventSource = extractSource(/(function activityEventRow\(event\)[^\n]*)/);
+    const eventSource = [
+      extractSource(/(function friendlyTimes\(value\)[^\n]*)/),
+      extractSource(
+        /(function friendlyActivitySummary\(event\)[^\n]*\n\s+function activityEventRow\(event\)[^\n]*)/,
+      ),
+    ].join("\n");
     new Function(
       "document",
       "state",
@@ -151,6 +158,96 @@ describe("Live Work HUD runtime wiring", () => {
       assert.equal(h.byId("livework-pipeline").children.length, 1);
       assert.equal(h.byId("nav-livework-count").textContent, "0");
     }
+  });
+  it("shows one clear card listing the open missions when live work is ambiguous", () => {
+    const h = render({
+      status: "unavailable",
+      reason: "More than one development mission is still open.",
+      openMissions: [
+        {
+          subjectId: "github-development:o/r:838",
+          label: "#838",
+          state: "REPAIR_REQUIRED",
+          updatedAt: "2026-11-15T00:00:00.000Z",
+        },
+        {
+          subjectId: "github-development:o/r:552",
+          label: "#552",
+          state: "VERIFYING",
+          updatedAt: "2026-09-15T00:00:00.000Z",
+        },
+      ],
+    });
+    assert.equal(h.byId("view-livework").classList.contains("lw-quiet"), true);
+    assert.equal(h.byId("livework-objective").textContent, "2 development missions are still open");
+    assert.equal(
+      h.byId("livework-subject").textContent,
+      "More than one development mission is still open.",
+    );
+    const list = h.byId("livework-open-missions");
+    assert.equal(list.children.length, 2);
+    assert.match(flattenText(list.children[0]!), /#838 Repair required · last moved 15 Nov 2026/);
+    assert.match(flattenText(list.children[1]!), /#552 Verifying/);
+    assert.match(
+      h.byId("livework-close-hint").textContent,
+      /npm run mission:close -- 838 552 --reason/,
+    );
+  });
+  it("shows the plain-English readiness lines, not the raw codes, when the server sends them", () => {
+    const data = pipeline("MERGED");
+    const h = render({
+      ...data,
+      pipeline: {
+        ...data.pipeline,
+        omegaReadiness: { allowed: false, failures: ["criterion-missing-passing-proof:issue-1"] },
+        readinessSummary: ["No passing proof yet for 1 acceptance criterion (issue-1)."],
+      },
+    });
+    const text = flattenText(h.byId("livework-omega-failures"));
+    assert.match(text, /No passing proof yet for 1 acceptance criterion \(issue-1\)\./);
+    assert.doesNotMatch(text, /criterion-missing-passing-proof/);
+  });
+  it("leaves the open-mission list empty and the full pipeline visible while a mission runs", () => {
+    const quiet = render({ status: "ready", pipeline: null });
+    assert.equal(quiet.byId("view-livework").classList.contains("lw-quiet"), true);
+    assert.equal(quiet.byId("livework-open-missions").children.length, 0);
+    assert.equal(quiet.byId("livework-objective").textContent, "No mission in flight");
+    const h = render(pipeline("BUILDING"));
+    assert.equal(h.byId("view-livework").classList.contains("lw-quiet"), false);
+    assert.equal(h.byId("livework-open-missions").children.length, 0);
+  });
+  it("turns raw activity event types and long ids into readable lines", () => {
+    const eventSource = [
+      extractSource(/(function friendlyTimes\(value\)[^\n]*)/),
+      extractSource(/(function friendlyActivitySummary\(event\)[^\n]*)/),
+    ].join("\n");
+    const friendly = new Function(`${eventSource}; return friendlyActivitySummary;`)() as (
+      event: unknown,
+    ) => string;
+    assert.equal(
+      friendly({
+        eventType: "totality.reasoning.completed",
+        summary: "totality.reasoning.completed event.",
+      }),
+      "Totality reasoning completed.",
+    );
+    assert.equal(
+      friendly({
+        eventType: "tool.action.rejected",
+        summary:
+          "Tool action outlook-commission-4fdc4270-389b-46a1-b1a1-759167887a33-send rejected: Rejected on the Approvals page..",
+      }),
+      "Tool action outlook-commission-4fdc4270…-send rejected: Rejected on the Approvals page.",
+    );
+    assert.equal(
+      friendly({
+        eventType: "tool.action.proposed",
+        summary:
+          "Tool action voice-safe-write:v1:d77d6b58ed72f9204cd95decfdef5534bb47dcf88a5cd2f3828ebc9aff28bfe6 proposed (reminders.create).",
+      }),
+      "Tool action voice-safe-write:v1:d77d6b58… proposed (reminders.create).",
+    );
+    assert.equal(friendly({ eventType: "x", summary: "Bought milk" }), "Bought milk");
   });
   for (const state of ["BUILDING", "REPAIR_REQUIRED", "INDETERMINATE", "COMPLETE"]) {
     it(`renders the server rail and persisted ${state} state`, () => {

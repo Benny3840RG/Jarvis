@@ -8,6 +8,7 @@ import {
   type ActivityEventReader,
 } from "../operations/activityTimeline.js";
 import { buildOperationsInbox } from "../operations/operationsInbox.js";
+import { quoteFollowUps } from "../quotes/quoteFollowUp.js";
 import type { PersistenceProvider } from "../persistence/persistence.js";
 import { publicReminder, publicTask } from "../persistence/publicRecords.js";
 import type { AssetStore } from "../assets/asset.js";
@@ -20,6 +21,10 @@ import type { QuoteDeliveryRepository } from "../quotes/quoteDeliveryRepository.
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import { resolveReminderTimezone } from "../reminders/due.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
+import type { LimitsReader } from "../settings/limits/liveLimits.js";
+import type { HudLimitsChip } from "../mcp/jarvisApiClient.js";
+import type { HudHostTelemetry } from "./hostTelemetry.js";
+import type { HudDevelopmentStatus, HudNetworkTelemetry } from "../mcp/jarvisApiClient.js";
 import type { HttpAppConfig } from "./config.js";
 import type { SystemStatusService } from "./systemStatusService.js";
 
@@ -47,6 +52,14 @@ export type HudSnapshotSources = {
   activity: ActivityEventReader | null;
   liveWork: DevelopmentLiveWorkSource | null;
   credentials: CredentialsRuntime;
+  /** Settings → Limits reader; only its NOW chip rides on the snapshot. */
+  limits?: LimitsReader | null;
+  /** Live readings from the machine NOLAN runs on (Focus gauges, AUX TELEMETRY). */
+  host?: (() => Promise<HudHostTelemetry>) | null;
+  /** DEV STATUS: GitHub `main`, CI and open PRs against the running commit. */
+  development?: (() => Promise<HudDevelopmentStatus>) | null;
+  /** NETWORK INTEGRITY: internet, Convex, Wi-Fi, LAN and Tailscale. */
+  network?: (() => Promise<HudNetworkTelemetry>) | null;
   toolActions: ToolActionService | null;
 };
 
@@ -66,6 +79,25 @@ async function readApprovals(service: ToolActionService | null): Promise<HudAppr
  * A failed inbox read is `null`. A missing activity or live-work source is the
  * same unavailable body those HTTP routes already return.
  */
+/** The NOW chip only. A failed read is UNKNOWN, never OK. */
+async function readLimitsChip(reader: LimitsReader): Promise<HudLimitsChip> {
+  try {
+    const { nowChip } = await reader();
+    return { state: nowChip.state, label: nowChip.label };
+  } catch {
+    return { state: "UNKNOWN", label: "Limits · UNKNOWN" };
+  }
+}
+
+/** A failed optional read is left off the snapshot, which the HUD shows as UNKNOWN. */
+async function readOptional<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch {
+    return null;
+  }
+}
+
 export async function readHudSnapshot(input: HudSnapshotSources): Promise<DashboardSnapshot> {
   const timezone = resolveReminderTimezone(input.config.timezone);
   const now = Date.now();
@@ -106,6 +138,12 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
       now,
       listReminders: () => input.persistence.listReminders(),
       listAssets: () => input.assets.list(),
+      // The register was already read above; follow-ups reuse it, no second read.
+      ...(register
+        ? {
+            listQuoteFollowUps: async () => quoteFollowUps(register.summaries, now, { timezone }),
+          }
+        : {}),
     });
   } catch {
     inbox = null;
@@ -116,6 +154,11 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
   const liveWork = input.liveWork
     ? await readLiveWorkPipeline({ source: input.liveWork })
     : { status: "unavailable" as const, reason: LIVE_WORK_UNAVAILABLE };
+  const [host, development, network] = await Promise.all([
+    input.host ? readOptional(input.host) : null,
+    input.development ? readOptional(input.development) : null,
+    input.network ? readOptional(input.network) : null,
+  ]);
   return {
     status: await input.status.inspect(),
     tasks,
@@ -127,6 +170,10 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
     liveWork,
     credentials: input.credentials.status,
     approvals: await readApprovals(input.toolActions),
+    ...(input.limits ? { limits: await readLimitsChip(input.limits) } : {}),
+    ...(host ? { host } : {}),
+    ...(development ? { development } : {}),
+    ...(network ? { network } : {}),
     counts: {
       activeTasks: tasks.filter((task) => !task.completed).length,
       completedTasks: tasks.filter((task) => task.completed).length,

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -34,6 +35,7 @@ import {
 } from "../quotes/quotePdfArtifactRepository.js";
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import { parseRecordExternalSend, parseRevisionRef } from "./quoteExternalSendRequest.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateQuoteRevision,
@@ -43,6 +45,7 @@ import {
   parseQuoteRevisionCommand,
   parseQuoteRevisionParam,
   parseRecordCommercialOutcome,
+  parseReopenCommercialOutcome,
   parseUpdateQuoteDraft,
 } from "./quoteRequest.js";
 import {
@@ -303,6 +306,60 @@ export class QuoteController {
     return snapshotResponse(snapshot);
   }
 
+  /**
+   * Records that a finalized, open quote was sent outside Jarvis (owner decision,
+   * 2 Dec 2026), so quote follow-up can count from it. The HUD quote inspector's
+   * "Mark as sent" button writes through this route without a token, the same
+   * as the HUD's task buttons. It sends nothing to anyone.
+   */
+  @LocalLoopbackRoute()
+  @Post(":quoteId/revisions/:revision/sent")
+  @HttpCode(200)
+  async recordExternalSend(
+    @Param("quoteId") quoteId: string,
+    @Param("revision") revision: string,
+    @Body() body: unknown,
+    @Req() request: FastifyRequest,
+  ) {
+    const repository = this.requireRepository();
+    if (!repository.recordExternalSend) throw unavailable();
+    // A token-bearing caller is an API client; the tokenless same-origin caller is the HUD.
+    const recordedVia = request.headers.authorization ? "api" : "hud";
+    let input;
+    try {
+      input = parseRecordExternalSend(quoteId, revision, body, Date.now(), recordedVia);
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The sent record is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.recordExternalSend(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
+  }
+
+  /** Removes a hand-recorded send (a correction). Loopback same-origin, like recording it. */
+  @LocalLoopbackRoute()
+  @Delete(":quoteId/revisions/:revision/sent")
+  @HttpCode(200)
+  async clearExternalSend(@Param("quoteId") quoteId: string, @Param("revision") revision: string) {
+    const repository = this.requireRepository();
+    if (!repository.clearExternalSend) throw unavailable();
+    let input;
+    try {
+      input = parseRevisionRef(quoteId, revision);
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The quote reference is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.clearExternalSend(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
+  }
+
   @Patch(":quoteId/revisions/:revision")
   @HttpCode(200)
   async updateDraft(
@@ -408,6 +465,9 @@ export class QuoteController {
     }
   }
 
+  // The HUD quote inspector's Accepted / Declined buttons write through this
+  // route without a token on a loopback bind (owner decision, 2 Dec 2026).
+  @LocalLoopbackRoute()
   @Post(":quoteId/commercial-outcome")
   @HttpCode(200)
   async recordCommercialOutcome(@Param("quoteId") quoteId: string, @Body() body: unknown) {
@@ -421,6 +481,27 @@ export class QuoteController {
     }
     try {
       return snapshotResponse(await this.requireRepository().recordCommercialOutcome(input));
+    } catch (error: unknown) {
+      if (error instanceof JarvisProblem) throw error;
+      throw operationProblem(error);
+    }
+  }
+
+  /** Puts an accepted or declined quote back to open (the HUD inspector's Reopen). */
+  @LocalLoopbackRoute()
+  @Post(":quoteId/commercial-outcome/reopen")
+  @HttpCode(200)
+  async reopenCommercialOutcome(@Param("quoteId") quoteId: string, @Body() body: unknown) {
+    const repository = this.requireRepository();
+    if (!repository.reopenCommercialOutcome) throw unavailable();
+    let input;
+    try {
+      input = parseReopenCommercialOutcome(quoteId, body);
+    } catch (error: unknown) {
+      throw invalid(error instanceof Error ? error.message : "The reopen request is invalid.");
+    }
+    try {
+      return snapshotResponse(await repository.reopenCommercialOutcome(input));
     } catch (error: unknown) {
       if (error instanceof JarvisProblem) throw error;
       throw operationProblem(error);

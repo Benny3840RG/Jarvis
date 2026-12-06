@@ -31,6 +31,7 @@ export async function verifyRestoredS5TerminalOrchestration(
   const actualCapture = (await client.query(makeFunctionReference<"query">("backupS5:capture"), {
     serviceToken,
     approvalToken,
+    capturedAt: Date.now(),
   })) as S5EncodedCapture;
   const actual = readS5TerminalOrchestration(actualCapture);
   if (

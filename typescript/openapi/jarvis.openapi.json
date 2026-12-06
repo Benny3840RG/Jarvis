@@ -825,6 +825,40 @@
         }
       }
     },
+    "/hud/icon.png": {
+      "get": {
+        "operationId": "getHudIcon",
+        "summary": "Get the HUD Home Screen icon",
+        "description": "Serves NOLAN's 180x180 PNG icon, which iPhone Safari uses when the HUD is added to the Home Screen. Loopback bind only, like GET /hud. This route is public (no Bearer token) and carries no data.",
+        "tags": ["System"],
+        "security": [],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PNG icon.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api/v1/hud/snapshot": {
       "get": {
         "operationId": "getHudSnapshot",
@@ -855,6 +889,53 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
+        }
+      }
+    },
+    "/api/v1/hud/speech": {
+      "post": {
+        "operationId": "synthesizeHudSpeech",
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "summary": "Speak a HUD reply in NOLAN's ElevenLabs voice",
+        "description": "Turns the text of a reply the HUD is about to speak into MP3 audio in the configured ElevenLabs voice (ELEVENLABS_API_KEY and JARVIS_ELEVENLABS_VOICE_ID). Only the text is sent to ElevenLabs. Text is limited to 900 characters and calls to 120 an hour; repeated phrases are served from a small in-memory cache. With no voice configured this returns 503 and the HUD keeps the browser voice. Served on a loopback bind to the same-origin HUD without a token; non-loopback binds return 404. It writes nothing.",
+        "tags": ["System"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["text"],
+                "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 900 } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MP3 audio of the text in NOLAN's voice.",
+            "content": { "audio/mpeg": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "502": { "description": "ElevenLabs did not return audio." },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -4435,6 +4516,105 @@
         }
       }
     },
+    "/api/v1/quotes/{quoteId}/revisions/{revision}/sent": {
+      "parameters": [
+        { "$ref": "#/components/parameters/QuoteId" },
+        { "$ref": "#/components/parameters/QuoteRevisionNumber" }
+      ],
+      "post": {
+        "operationId": "recordQuoteExternalSend",
+        "summary": "Record that a quote was sent outside Jarvis",
+        "description": "Marks the current finalized, open revision as sent outside Jarvis (by hand, from Outlook, on paper) so quote follow-up counts from that time. It sends nothing. Recording again replaces the earlier record. The HUD quote inspector writes it without a token on a loopback bind (same-origin only).",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["recipient"],
+                "properties": {
+                  "recipient": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "sentAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it was sent; defaults to now. Not in the future, not more than a year ago."
+                  },
+                  "note": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote with its updated revision.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "operationId": "clearQuoteExternalSend",
+        "summary": "Remove a hand-recorded quote send",
+        "description": "Removes the hand-recorded send from the current revision (a correction). A no-op when there is none. Jarvis delivery receipts are never touched.",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote with its updated revision.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/quotes/{quoteId}/commercial-outcome": {
       "parameters": [
         {
@@ -4444,8 +4624,13 @@
       "post": {
         "operationId": "recordQuoteCommercialOutcome",
         "summary": "Record a quote's commercial outcome",
-        "description": "Records the accepted, declined, or expired outcome against the exact finalized revision, after checking the expected aggregate version. Requires the Convex persistence provider.",
+        "description": "Records the accepted, declined, or expired outcome against the exact finalized revision, after checking the expected aggregate version. Requires the Convex persistence provider. The HUD quote inspector's Accepted and Declined buttons use it without a token on a loopback bind (same-origin only).",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": false,
           "annotations": {
@@ -4499,6 +4684,61 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
+        }
+      }
+    },
+    "/api/v1/quotes/{quoteId}/commercial-outcome/reopen": {
+      "parameters": [{ "$ref": "#/components/parameters/QuoteId" }],
+      "post": {
+        "operationId": "reopenQuoteCommercialOutcome",
+        "summary": "Put an accepted or declined quote back to open",
+        "description": "Reverses the accepted or declined outcome recorded on the current revision, after checking the expected aggregate version (a correction, or NOLAN's undo). An expired quote stays expired. Requires the Convex persistence provider. Usable without a token on a loopback bind (same-origin only).",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": false
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision", "expectedAggregateVersion"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "expectedAggregateVersion": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The quote, open again.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/QuoteRevisionSnapshotResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -6614,6 +6854,79 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/api/v1/development/missions/{subjectId}/abort": {
+      "post": {
+        "operationId": "abortDevelopmentMission",
+        "summary": "Close a stale development mission (owner only)",
+        "description": "Moves one non-terminal Development subject to ABORTED through the governed DEV_TRANSITION_ANY_ACTIVE_TO_ABORTED transition. Requires the service token (never loopback-public) and, separately, the owner approval token in the body, checked on the server. The reason is recorded as abort evidence. Refused with 409 when the mission is already closed, or is INDETERMINATE or READY_TO_MERGE, where an abort could hide an unknown or in-flight merge. Not exposed as an MCP tool: run `npm run mission:close` yourself.",
+        "tags": ["Operations"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "openWorldHint": false,
+            "idempotentHint": false
+          }
+        },
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopmentMissionAbortRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The mission is now ABORTED.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentMissionAbortResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProblemResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -12890,6 +13203,19 @@
             "type": "string",
             "enum": ["legacy-migration"]
           },
+          "externalSend": {
+            "type": "object",
+            "description": "The owner's own record that this finalized revision was sent outside Jarvis (owner decision, 2 Dec 2026). A claim kept apart from Jarvis delivery receipts.",
+            "additionalProperties": false,
+            "required": ["sentAt", "recipient", "recordedAt", "recordedVia"],
+            "properties": {
+              "sentAt": { "$ref": "#/components/schemas/TimestampMs" },
+              "recipient": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "note": { "type": "string", "maxLength": 500 },
+              "recordedAt": { "$ref": "#/components/schemas/TimestampMs" },
+              "recordedVia": { "type": "string", "enum": ["hud", "voice", "api"] }
+            }
+          },
           "createdAt": {
             "$ref": "#/components/schemas/TimestampMs"
           },
@@ -15018,7 +15344,9 @@
               "reminder-overdue",
               "reminder-due-soon",
               "maintenance-overdue",
-              "maintenance-due-soon"
+              "maintenance-due-soon",
+              "quote-follow-up-due",
+              "quote-expiring"
             ]
           },
           "severity": {
@@ -15344,6 +15672,13 @@
               }
             }
           },
+          "readinessSummary": {
+            "type": "array",
+            "description": "Plain-English lines for omegaReadiness.failures, with per-criterion codes grouped. The codes remain the contract.",
+            "items": {
+              "type": "string"
+            }
+          },
           "subjectVersion": {
             "type": ["integer", "null"]
           },
@@ -15432,6 +15767,37 @@
           "reason": {
             "type": "string",
             "minLength": 1
+          },
+          "openMissions": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Still-open Development subjects, newest first, listed only when more than one is open.",
+            "items": {
+              "$ref": "#/components/schemas/LiveWorkOpenMission"
+            }
+          }
+        }
+      },
+      "LiveWorkOpenMission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subjectId", "label", "state", "updatedAt"],
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -17346,6 +17712,42 @@
                   }
                 }
               }
+            }
+          }
+        }
+      },
+      "DevelopmentMissionAbortRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["approvalToken", "reason"],
+        "properties": {
+          "approvalToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "writeOnly": true
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "DevelopmentMissionAbortResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subjectId", "from", "state", "subjectVersion"],
+            "properties": {
+              "subjectId": { "type": "string" },
+              "from": { "type": "string" },
+              "state": { "type": "string", "enum": ["ABORTED"] },
+              "subjectVersion": { "type": "integer", "minimum": 0 }
             }
           }
         }

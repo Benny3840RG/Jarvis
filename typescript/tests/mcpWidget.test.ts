@@ -134,7 +134,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -272,7 +273,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -369,7 +371,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -456,7 +459,8 @@ describe("Jarvis preview widget", () => {
       "quotePipelineRow",
       "renderQuoteDetail",
       "empty",
-      `"use strict"; ${audSource} ${renderSource}; renderOperations();`,
+      // Quote follow-up has its own tests (tests/hudQuoteFollowUp.test.ts); none are due here.
+      `"use strict"; ${audSource} function quotesToChase() { return 0; } ${renderSource}; renderOperations();`,
     );
     run(
       state,
@@ -582,7 +586,8 @@ describe("Jarvis preview widget", () => {
       "operationsRow",
       "empty",
       "aud",
-      `"use strict"; ${renderSource}; renderQuoteDetail();`,
+      // "Mark as sent" has its own tests (tests/hudQuoteMarkSent.test.ts).
+      `"use strict"; function renderQuoteSend() {} ${renderSource}; renderQuoteDetail();`,
     );
     renderQuoteDetail(state, byId, text, fillList, () => ({}), () => ({}), {
       format: (value: number) =>
@@ -664,7 +669,13 @@ describe("Jarvis preview widget", () => {
   });
 
   it("does not pretend unsupported telemetry exists", () => {
-    assert.doesNotMatch(widget, /\bCPU\b|\bGPU\b|token usage|API latency/i);
+    assert.doesNotMatch(widget, /\bGPU\b|token usage|API latency/i);
+    // CPU is real since 2 Dec 2026: it is only ever the host reading from the snapshot.
+    const cpuMentions = widget.match(/[^\n]{0,80}\bCPU\b[^\n]{0,40}/g) ?? [];
+    assert.ok(cpuMentions.length > 0);
+    for (const mention of cpuMentions) {
+      assert.match(mention, /host\.cpu\.percent \+ "% CPU"|CPU load on the host/, mention);
+    }
   });
 
   it("does not contain Jarvis or OpenAI credential names", () => {

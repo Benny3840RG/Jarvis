@@ -141,7 +141,8 @@ describe("renderLiveWorkTerminal", () => {
     assert.match(text, /RAIL/);
     assert.match(text, /v7 · run mission-42-run · node development · fence 3/);
     assert.match(text, /ΩΣ readiness: NOT READY \(1\)/);
-    assert.match(text, /residual-uncertainty-not-recorded/);
+    assert.match(text, /How certain the result is hasn't been recorded yet\./);
+    assert.doesNotMatch(text, /residual-uncertainty-not-recorded/);
   });
 
   it("lists mission events newest-first from the snapshot's own timestamps", () => {

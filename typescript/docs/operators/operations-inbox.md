@@ -13,13 +13,13 @@ Answers: what genuinely needs the operator's attention right now, and why?
 
 ### Source-of-truth map
 
-| Inbox source     | Backing read                                           | Status today                                                               |
-| ---------------- | ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `reminders`      | `PersistenceProvider.listReminders()`                  | Available                                                                  |
-| `maintenance`    | `AssetStore.list()` + `deriveAssetView()`              | Available                                                                  |
-| `toolActions`    | Governed `ToolAction` consent-lifecycle read           | Unsupported — pending PR #246 landing on `main`                            |
-| `reconciliation` | Reconciliation operator read model (`listForOperator`) | Unsupported — pending PR #247 landing on `main`                            |
-| `quoteDelivery`  | Owner-wide quote-delivery-attempt read                 | Unsupported — no bounded owner-wide read exists yet, only a per-quote read |
+| Inbox source     | Backing read                                           | Status today                                                   |
+| ---------------- | ------------------------------------------------------ | -------------------------------------------------------------- |
+| `reminders`      | `PersistenceProvider.listReminders()`                  | Available                                                      |
+| `maintenance`    | `AssetStore.list()` + `deriveAssetView()`              | Available                                                      |
+| `toolActions`    | Governed `ToolAction` consent-lifecycle read           | Unsupported — pending PR #246 landing on `main`                |
+| `reconciliation` | Reconciliation operator read model (`listForOperator`) | Unsupported — pending PR #247 landing on `main`                |
+| `quoteDelivery`  | Quote lifecycle register + delivery receipts           | Available with Convex quote persistence; otherwise unsupported |
 
 `reminders` and `maintenance` reuse the exact domain reads `src/briefs/brief.ts` already uses — there is no
 second query path for either.
@@ -29,6 +29,13 @@ Future reminders due within the next 24 hours, including the exact 24-hour bound
 `reminder-due-soon` (advance notice only, no action required). This matches the daily brief's
 24-hour upcoming window. Undated reminders and those due more than 24 hours away are omitted.
 The inbox never changes, completes, or deletes a reminder; the underlying reminder remains authoritative.
+
+Quotes (2 Dec 2026): an open, finalized quote whose latest succeeded delivery is at least 7 days old
+appears as `quote-follow-up-due` (action required). An open, finalized quote whose `validUntil` falls
+within the next 7 days, today included, appears as `quote-expiring` (advance notice), unless it is
+already listed as due. Both come from `quoteFollowUps` (`src/quotes/quoteFollowUp.ts`), the same rule
+NOLAN's spoken quote follow-up uses. Without Convex quote persistence the source stays `unsupported`,
+and the daily-brief quote file is never read for it. The inbox never contacts a client.
 
 ### Severity
 

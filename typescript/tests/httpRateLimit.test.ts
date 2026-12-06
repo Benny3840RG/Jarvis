@@ -7,6 +7,7 @@ import { createJarvisHttpApp } from "../src/http/app.js";
 import type { HttpAppConfig } from "../src/http/config.js";
 import {
   FailClosedRateLimitStore,
+  HttpRateLimitObserver,
   resolveHttpRateLimitConfig,
   type HttpRateLimitConfig,
 } from "../src/http/httpRateLimit.js";
@@ -189,5 +190,25 @@ describe("fail-closed HTTP rate-limit store", () => {
       5,
     );
     assert.equal(admitted, 1);
+  });
+});
+
+describe("HTTP rate limit usage for Settings → Limits", () => {
+  it("reports the busiest live window and callers over the limit", () => {
+    let now = 0;
+    const store = new FailClosedRateLimitStore({}, () => now);
+    const observer = new HttpRateLimitObserver(3, 1_000);
+    observer.attach(store);
+    const hit = (key: string) => store.incr(key, () => {}, 1_000, 3);
+    assert.deepEqual(observer.usage(), { peak: 0, overLimit: 0, max: 3, timeWindowMs: 1_000 });
+    hit("a");
+    hit("a");
+    hit("b");
+    assert.deepEqual(observer.usage(), { peak: 2, overLimit: 0, max: 3, timeWindowMs: 1_000 });
+    hit("a");
+    hit("a");
+    assert.deepEqual(observer.usage(), { peak: 4, overLimit: 1, max: 3, timeWindowMs: 1_000 });
+    now = 1_500;
+    assert.deepEqual(observer.usage(), { peak: 0, overLimit: 0, max: 3, timeWindowMs: 1_000 });
   });
 });

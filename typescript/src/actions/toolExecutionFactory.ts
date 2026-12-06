@@ -111,7 +111,7 @@ export function createToolExecutionDefinitions(
  * when Convex persistence and all four quote-delivery dependencies are
  * available. Maintained process entrypoints inject the provider from the same
  * Outlook runtime bundle used by reconciliation so token state is not
- * duplicated. `reminders:reschedule` (AM-017, planned) is registered only when
+ * duplicated. `reminders:reschedule` (AM-017) is registered only when
  * JARVIS_REMINDER_RESCHEDULE_ENABLED is "true". `errands:create` writes the same local JSON errand file the HTTP
  * errand routes use (its file lock is cross-process). `device:announce` (#836) is
  * registered only when JARVIS_DEVICE_BINDINGS_JSON is set; invalid bindings refuse startup.

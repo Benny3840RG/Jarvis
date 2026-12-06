@@ -1,5 +1,22 @@
 # Jarvis TypeScript Roadmap
 
+## Voice quote follow-up (2026-12-02)
+
+Owner decision (2 Dec): chase a sent quote 7 days after sending, and record
+sends made outside Jarvis by hand later (option C of the quote follow-up plan).
+`client.quote-follow-up` now answers from the quote lifecycle register and its
+delivery receipts (`src/quotes/quoteFollowUp.ts`). It lists open, finalized
+quotes whose latest succeeded receipt is at least 7 days old, plus open quotes
+expiring within 7 days. The daily rundown adds "N quotes to chase" only when
+some are due. Without the register (no Convex quote persistence), follow-up
+stays unavailable and never reads the daily-brief quote file. This replaces
+the "owner-wide follow-up remains unsupported" notes below. The catalog
+wording change is recorded in voice-intent baseline edition 2026-12-02; the
+2026-11-10 edition is kept as it was.
+
+Next: the HUD follow-up column and inbox items; hand-marked sends (`source:
+external`, needs a Convex schema change).
+
 ## Proactive nudges in the CLI summary (2026-11-27)
 
 `summary` now lists what needs attention: overdue reminders, reminders less

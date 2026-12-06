@@ -10,6 +10,8 @@ function settingsNav(): string {
       ? `<a class="tab" href="${href}" aria-current="page">${label}</a>`
       : `<a class="tab" href="${href}">${label}</a>`;
   return `<nav aria-label="Settings">
+      <a class="tab" href="/hud">← NOLAN HUD</a>
+      <a class="tab" href="/settings/approvals">Approvals</a>
       ${tab("#settings-general", "General", false)}
       ${tab("/settings/credentials", "Credentials", true)}
       ${tab("#settings-persistence", "Persistence", false)}

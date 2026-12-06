@@ -124,7 +124,11 @@ async function sourceWithDenials() {
   await executor.execute({ action, authority: "T1", idempotencyKey: "denial-a" });
   await executor.execute({ action, authority: "T1", idempotencyKey: "denial-b" });
   expect(create).not.toHaveBeenCalled();
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   return { source, capture, action };
 }
 
@@ -309,7 +313,11 @@ it("refuses a scalar constraint value before insertion", async () => {
       hardConstraint: true,
     },
   });
-  const capture = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const capture = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   await expectRefusal(
     JSON.parse(capture.payloadJson) as Value,
     /Unsupported or inconsistent project memory record reference/,
@@ -344,7 +352,11 @@ it("refuses a reconciliation row beside an otherwise closed denial receipt", asy
       updatedAt: 2,
     });
   });
-  const withLease = await source.query(anyApi.backupS4.capture, { serviceToken, approvalToken });
+  const withLease = await source.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken,
+    approvalToken,
+  });
   expect(withLease.payloadSha256).not.toBe(capture.payloadSha256);
   await expectRefusal(
     JSON.parse(withLease.payloadJson) as Value,
@@ -363,6 +375,7 @@ it("restores the same denial receipts through the joint adapter when S6 matches"
     termsIncluded: true,
   });
   const material = await source.query(anyApi.backupS4.captureJoint, {
+    capturedAt: Date.now(),
     serviceToken,
     approvalToken,
     businessChecksum: groupChecksum(business),
@@ -376,6 +389,7 @@ it("restores the same denial receipts through the joint adapter when S6 matches"
     identities.s4.toolExecutionReceipts[0]!.sourceId,
   );
   const recaptured = await target.query(anyApi.backupS4.captureJoint, {
+    capturedAt: Date.now(),
     serviceToken,
     approvalToken,
     businessChecksum: groupChecksum(business),

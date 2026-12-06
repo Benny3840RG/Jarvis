@@ -414,6 +414,7 @@ async function loadConsoleState(
           serviceToken,
           projectKey: NOTES_PROJECT_ID,
           limit: request.pageSize,
+          now: Date.now(),
         }) as Promise<ToolActionRow[]>,
         // Same bounded recent-first snapshot shape as toolActions.listRecent
         // -- Development missions have no notion of the console's fixed

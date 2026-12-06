@@ -9,12 +9,14 @@ automated reviewer can read a change without loading a 530 KB file.
 | `dashboard-v1.template.html`                    | Head and markup. `<!--hud:include …-->` marks where a piece goes.                |
 | `styles/NN-name.css`                            | One file per `<style>` block, in page order; `NN-name` follows the block's `id`. |
 | `script.js`                                     | The page's single inline script.                                                 |
+| `scripts/NN-name.js`                            | Pieces of `script.js`, pulled in where it says `/*hud:include scripts/…*/`.      |
 | `../assets/*.woff2`, `../assets/coast-dusk.jpg` | Fonts and backdrop, inlined as `data:` URLs via `{{hud-asset:…}}`.               |
 | `bundle.mjs`                                    | Joins the pieces byte for byte; fails closed on an unknown or unresolved marker. |
 
 Edit the piece you need; nothing is generated, so there is no build step.
 `tests/hudBundle.test.ts` checks the assembled page and that no piece passes
-160 KB.
+160 KB. When `script.js` nears the limit, move a self-contained group of
+functions into a new `scripts/NN-name.js` piece.
 
 `scripts/split-hud.mjs` produced these pieces from the old single file. It is
 kept to bring in branches that still edit `src/mcp/dashboard-v1.html`: run it

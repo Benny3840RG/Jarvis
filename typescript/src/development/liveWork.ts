@@ -1,6 +1,7 @@
 /** Read-only projection of authoritative Development state. ΩΣ readiness is
  * supplied by the shared durable completion derivation, never completion authority. */
 import type { OmegaCompletionDecision } from "../omega/policy.js";
+import { describeReadinessFailures } from "./readinessText.js";
 import type { DevelopmentState } from "./transitionRegistry.js";
 
 /** Development states from which no further pipeline progress is possible. */
@@ -52,6 +53,8 @@ export interface LiveWorkPipeline {
    */
   readonly completionLabel: string;
   readonly omegaReadiness: OmegaCompletionDecision;
+  /** Plain-English lines for `omegaReadiness.failures`, grouped for people. */
+  readonly readinessSummary: readonly string[];
   readonly subjectVersion: number | null;
   readonly orchestrationRunId: string | null;
   readonly orchestrationNodeId: string | null;
@@ -83,11 +86,35 @@ export const LIVE_WORK_RAIL_STATES: readonly DevelopmentState[] = [
   "COMPLETE",
 ];
 
-export class DevelopmentLiveWorkUnavailableError extends Error {}
+/**
+ * A Development subject that is still non-terminal. Listed when more than one
+ * is open, so the operator can see which old missions need closing instead of
+ * a bare "ambiguous" error. Render-safe fields only.
+ */
+export interface LiveWorkOpenMission {
+  readonly subjectId: string;
+  /** Short operator label, e.g. `#838` for a GitHub issue subject. */
+  readonly label: string;
+  readonly state: DevelopmentState;
+  readonly updatedAt: string;
+}
+
+export class DevelopmentLiveWorkUnavailableError extends Error {
+  constructor(
+    message: string,
+    readonly openMissions: readonly LiveWorkOpenMission[] = [],
+  ) {
+    super(message);
+  }
+}
 
 export type LiveWorkResult =
   | { readonly status: "available"; readonly pipeline: LiveWorkPipeline | null }
-  | { readonly status: "unavailable"; readonly reason: string };
+  | {
+      readonly status: "unavailable";
+      readonly reason: string;
+      readonly openMissions?: readonly LiveWorkOpenMission[];
+    };
 
 /** Raw subject projection returned by `developmentState.liveWork`. */
 export interface LiveWorkSubjectRow {
@@ -424,7 +451,7 @@ export function foldLiveWorkPipeline(snapshot: LiveWorkSnapshot): LiveWorkPipeli
           ? "CONTRADICTED — completion evidence requires reconciliation."
           : snapshot.omegaReadiness?.allowed
             ? "ΩΣ READY — awaiting authoritative completion"
-            : `ΩΣ NOT READY: ${(snapshot.omegaReadiness?.failures ?? ["omega-readiness-unavailable"]).join(", ")}`,
+            : `ΩΣ not ready: ${describeReadinessFailures(snapshot.omegaReadiness?.failures ?? ["omega-readiness-unavailable"]).join(" ")}`,
     },
   ];
 
@@ -469,6 +496,7 @@ export function foldLiveWorkPipeline(snapshot: LiveWorkSnapshot): LiveWorkPipeli
     rail,
     completionLabel,
     omegaReadiness,
+    readinessSummary: describeReadinessFailures(omegaReadiness.failures),
     subjectVersion: subject.subjectVersion ?? null,
     orchestrationRunId: subject.orchestrationRunId ?? null,
     orchestrationNodeId: subject.orchestrationNodeId ?? null,
@@ -505,13 +533,14 @@ export async function readLiveWorkPipeline(input: {
   try {
     snapshot = await input.source.readLiveWorkSnapshot();
   } catch (error) {
-    return {
-      status: "unavailable",
-      reason:
-        error instanceof DevelopmentLiveWorkUnavailableError
-          ? error.message
-          : "Live-work state is temporarily unavailable.",
-    };
+    if (error instanceof DevelopmentLiveWorkUnavailableError) {
+      return {
+        status: "unavailable",
+        reason: error.message,
+        ...(error.openMissions.length ? { openMissions: error.openMissions } : {}),
+      };
+    }
+    return { status: "unavailable", reason: "Live-work state is temporarily unavailable." };
   }
   if (!snapshot) {
     return { status: "available", pipeline: null };

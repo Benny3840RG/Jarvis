@@ -37,6 +37,7 @@ import {
 import { quotePdfPartyValidator } from "./quotePdfArtifactValidators.js";
 import {
   quoteCommercialStatusValidator,
+  quoteExternalSendValidator,
   quoteHistoricalOutcomeValidator,
   quoteLineItemValidator,
   quoteRevisionStatusValidator,
@@ -460,6 +461,7 @@ export default defineSchema({
     reviewedAt: v.optional(v.number()),
     finalizedAt: v.optional(v.number()),
     source: v.optional(v.literal("legacy-migration")),
+    externalSend: v.optional(quoteExternalSendValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

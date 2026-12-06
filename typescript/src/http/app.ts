@@ -70,6 +70,10 @@ import type { ActivityEventReader } from "../operations/activityTimeline.js";
 import { createDevelopmentLiveWorkSourceFromEnv } from "../development/liveWorkFactory.js";
 import type { DevelopmentLiveWorkSource } from "../development/liveWork.js";
 import {
+  createDevelopmentMissionAborterFromEnv,
+  type DevelopmentMissionAborter,
+} from "../development/missionAbort.js";
+import {
   createPersistenceFromEnv,
   resolvePersistenceProviderName,
   type PersistenceProvider,
@@ -85,6 +89,7 @@ import {
   type CredentialsRuntime,
 } from "../settings/credentialsStatus.js";
 import { createAuthoritativeVoiceQueries } from "../voice/authoritativeVoiceQuery.js";
+import { readLifecycleQuoteRegister } from "../briefs/lifecycleBriefQuotes.js";
 import { AbsentHardwareProvider } from "../voice/voiceHardware.js";
 import { AuthoritativeVoiceCompletionResolver } from "../voice/voiceCompletion.js";
 import { reminderRescheduleEnabledFromEnv } from "../actions/taskReminderTools.js";
@@ -114,9 +119,16 @@ import {
   resolveHttpRateLimitConfig,
 } from "./httpRateLimit.js";
 import { evaluateRemoteGatewayRequest } from "./remoteGateway.js";
+import { evaluateTailnetRequest, tailnetOwnerLoginsFromEnv } from "./tailnetAccess.js";
 import { createOidcVerifier, type OidcVerifier } from "./oidcVerifier.js";
 import { JarvisHttpModule } from "./jarvisHttpModule.js";
+import {
+  createLimitsReader,
+  createModelBudgetReaderFromEnv,
+  type LimitsReader,
+} from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
+import { createElevenLabsAllowanceReaderFromEnv } from "../voice/elevenLabsAllowance.js";
 import { FileHaltStore, HALT_FILE_BASENAME } from "../security/haltControl.js";
 import {
   FileHaltAckStore,
@@ -179,6 +191,7 @@ export type CreateJarvisHttpAppOptions = (
   noteStore?: NoteStore;
   activityEventReader?: ActivityEventReader | null;
   developmentLiveWorkSource?: DevelopmentLiveWorkSource | null;
+  developmentMissionAborter?: DevelopmentMissionAborter | null;
   dangerZone?: DangerZoneService;
   /** Owner decision queue (#801). Defaults to the reviewed manifest. */
   ownerDecisions?: OwnerDecisionService;
@@ -200,6 +213,12 @@ export type CreateJarvisHttpAppOptions = (
    * does not depend on environment variables shared with other cases.
    */
   httpRateLimit?: HttpRateLimitConfig;
+  limits?: LimitsReader;
+  /**
+   * Tailscale logins allowed through Tailscale Serve on a loopback bind; null
+   * means any signed-in tailnet user. Omitted: JARVIS_TAILNET_OWNER_LOGINS.
+   */
+  tailnetOwnerLogins?: ReadonlySet<string> | null;
   /**
    * Fingerprint read model captured at process start. Tests inject this so a
    * fixture token never has to live in `process.env`.
@@ -341,6 +360,12 @@ export async function createJarvisHttpApp(
       : usesEnvironment
         ? createDevelopmentLiveWorkSourceFromEnv()
         : null;
+  const developmentMissionAborter =
+    options.developmentMissionAborter !== undefined
+      ? options.developmentMissionAborter
+      : usesEnvironment
+        ? createDevelopmentMissionAborterFromEnv()
+        : null;
   const businessSettingsStore =
     options.businessSettingsStore ??
     (usesEnvironment ? new JsonBusinessSettingsStore() : new InMemoryBusinessSettingsStore());
@@ -427,7 +452,20 @@ export async function createJarvisHttpApp(
   });
   const httpRateLimit =
     options.httpRateLimit ?? resolveHttpRateLimitConfig(process.env, remoteGateway);
-  await registerHttpRateLimit(adapter.getInstance(), httpRateLimit);
+  const httpRateObserver = await registerHttpRateLimit(adapter.getInstance(), httpRateLimit);
+  const voiceConversation =
+    options.voiceConversation === undefined
+      ? resolvedVoiceConversation.service
+      : options.voiceConversation;
+  const limits =
+    options.limits ??
+    createLimitsReader({
+      http: httpRateObserver,
+      voice: voiceConversation,
+      modelBudget:
+        usesEnvironment && providerName === "convex" ? createModelBudgetReaderFromEnv() : null,
+      speechAllowance: usesEnvironment ? createElevenLabsAllowanceReaderFromEnv() : null,
+    });
   if (remoteGateway !== undefined) {
     adapter.getInstance().addHook("onRequest", async (request, reply) => {
       const contentLengthHeader = request.headers["content-length"];
@@ -470,6 +508,31 @@ export async function createJarvisHttpApp(
           title: "Remote Gateway Request Rejected",
           status,
           detail: "The request did not satisfy the configured remote gateway policy.",
+          instance: redactedRequestPath(request.url, config),
+        });
+    });
+  }
+  if (remoteGateway === undefined) {
+    // Loopback bind: Tailscale Serve may proxy other devices in as loopback.
+    // A proxied request must carry a verified Tailscale login (see tailnetAccess.ts).
+    const ownerLogins =
+      options.tailnetOwnerLogins !== undefined
+        ? options.tailnetOwnerLogins
+        : tailnetOwnerLoginsFromEnv(usesEnvironment ? process.env : {});
+    adapter.getInstance().addHook("onRequest", async (request, reply) => {
+      const decision = evaluateTailnetRequest(request.headers, ownerLogins);
+      if (decision.allowed) return;
+      await reply
+        .code(403)
+        .type("application/problem+json")
+        .send({
+          type: `urn:jarvis:problem:tailnet-${decision.reason}`,
+          title: "Tailnet Request Rejected",
+          status: 403,
+          detail:
+            decision.reason === "not-owner"
+              ? "This Tailscale login is not an owner of this Jarvis."
+              : "Requests proxied to this Jarvis must come from a signed-in Tailscale user.",
           instance: redactedRequestPath(request.url, config),
         });
     });
@@ -530,6 +593,7 @@ export async function createJarvisHttpApp(
       noteStore,
       activityEventReader,
       developmentLiveWorkSource,
+      developmentMissionAborter,
       credentials,
       dangerZone:
         options.dangerZone ??
@@ -545,7 +609,7 @@ export async function createJarvisHttpApp(
           timezone: config.timezone,
           // Spoken completions resolve against the same records the queries
           // read; tasks are only offered inside the dedicated voice project.
-          // AM-017 is planned: spoken reschedules follow the same explicit
+          // AM-017: spoken reschedules follow the same explicit
           // flag that registers the reminders:reschedule executor.
           rescheduleReminders: reminderRescheduleEnabledFromEnv(),
           completions: new AuthoritativeVoiceCompletionResolver({
@@ -553,6 +617,15 @@ export async function createJarvisHttpApp(
             errands: errandStore,
             reminders: persistence,
             voiceProject: voiceWriteTarget,
+            // "I sent quote 1042 to Smith" (owner decision, 2 Dec 2026).
+            ...(quoteRepository
+              ? {
+                  quotes: async () =>
+                    (await readLifecycleQuoteRegister(quoteRepository, quoteDeliveryRepository))
+                      .summaries,
+                  clients: clientStore,
+                }
+              : {}),
           }),
           queries: createAuthoritativeVoiceQueries({
             timezone: config.timezone,
@@ -565,15 +638,20 @@ export async function createJarvisHttpApp(
             invoices: invoiceStore,
             errands: errandStore,
             builds: buildStore,
+            ...(quoteRepository
+              ? {
+                  quoteRegister: async () =>
+                    (await readLifecycleQuoteRegister(quoteRepository, quoteDeliveryRepository))
+                      .summaries,
+                }
+              : {}),
           }),
           // Natural speech the exact parser declines is interpreted and routed
           // into the spoken-confirmation path — never dispatched directly (#567).
           interpretNaturalLanguage: true,
         }),
-      voiceConversation:
-        options.voiceConversation === undefined
-          ? resolvedVoiceConversation.service
-          : options.voiceConversation,
+      voiceConversation,
+      limits,
       voiceConversationStatus: resolvedVoiceConversation.status,
       securityHaltStatus:
         options.securityHaltStatus ??

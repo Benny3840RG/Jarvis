@@ -43,7 +43,17 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /settings/limits",
   "GET /settings/persistence",
   "GET /hud",
+  // The HUD Home Screen icon (owner request, 5 Dec 2026): loopback only, no data.
+  "GET /hud/icon.png",
   "GET /api/v1/hud/snapshot",
+  // The HUD quote inspector's Accepted / Declined / Reopen (owner decision, 2 Dec 2026).
+  "POST /api/v1/quotes/{quoteId}/commercial-outcome",
+  "POST /api/v1/quotes/{quoteId}/commercial-outcome/reopen",
+  // The HUD quote inspector's "Mark as sent" (owner decision, 2 Dec 2026): loopback same-origin only.
+  "POST /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
+  "DELETE /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
+  // NOLAN's ElevenLabs voice for the HUD: loopback same-origin only, like the HUD buttons.
+  "POST /api/v1/hud/speech",
   // Owner decision queue (#801): the page shell and the read-only queue are
   // loopback-public like the HUD snapshot. Recording a decision is not.
   "GET /settings/owner-decisions",
@@ -231,6 +241,13 @@ describe("HTTP route contract", () => {
       ["/api/v1/quotes/{quoteId}", "get"],
       ["/api/v1/tasks/{taskId}", "delete"],
       ["/api/v1/reminders/{reminderId}", "delete"],
+      // NOLAN's ElevenLabs voice for the HUD (owner request, 2 Dec 2026).
+      ["/api/v1/hud/speech", "post"],
+      // The HUD quote inspector's "Mark as sent" (owner decision, 2 Dec 2026).
+      ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "post"],
+      ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "delete"],
+      ["/api/v1/quotes/{quoteId}/commercial-outcome", "post"],
+      ["/api/v1/quotes/{quoteId}/commercial-outcome/reopen", "post"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

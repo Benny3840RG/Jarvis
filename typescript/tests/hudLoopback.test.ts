@@ -126,6 +126,7 @@ async function open(
   host: string,
   store: PersistenceProvider = persistence(),
   toolActionService: ToolActionService | null = null,
+  tailnetOwnerLogins: ReadonlySet<string> | null = null,
 ): Promise<NestFastifyApplication> {
   const app = await createJarvisHttpApp({
     config: config(),
@@ -134,6 +135,7 @@ async function open(
     providerName: "json",
     logger: false,
     toolActionService,
+    tailnetOwnerLogins,
   });
   openApps.push(app);
   return app;
@@ -281,6 +283,31 @@ describe("loopback Console 02 HUD", () => {
     const snapshot = await app.inject({ method: "GET", url: "/api/v1/hud/snapshot" });
     assert.equal(page.statusCode, 404);
     assert.equal(snapshot.statusCode, 404);
+  });
+});
+
+describe("HUD Home Screen icon", () => {
+  it("serves NOLAN's icon on loopback without a token, and the page links it", async () => {
+    const app = await open("127.0.0.1");
+    const icon = await app.inject({ method: "GET", url: "/hud/icon.png" });
+    assert.equal(icon.statusCode, 200);
+    assert.equal(icon.headers["content-type"], "image/png");
+    assert.equal(icon.headers["x-content-type-options"], "nosniff");
+    assert.deepEqual(
+      [...icon.rawPayload.subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    );
+    // 180x180, the size iPhone Safari uses for a Home Screen icon.
+    assert.equal(icon.rawPayload.readUInt32BE(16), 180);
+    assert.equal(icon.rawPayload.readUInt32BE(20), 180);
+    const page = await app.inject({ method: "GET", url: "/hud" });
+    assert.match(page.body, /<link rel="apple-touch-icon" href="\/hud\/icon\.png" \/>/);
+  });
+
+  it("is not served off loopback", async () => {
+    const app = await open("10.1.1.1");
+    const icon = await app.inject({ method: "GET", url: "/hud/icon.png" });
+    assert.equal(icon.statusCode, 404);
   });
 });
 
@@ -558,5 +585,117 @@ describe("browser HUD Delete and Dismiss buttons", () => {
     const remote = await open("0.0.0.0", removable());
     const response = await remote.inject({ method: "DELETE", url: "/api/v1/tasks/task-1" });
     assert.equal(response.statusCode, 401);
+  });
+});
+
+describe("NOLAN's ElevenLabs voice on the HUD", () => {
+  it("lets the page play blob audio and nothing else new", async () => {
+    const app = await open("127.0.0.1");
+    const response = await app.inject({ method: "GET", url: "/hud" });
+    const csp = String(response.headers["content-security-policy"]);
+    assert.match(csp, /media-src blob:/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /default-src 'none'/);
+  });
+
+  it("answers 503 with no voice configured, so the page keeps the browser voice", async () => {
+    const saved = {
+      key: process.env.ELEVENLABS_API_KEY,
+      voice: process.env.JARVIS_ELEVENLABS_VOICE_ID,
+    };
+    delete process.env.ELEVENLABS_API_KEY;
+    delete process.env.JARVIS_ELEVENLABS_VOICE_ID;
+    try {
+      const app = await open("127.0.0.1");
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/hud/speech",
+        payload: { text: "Hello" },
+      });
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.json().title, "Speech Unavailable");
+    } finally {
+      if (saved.key !== undefined) process.env.ELEVENLABS_API_KEY = saved.key;
+      if (saved.voice !== undefined) process.env.JARVIS_ELEVENLABS_VOICE_ID = saved.voice;
+    }
+  });
+
+  it("is not served without a token off a loopback bind", async () => {
+    const remote = await open("0.0.0.0");
+    const response = await remote.inject({
+      method: "POST",
+      url: "/api/v1/hud/speech",
+      payload: { text: "Hello" },
+    });
+    assert.equal(response.statusCode, 401);
+  });
+});
+
+describe("Tailscale Serve in front of the loopback HUD (#306)", () => {
+  // What Tailscale Serve adds when it proxies a signed-in tailnet user (probed live, 5 Dec 2026).
+  const viaServe = {
+    host: "jarvis-host.example.ts.net:9443",
+    "x-forwarded-for": "100.64.0.7",
+    "x-forwarded-host": "jarvis-host.example.ts.net:9443",
+    "x-forwarded-proto": "https",
+    "tailscale-headers-info": "https://tailscale.com/s/serve-headers",
+  };
+  const owner = { ...viaServe, "tailscale-user-login": "Owner@github" };
+
+  it("leaves direct loopback requests unchanged", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const page = await app.inject({ method: "GET", url: "/hud" });
+    assert.equal(page.statusCode, 200);
+  });
+
+  it("lets a signed-in tailnet owner use the HUD and its buttons", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const page = await app.inject({ method: "GET", url: "/hud", headers: owner });
+    assert.equal(page.statusCode, 200);
+    const snapshot = await app.inject({
+      method: "GET",
+      url: "/api/v1/hud/snapshot",
+      headers: owner,
+    });
+    assert.equal(snapshot.statusCode, 200);
+  });
+
+  it("refuses proxied requests with no Tailscale login, such as Funnel", async () => {
+    const app = await open("127.0.0.1");
+    for (const url of ["/hud", "/api/v1/hud/snapshot", "/healthz"]) {
+      const response = await app.inject({ method: "GET", url, headers: viaServe });
+      assert.equal(response.statusCode, 403, url);
+      assert.equal(response.json().type, "urn:jarvis:problem:tailnet-anonymous-proxied");
+    }
+    const write = await app.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: { ...viaServe, origin: "https://jarvis-host.example.ts.net:9443" },
+      payload: { title: "Injected", category: "General" },
+    });
+    assert.equal(write.statusCode, 403);
+  });
+
+  it("refuses a tailnet login that is not an owner", async () => {
+    const app = await open("127.0.0.1", persistence(), null, new Set(["owner@github"]));
+    const response = await app.inject({
+      method: "GET",
+      url: "/hud",
+      headers: { ...viaServe, "tailscale-user-login": "guest@github" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().type, "urn:jarvis:problem:tailnet-not-owner");
+  });
+
+  it("refuses an empty or repeated login header", async () => {
+    const app = await open("127.0.0.1");
+    for (const login of ["", ["a@github", "b@github"]]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/hud",
+        headers: { ...viaServe, "tailscale-user-login": login },
+      });
+      assert.equal(response.statusCode, 403);
+    }
   });
 });

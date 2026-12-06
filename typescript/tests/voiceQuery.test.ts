@@ -377,7 +377,7 @@ describe("authoritative voice queries", () => {
     assert.deepEqual(result, { status: "unavailable", reason: "Enquiry records are unavailable." });
   });
 
-  it("keeps quote follow-up unavailable until the governed owner-wide read exists", async () => {
+  it("keeps quote follow-up unavailable without the lifecycle register, never reading the flat file", async () => {
     let reads = 0;
     const result = await ask(
       sources({
@@ -394,7 +394,7 @@ describe("authoritative voice queries", () => {
     assert.deepEqual(result, {
       status: "unavailable",
       reason:
-        "Quote follow-up is unavailable: no owner-wide governed sent-quote read (lifecycle delivery ledger) is connected. The daily-brief quote file is not that register.",
+        "Quote follow-up is unavailable: the quote lifecycle register is not connected. The daily-brief quote file is not that register.",
     });
   });
 
@@ -412,7 +412,7 @@ describe("authoritative voice queries", () => {
       assert.deepEqual(result, {
         status: "unavailable",
         reason:
-          "Quote follow-up is unavailable: no owner-wide governed sent-quote read (lifecycle delivery ledger) is connected. The daily-brief quote file is not that register.",
+          "Quote follow-up is unavailable: the quote lifecycle register is not connected. The daily-brief quote file is not that register.",
       });
       if (result.status === "unavailable") {
         assert.doesNotMatch(result.reason, /no quotes awaiting a response/i);

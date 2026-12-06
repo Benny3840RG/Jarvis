@@ -28,7 +28,7 @@ import { findLatestDevelopmentEvidence } from "./developmentEvidence.js";
 import { evaluateOmegaCompletion } from "../src/omega/policy.js";
 import type { OmegaCompletionInput } from "../src/omega/policy.js";
 import { resolveTrustedModelProfile } from "../src/development/modelResourceGovernance.js";
-import { consumeModelInvocationBudget } from "./rateLimits.js";
+import { consumeModelInvocationBudget, readModelInvocationUsage } from "./rateLimits.js";
 import { collectBounded, requireOwner } from "./authHelpers.js";
 import {
   developmentActorRefValidator,
@@ -45,6 +45,7 @@ import {
   liveWorkSnapshotValidator,
 } from "./developmentValidators.js";
 import type { Doc } from "./_generated/dataModel.js";
+import { callerTime } from "./callerTime.js";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server.js";
 
 const DEVELOPMENT_REDUCER_VERSION = "DevelopmentReducer/v1";
@@ -625,9 +626,10 @@ function liveWorkEvidenceIds(ids: readonly string[]): string[] {
  * lease token.
  */
 export const liveWork = query({
-  args: { serviceToken: v.string() },
+  args: { serviceToken: v.string(), now: v.number() },
   returns: v.union(liveWorkSnapshotValidator, v.null()),
   handler: async (ctx, args) => {
+    const now = callerTime(args.now);
     const ownerId = requireOwner(args.serviceToken);
     const subjects = await collectBounded(
       ctx.db
@@ -688,7 +690,7 @@ export const liveWork = query({
 
     const omegaReadiness = omega
       ? evaluateOmegaCompletion({
-          ...(await deriveOmegaCompletionInput(ctx, omega, Date.now())),
+          ...(await deriveOmegaCompletionInput(ctx, omega, now)),
           residualUncertainty: Number.NaN,
         })
       : { allowed: false, failures: ["omega-mission-not-linked"] };
@@ -734,7 +736,7 @@ export const liveWork = query({
             leaseExpiresAt: workerStepDoc.leaseExpiresAt ?? null,
           }
         : null,
-      generatedAt: new Date().toISOString(),
+      generatedAt: new Date(now).toISOString(),
     };
   },
 });
@@ -757,6 +759,23 @@ export const listPage = query({
       .paginate(args.paginationOpts);
     return { page, isDone, continueCursor };
   },
+});
+
+/**
+ * Settings → Limits: the model-invocation budget per trusted provider (calls
+ * used in the current window and its cap). Read-only; consumes nothing.
+ */
+export const modelInvocationUsage = query({
+  args: { serviceToken: v.string() },
+  returns: v.array(
+    v.object({
+      provider: v.string(),
+      used: v.number(),
+      limit: v.number(),
+      periodMs: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => readModelInvocationUsage(ctx, requireOwner(args.serviceToken)),
 });
 
 export const listEvents = query({

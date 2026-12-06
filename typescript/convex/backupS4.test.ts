@@ -265,9 +265,17 @@ const fixtures = {
 it("captures every S4 table including empty tables and rejects the wrong credential", async () => {
   const t = convexTest(schema, modules);
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: "wrong", approvalToken }),
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: "wrong",
+      approvalToken,
+    }),
   ).rejects.toThrow(/unauthorized/i);
-  const result = await t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken });
+  const result = await t.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken: token,
+    approvalToken,
+  });
   expect(result.tableCounts.map((entry: { table: string }) => entry.table)).toEqual(S4_TABLES);
   expect(result.totalRows).toBe(0);
   expect(result.restoreVerified).toBe(false);
@@ -285,7 +293,11 @@ it("preserves all source fields and identities, excludes foreign owners in every
   const snapshot = () =>
     t.run(async (ctx) => Promise.all(S4_TABLES.map((table) => ctx.db.query(table).collect())));
   const before = await snapshot();
-  const result = await t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken });
+  const result = await t.query(anyApi.backupS4.capture, {
+    capturedAt: Date.now(),
+    serviceToken: token,
+    approvalToken,
+  });
   const payload = jsonToConvex(JSON.parse(result.payloadJson)) as {
     tables: { table: string; documents: Value[] }[];
   };
@@ -306,13 +318,23 @@ it("refuses table overflow rather than returning an incomplete capture", async (
       await ctx.db.insert("auditEvents", { ...fixtures.auditEvents, ownerId: "jarvis-cli" });
   });
   expect(
-    (await t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken })).totalRows,
+    (
+      await t.query(anyApi.backupS4.capture, {
+        capturedAt: Date.now(),
+        serviceToken: token,
+        approvalToken,
+      })
+    ).totalRows,
   ).toBe(1000);
   await t.run((ctx) =>
     ctx.db.insert("auditEvents", { ...fixtures.auditEvents, ownerId: "jarvis-cli" }),
   );
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken }),
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: token,
+      approvalToken,
+    }),
   ).rejects.toThrow(/bounded read limit/);
 });
 
@@ -322,7 +344,11 @@ it("refuses payload byte overflow without truncation", async () => {
     ctx.db.insert("notes", { ...fixtures.notes, ownerId: "jarvis-cli", body: "é".repeat(270000) }),
   );
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken }),
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: token,
+      approvalToken,
+    }),
   ).rejects.toThrow(/byte limit/);
 });
 
@@ -373,7 +399,13 @@ it("enforces the aggregate row boundary across owner-scoped tables", async () =>
     }
   });
   expect(
-    (await t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken })).totalRows,
+    (
+      await t.query(anyApi.backupS4.capture, {
+        capturedAt: Date.now(),
+        serviceToken: token,
+        approvalToken,
+      })
+    ).totalRows,
   ).toBe(2000);
   await t.run((ctx) =>
     ctx.db.insert("developmentSubjects", {
@@ -382,7 +414,11 @@ it("enforces the aggregate row boundary across owner-scoped tables", async () =>
     }),
   );
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken }),
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: token,
+      approvalToken,
+    }),
   ).rejects.toThrow(/total row limit/);
 });
 
@@ -401,13 +437,23 @@ it("denies sensitive export without independent operator approval", async () => 
       ownerId: "jarvis-cli",
     }),
   );
-  await expect(t.query(anyApi.backupS4.capture, { serviceToken: token })).rejects.toThrow();
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken: "wrong" }),
+    t.query(anyApi.backupS4.capture, { capturedAt: Date.now(), serviceToken: token }),
+  ).rejects.toThrow();
+  await expect(
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: token,
+      approvalToken: "wrong",
+    }),
   ).rejects.toThrow("Unauthorized");
   vi.stubEnv("JARVIS_APPROVAL_TOKEN", token);
   await expect(
-    t.query(anyApi.backupS4.capture, { serviceToken: token, approvalToken: token }),
+    t.query(anyApi.backupS4.capture, {
+      capturedAt: Date.now(),
+      serviceToken: token,
+      approvalToken: token,
+    }),
   ).rejects.toThrow("must be distinct");
   expect(await t.run((ctx) => ctx.db.query("externalReconciliations").collect())).toHaveLength(1);
 });

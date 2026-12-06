@@ -72,3 +72,51 @@
       }
       .row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
       .remove-button.armed { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }
+      /* Live Work with nothing in flight: one clear card instead of a wall of
+         empty pipeline nodes that all repeat the same message. */
+      #view-livework.lw-quiet .livework-view { grid-template-areas: "mission mission"; grid-template-rows: auto; align-content: start; }
+      #view-livework.lw-quiet .livework-view > .panel:not(:first-child) { display: none; }
+      #livework-open-missions:empty { display: none; }
+      #livework-open-missions { margin-top: 10px; }
+      @media (max-width: 760px) {
+        /* Operations on a phone: an empty list is just its header (the count
+           already says 0), and empty panels sink below the ones with content. */
+        .operations-view > .list-panel:has(> .compact-list > .empty:only-child) { order: 2; }
+        .operations-view > .list-panel:has(> .compact-list > .empty:only-child) > .compact-list { display: none; }
+        /* The quote inspector only appears once a quote is picked from the register. */
+        .operations-view > .quote-detail-panel:has(#quote-detail-state.idle) { display: none; }
+      }
+      /* The mission card's text sat flush against (and clipped by) the panel edge. */
+      #view-livework .livework-view > .panel:first-child > :not(.panel-header) { margin-inline: 14px; }
+      /* Limits NOW chip follows the worst enforced limit. */
+      .limits-now[data-state="WARN"] { border-color: var(--brass, #d7a15f); color: var(--brass, #d7a15f); }
+      .limits-now[data-state="STOPPED"] { border-color: var(--danger, #a33b32); color: #fff; background: var(--danger, #a33b32); }
+
+      /* AUX TELEMETRY: live host readings. The lamp and check follow each reading's state. */
+      .aux-row .aux-text { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; min-width: 0; font-size: 10px; letter-spacing: 0.08em; line-height: 1.1; }
+      .aux-row .aux-text > span { color: rgba(214, 196, 160, 0.72); }
+      .aux-row .aux-text > b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none; }
+      .aux-row[data-state="unknown"] .slot { opacity: 0.35; box-shadow: none; }
+      .aux-row[data-state="unknown"] .aux-text > b { color: rgba(214, 196, 160, 0.55); }
+      /* Reading values: room for the glyphs so the 10px text is never cut at its top or bottom. */
+      .src-rows { padding-top: 2px; }
+      .aux-rows .aux-text { line-height: 1.35; }
+      .aux-rows .aux-text > b { padding: 1px 1px 1px 0; line-height: 1.5; }
+      .aux-row[data-state="ok"] .check { background: rgba(120, 220, 140, 0.75); border-color: rgba(140, 230, 160, 0.9); }
+      .aux-row[data-state="warn"] .slot { background: radial-gradient(circle at 35% 30%, #ffd27a, #8a5a10 70%); box-shadow: 0 0 6px rgba(255, 190, 60, 0.7); }
+      .aux-row[data-state="warn"] .aux-text > b { color: #ffc65a; }
+      .aux-row[data-state="bad"] .slot { background: radial-gradient(circle at 35% 30%, #ff7a6a, #7a1010 70%); box-shadow: 0 0 6px rgba(255, 60, 40, 0.8); }
+      .aux-row[data-state="bad"] .aux-text > b { color: #ff6a5a; }
+      /* Quote follow-up (2 Dec 2026): a button that opens Operations; due and expiring register rows read amber. */
+      button.today-quotes { width: 100%; font: inherit; text-align: left; cursor: pointer; }
+      .compact-row[data-follow-up="due"] small, .compact-row[data-follow-up="expiring"] small { color: #ffc65a; }
+      /* Quote inspector "Mark as sent" (2 Dec 2026). */
+      .quote-send { display: grid; gap: 6px; margin: 8px 0 4px; }
+      .quote-send-status { margin: 0; color: var(--muted); font-size: 12px; }
+      .quote-send-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+      .quote-send-form label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); min-width: 0; }
+      .quote-send-form input { min-width: 0; width: 150px; padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(255, 196, 130, 0.35); background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; font-size: 12px; }
+      .quote-outcome { display: flex; gap: 6px; }
+      /* The quote number never gives way to the status text (end-to-end check, 2 Dec 2026). */
+      .quote-pipeline-button strong { flex: 0 0 auto; white-space: nowrap; }
+      .quote-pipeline-button small { min-width: 0; text-align: right; }

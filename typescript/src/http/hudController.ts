@@ -1,4 +1,16 @@
-import { Controller, Get, Header, Inject, Optional, Res } from "@nestjs/common";
+import { readFileSync } from "node:fs";
+
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Optional,
+  Post,
+  Res,
+} from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 
 import type { ToolActionService } from "../actions/toolActions.js";
@@ -15,7 +27,24 @@ import type { QuoteDeliveryRepository } from "../quotes/quoteDeliveryRepository.
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
 import type { CredentialsRuntime } from "../settings/credentialsStatus.js";
 import type { HttpAppConfig } from "./config.js";
+import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
+import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import { createElevenLabsSpeechFromEnv, type NolanSpeech } from "../voice/elevenLabsSpeech.js";
+import { guardedGitHubFetch } from "../development/githubReadEgress.js";
+import {
+  cachedReader,
+  DEVELOPMENT_STATUS_TTL_MS,
+  HUD_GITHUB_REPOSITORY,
+  createGitHubReadCache,
+  readDevelopmentStatus,
+} from "./developmentStatus.js";
+import { nodeHostTelemetryDeps, readHostTelemetry } from "./hostTelemetry.js";
+import {
+  NETWORK_TELEMETRY_TTL_MS,
+  nodeNetworkTelemetryDeps,
+  readNetworkTelemetry,
+} from "./networkTelemetry.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { PublicRoute } from "./publicRoute.js";
 import { SystemStatusService } from "./systemStatusService.js";
@@ -25,6 +54,7 @@ import {
   HTTP_ASSET_STORE,
   HTTP_CREDENTIALS,
   HTTP_DEVELOPMENT_LIVE_WORK,
+  HTTP_LIMITS,
   HTTP_ENQUIRY_STORE,
   HTTP_ERRAND_STORE,
   HTTP_INVOICE_STORE,
@@ -38,9 +68,16 @@ import {
 import { bundleHud } from "../mcp/hud/bundle.mjs";
 
 const HUD_HTML = bundleHud();
+// The iPhone Home Screen icon (owner request, 5 Dec 2026). Read once at start-up.
+const HUD_ICON = readFileSync(new URL("../mcp/assets/nolan-icon.png", import.meta.url));
 
+// media-src blob: lets the page play NOLAN's ElevenLabs reply, fetched same-origin and played from a blob URL.
 const HUD_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: 'self'; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: 'self'; font-src data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+function speechProblem(status: number, slug: string, detail: string): JarvisProblem {
+  return new JarvisProblem(status, slug, "Speech Unavailable", detail);
+}
 
 function loopbackOnly(): JarvisProblem {
   return new JarvisProblem(
@@ -53,6 +90,25 @@ function loopbackOnly(): JarvisProblem {
 
 @Controller()
 export class HudController {
+  /** Cached per controller: GitHub is read at most every 5 minutes, the network every 15 s. */
+  private readonly githubReadCache = createGitHubReadCache();
+  private readonly developmentStatus = cachedReader(
+    () =>
+      readDevelopmentStatus({
+        // Same egress guard as the GitHub read plane: fixed api.github.com origin, no redirects.
+        fetch: (url, init) => guardedGitHubFetch(globalThis.fetch, url, init),
+        repository: HUD_GITHUB_REPOSITORY,
+        sourceVersion: this.config.sourceVersion,
+        now: () => new Date(),
+        cache: this.githubReadCache,
+      }),
+    DEVELOPMENT_STATUS_TTL_MS,
+  );
+  private readonly networkTelemetry = cachedReader(
+    () => readNetworkTelemetry(nodeNetworkTelemetryDeps()),
+    NETWORK_TELEMETRY_TTL_MS,
+  );
+
   constructor(
     @Inject(HTTP_CREDENTIALS) private readonly credentials: CredentialsRuntime,
     @Inject(SystemStatusService) private readonly status: SystemStatusService,
@@ -73,6 +129,9 @@ export class HudController {
     @Optional()
     @Inject(HTTP_TOOL_ACTIONS)
     private readonly toolActions?: ToolActionService | null,
+    @Optional()
+    @Inject(HTTP_LIMITS)
+    private readonly limits?: LimitsReader,
   ) {}
 
   @PublicRoute()
@@ -84,6 +143,17 @@ export class HudController {
     reply.header("Cache-Control", "no-store");
     reply.header("Content-Security-Policy", HUD_CSP);
     return HUD_HTML;
+  }
+
+  @PublicRoute()
+  @Get("hud/icon.png")
+  @Header("Referrer-Policy", "no-referrer")
+  icon(@Res({ passthrough: true }) reply: FastifyReply): Buffer {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    reply.header("Content-Type", "image/png");
+    reply.header("Cache-Control", "public, max-age=86400");
+    reply.header("X-Content-Type-Options", "nosniff");
+    return HUD_ICON;
   }
 
   @PublicRoute()
@@ -108,6 +178,51 @@ export class HudController {
       liveWork: this.liveWork,
       credentials: this.credentials,
       toolActions: this.toolActions ?? null,
+      limits: this.limits ?? null,
+      host: () => readHostTelemetry(nodeHostTelemetryDeps()),
+      development: this.developmentStatus,
+      network: this.networkTelemetry,
     });
+  }
+
+  /** ElevenLabs voice for NOLAN; null when no key or voice id is configured. */
+  private readonly speech: NolanSpeech | null = createElevenLabsSpeechFromEnv();
+
+  /**
+   * NOLAN's spoken reply as MP3, in the configured ElevenLabs voice (owner
+   * request, 2 Dec 2026). The HUD posts the text it is about to speak; with no
+   * voice configured this answers 503 and the page keeps the browser voice.
+   * Loopback and same-origin only, like the HUD's other buttons.
+   */
+  @LocalLoopbackRoute()
+  @Post("api/v1/hud/speech")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async speak(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<Buffer> {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    if (!this.speech) {
+      throw speechProblem(503, "speech-not-configured", "No ElevenLabs voice is configured.");
+    }
+    const text =
+      body && typeof body === "object" && typeof (body as { text?: unknown }).text === "string"
+        ? (body as { text: string }).text
+        : null;
+    if (text === null) throw speechProblem(400, "invalid-speech-request", "Send { text }.");
+    const result = await this.speech.synthesize(text);
+    if (!result.ok) {
+      if (result.reason === "empty" || result.reason === "too-long") {
+        throw speechProblem(400, "invalid-speech-request", `The text is ${result.reason}.`);
+      }
+      if (result.reason === "rate-limited") {
+        throw speechProblem(429, "speech-rate-limited", "The hourly speech limit is reached.");
+      }
+      throw speechProblem(502, "speech-provider-failed", "ElevenLabs did not return audio.");
+    }
+    reply.header("Content-Type", result.contentType);
+    reply.header("X-Nolan-Voice", "elevenlabs");
+    return result.audio;
   }
 }

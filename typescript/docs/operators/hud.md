@@ -76,6 +76,30 @@ add a parallel Home or Business view that reads a second way.
 The primary action stays **clear task**. The concept's "Start" button is not a
 Jarvis operation, so it is not on the board.
 
+## Quote follow-up and "Mark as sent"
+
+Quotes are chased 7 days after they were sent (owner decision, 2 Dec 2026).
+The Operations register shows when each open quote was sent (`CHASE · SENT 9 D
+AGO` in amber once due, `EXPIRES 5 DEC` within 7 days, or `NOT SENT`), and Today
+shows "N quotes to chase" only when some are due.
+
+A quote sent outside Jarvis (from Outlook, by hand) is recorded in the quote
+inspector: open the quote, enter who it went to and the day, and press **Mark
+as sent**. This calls `POST /api/v1/quotes/{quoteId}/revisions/{revision}/sent`
+(loopback, same-origin) and stores an `externalSend` record on the finalized,
+open revision. It sends nothing. **Clear hand-marked send** removes it
+(`DELETE` on the same path). A hand-marked send counts as sent for follow-up
+and the brief, is labelled as recorded by hand, and never changes Jarvis's own
+delivery receipts. It is not carried onto a new revision. The control appears
+only on the browser HUD (`/hud`), not in the MCP preview.
+
+The inspector also has **Accepted** and **Declined** for an open, finalized
+quote. They record the outcome through `POST
+/api/v1/quotes/{quoteId}/commercial-outcome` (now also loopback same-origin),
+which closes the quote's follow-up. **Reopen quote** puts an accepted or
+declined quote back to open (`POST …/commercial-outcome/reopen`); an expired
+quote stays expired.
+
 ## Owner decision queue
 
 The Approvals panel in Systems links to `/settings/owner-decisions`, the
@@ -89,18 +113,49 @@ There is one limits NOW chip, `#limits-now-chip`, ranked
 `STOPPED > UNKNOWN > WARN > OK > NO LIMIT`. It links to `/settings/limits` and
 is not editable. While the quota store is unread the chip stays `UNKNOWN`.
 
-Console 02 plates that have no Jarvis meter stay parked. Predictor Core draws
-task counts by category only after `tasks` arrives. Waveform Analysis has no
-signal, so the line stays flat. Host, memory, store, and link dials, System
-Load, and System Efficiency have no host meter, so the needles stay parked and
-the face stays `UNKNOWN`. Longer honesty notes sit on the control title, not
-on the plate. System Overview uses layer readiness, persistence
-reachability, and `zState` as words, not invented percents. Data List is
-`status.integrations` stages. The numeric tiles are active tasks, reminders,
-and inbox item count. Network Integrity shows `status.version`. Tactical
-Overlay lists inbox item titles and does not invent facility names. Core
-Analyzer sliders show persistence, z-state, limits, presence, and live work
-as words, with thumbs parked.
+Every Console 02 plate reads something real; a reading that has not arrived
+shows `UNKNOWN`, never a guessed value. Longer honesty notes sit on the control
+title, not on the plate.
+
+- **Predictor Core**: dated reminders and booked jobs due on each of the next
+  7 days, plus overdue.
+- **Waveform Analysis**: NOLAN's response time over 10 minutes (`/healthz`
+  every 15 s on `/hud`).
+- **Stability Monitor**: HOST, BRAIN, STORE and LINK needles from the live status.
+- **System Load**: host CPU, the 1-minute load average across cores.
+- **System Efficiency**: tasks cleared out of all tasks.
+- **System Overview**: layer readiness, persistence reachability and `zState`,
+  as words rather than invented percents.
+- **Data List**: one row per source the HUD reads (store, tasks, reminders,
+  quotes, inbox, activity, approvals), with whether its last read worked and how
+  fresh it is. A last LIVE FEEDS row reports whether the cached GitHub, network
+  and host readings are fresh (amber after 15 min, 90 s and 90 s). Snapshot rows
+  turn amber once the snapshot is older than 45 s, and red means the read failed.
+  A source this view does not carry reads "not read here".
+- **Tiles**: active tasks, reminders and inbox item count.
+- **Network Integrity**: internet (TCP connect to `1.1.1.1:443`), Convex (TCP
+  connect to the `CONVEX_URL` host), Wi-Fi quality and signal
+  (`/proc/net/wireless`), LAN address and gateway (default route), and
+  Tailscale. These are read on the host at most every 15 s.
+- **Dev Status**: the running commit (`JARVIS_SOURCE_VERSION`) against GitHub
+  `main`, plus CI on `main`, open pull requests, Live Work and the last merge.
+  These come from unauthenticated read-only GETs on fixed paths of the public
+  repository. They go through the GitHub read plane's egress guard
+  (`guardedGitHubFetch`: `api.github.com:443` only, redirects refused) and are
+  cached for 5 minutes. No credential is used. GitHub allows 60 unauthenticated
+  calls an hour per address, shared with anything else on the same connection,
+  so repeat reads send `If-None-Match` and reuse the cached body on a `304`,
+  which GitHub does not count. If the limit is still spent, the plate says
+  "GitHub rate limit, back <time>" and no call is made until GitHub's reset time.
+- **AUX Telemetry**: temperature, fan, memory, disk, power and uptime from
+  `/proc` and `/sys`. A sensor the host lacks reads `no sensor`.
+- **Tactical Overlay**: inbox item titles; it does not invent facility names.
+- **Core Analyzer**: persistence, z-state, limits, presence and Live Work, as
+  words, with the slider thumbs parked.
+
+Host, network and development readings ride only on the loopback
+`GET /api/v1/hud/snapshot` (`host`, `network`, `development`). The MCP
+dashboard omits them.
 
 The instrument backdrop is separate. `deriveBackdropSeverity` uses the same
 rank on readings that actually arrived:

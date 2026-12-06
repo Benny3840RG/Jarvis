@@ -103,10 +103,11 @@ describe("voice command catalog", () => {
     }
   });
 
-  it("describes quote follow-up as unavailable until the governed sent-quote read exists", () => {
+  it("describes quote follow-up as read from the lifecycle register and its receipts", () => {
     const command = VOICE_COMMANDS.find((entry) => entry.id === "client.quote-follow-up");
     assert.ok(command);
-    assert.match(command.summary, /lifecycle delivery ledger/i);
+    assert.match(command.summary, /quote lifecycle register and its delivery receipts/i);
+    assert.match(command.summary, /7 days/);
     assert.doesNotMatch(command.summary, /daily brief marks/i);
   });
 

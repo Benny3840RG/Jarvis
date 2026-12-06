@@ -407,6 +407,8 @@ const inboxItemSchema = z.object({
     "reminder-due-soon",
     "maintenance-overdue",
     "maintenance-due-soon",
+    "quote-follow-up-due",
+    "quote-expiring",
   ]),
   severity: z.enum(["critical", "high", "elevated", "normal", "informational"]),
   title: z.string(),
@@ -482,6 +484,7 @@ const liveWorkPipelineSchema = z.object({
   ),
   completionLabel: z.string(),
   omegaReadiness: z.object({ allowed: z.boolean(), failures: z.array(z.string()) }),
+  readinessSummary: z.array(z.string()).optional(),
   subjectVersion: z.number().nullable(),
   orchestrationRunId: z.string().nullable(),
   orchestrationNodeId: z.string().nullable(),
@@ -516,7 +519,20 @@ const liveWorkPipelineSchema = z.object({
 
 const liveWorkResultSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("available"), pipeline: liveWorkPipelineSchema.nullable() }),
-  z.object({ status: z.literal("unavailable"), reason: z.string() }),
+  z.object({
+    status: z.literal("unavailable"),
+    reason: z.string(),
+    openMissions: z
+      .array(
+        z.object({
+          subjectId: z.string(),
+          label: z.string(),
+          state: z.string(),
+          updatedAt: z.string(),
+        }),
+      )
+      .optional(),
+  }),
 ]);
 
 const layerSchema = z.object({
