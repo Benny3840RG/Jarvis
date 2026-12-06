@@ -3,6 +3,8 @@
          Desktop never sees the phone-only controls; on a phone the section rail
          becomes a bottom bar with the microphone in the middle. */
       .phone-mic, .phone-settings { display: none; }
+      /* Approvals opens its own page, so it is a link styled like the rail buttons. */
+      a.rail-button { color: inherit; text-decoration: none; }
       @media (max-width: 760px) {
         /* The desktop bezel art sits above the page and would cover the bottom bar;
            a phone screen is its own frame. */
@@ -69,6 +71,8 @@
           min-height: 48px; padding: 6px 10px; text-align: left;
         }
         body[data-console-view] .rail-more .rail-button .rail-count { display: none; }
+        body[data-console-view] .rail-more .rail-approvals .rail-count { display: inline-grid; justify-self: end; }
+        body[data-console-view] .rail-more .rail-approvals { grid-template-columns: 30px 1fr auto; }
         body[data-console-view] .rail-more .phone-settings { display: grid; }
 
         /* Thumb-sized row buttons (Done, Clear, Delete). */

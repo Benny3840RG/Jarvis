@@ -63,6 +63,8 @@ export function renderPersistencePage(provider: PersistenceProviderName): string
 <body>
   <main>
     <nav aria-label="Settings">
+      <a class="tab" href="/hud">← NOLAN HUD</a>
+      <a class="tab" href="/settings/approvals">Approvals</a>
       <span class="tab">General</span>
       <a class="tab" href="/settings/credentials">Credentials</a>
       <a class="tab" href="${escapeHtml(PERSISTENCE_BACKUP_HREF)}" aria-current="page">Persistence</a>
