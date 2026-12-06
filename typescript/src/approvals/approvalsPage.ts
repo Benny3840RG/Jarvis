@@ -178,6 +178,17 @@ const SCRIPT = `
       }
     }
     byId("load").addEventListener("click", load);
+    // Load on its own once a token is pasted (or the project key changes), so
+    // the list never looks empty just because "Load" was not pressed. A short
+    // pause lets typing finish before asking.
+    let autoLoadTimer;
+    function autoLoad() {
+      clearTimeout(autoLoadTimer);
+      if (!serviceToken.value || !projectKey.value.trim()) return;
+      autoLoadTimer = setTimeout(load, 400);
+    }
+    serviceToken.addEventListener("input", autoLoad);
+    projectKey.addEventListener("change", autoLoad);
 `;
 
 export function renderApprovalsPage(): string {
@@ -214,7 +225,7 @@ export function renderApprovalsPage(): string {
     <p class="note">Both tokens stay in these fields until you leave the page. They are not written to browser storage. NOLAN's spoken changes are staged on the <code>nolan-voice</code> project unless <code>JARVIS_VOICE_PROJECT_KEY</code> says otherwise.</p>
     <p class="note"><button id="load" type="button" style="flex:none; min-height:36px; padding:4px 12px;">Load staged actions</button> <span id="loaded"></span></p>
     <h2>Waiting for your approval</h2>
-    <div id="proposed"><p class="empty">Enter the service token and load.</p></div>
+    <div id="proposed"><p class="empty">Paste the service token to see what is waiting.</p></div>
     <h2>Approved</h2>
     <p class="note">Running an approved action that has already run returns its original result and changes nothing.</p>
     <div id="approved"></div>
