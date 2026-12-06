@@ -70,9 +70,13 @@ describe("HUD bottom bar on a phone", () => {
     assert.match(html, /document\.body\.dataset\.nolanMic = state\.recognition \? "on" : "off";/);
   });
 
-  it("opens full screen from the Home Screen", () => {
+  it("opens from the Home Screen in Safari, where speech recognition works", () => {
+    // iPhone speech recognition fails in a full-screen (standalone) Home
+    // Screen web app, so the HUD must not ask to be one.
     assert.match(html, /viewport-fit=cover/);
-    assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes" \/>/);
+    assert.doesNotMatch(html, /apple-mobile-web-app-capable/);
+    assert.doesNotMatch(html, /name="mobile-web-app-capable"/);
+    assert.match(html, /<meta name="apple-mobile-web-app-title" content="NOLAN" \/>/);
   });
 });
 
