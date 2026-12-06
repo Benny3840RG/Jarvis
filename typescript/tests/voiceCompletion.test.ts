@@ -571,7 +571,7 @@ describe("voice errand removal", () => {
   });
 });
 
-describe("voice reminder reschedule (AM-017, planned)", () => {
+describe("voice reminder reschedule (AM-017)", () => {
   // Monday 16 November 2026, 10:00 in Sydney (AEDT, UTC+11).
   const DUE = { now: Date.UTC(2026, 10, 15, 23, 0), timezone: "Australia/Sydney" };
   const FRIDAY_9AM = Date.UTC(2026, 10, 19, 22, 0);

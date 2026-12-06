@@ -35,7 +35,7 @@ export interface ControlledReminderStore {
   create(input: CreateControlledReminderInput): Promise<ControlledReminderRecord>;
   cancel(input: CancelControlledReminderInput): Promise<ControlledReminderRecord | null>;
   /**
-   * AM-017 (planned): replace one reminder's due value. Optional so stores
+   * AM-017: replace one reminder's due value. Optional so stores
    * that predate it stay valid; the reschedule executor is only registered
    * when the store provides it and AM-017 is explicitly enabled.
    */

@@ -766,7 +766,7 @@ action_families:
 
   - id: AM-017
     name: Reschedule reminder
-    lifecycle_status: planned
+    lifecycle_status: active
     owner: reminders_domain
     version: 1
     classification:

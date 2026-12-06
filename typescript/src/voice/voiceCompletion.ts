@@ -52,7 +52,7 @@ export interface VoiceCompletionResolver {
 export const VOICE_COMPLETION_UNAVAILABLE_REASON =
   "Voice completion is unavailable: no task or errand source is connected.";
 export const VOICE_RESCHEDULE_DISABLED_REASON =
-  "Rescheduling reminders by voice is not enabled yet (AM-017 is planned). Reschedule it on the HUD.";
+  "Rescheduling reminders by voice is turned off on this server. Reschedule it on the HUD.";
 export const VOICE_QUOTE_SEND_UNAVAILABLE_REASON =
   "Recording a quote send by voice is unavailable: the quote register is not connected.";
 export const VOICE_REMINDER_CANCEL_UNAVAILABLE_REASON =
