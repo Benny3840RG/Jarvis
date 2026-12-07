@@ -27,6 +27,14 @@
           add("Not shown in the photos", (draft.photoLimitations || []).map((line) => ({ text: line })));
           return sections;
         }
+        /** Says which photo could not be opened; iPhone HEIC photos get the two ways round it. */
+        function photoQuoteOpenProblem(name, type) {
+          const label = String(name || "one of those photos");
+          if (/\.hei[cf]$/i.test(label) || /^image\/hei[cf]/i.test(String(type || ""))) {
+            return `This phone could not convert "${label}", an iPhone HEIC photo. Pick it from the Photos library instead of Files, or set iPhone Settings → Camera → Formats → Most Compatible and take it again.`;
+          }
+          return `Jarvis could not open "${label}". Try a different photo (JPEG, PNG or WebP).`;
+        }
         function photoQuoteProblem(status, type) {
           const kind = String(type || "").replace(/^urn:jarvis:problem:/, "");
           if (status === 413) return "Those photos are too large together. Send fewer photos.";
@@ -53,13 +61,24 @@
           });
         }
         /** Shrinks one photo to JPEG until it fits the API's per-photo limit. The browser applies EXIF rotation. */
+        /** Opens a photo as an <img> (EXIF rotation applied); if that fails, tries the browser's bitmap decoder. */
+        async function photoQuoteOpen(file) {
+          try {
+            const image = await photoQuoteLoadImage(await photoQuoteReadFile(file));
+            return { source: image, width: image.naturalWidth, height: image.naturalHeight };
+          } catch (error) {
+            if (typeof createImageBitmap !== "function") throw error;
+            const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+            return { source: bitmap, width: bitmap.width, height: bitmap.height };
+          }
+        }
         async function photoQuoteShrink(file) {
-          const image = await photoQuoteLoadImage(await photoQuoteReadFile(file));
+          const image = await photoQuoteOpen(file);
           for (const [edge, quality] of [[1280, 0.82], [1280, 0.7], [1024, 0.7], [800, 0.65]]) {
-            const size = photoQuoteFit(image.naturalWidth, image.naturalHeight, edge);
+            const size = photoQuoteFit(image.width, image.height, edge);
             const canvas = document.createElement("canvas");
             canvas.width = size.width; canvas.height = size.height;
-            canvas.getContext("2d").drawImage(image, 0, 0, size.width, size.height);
+            canvas.getContext("2d").drawImage(image.source, 0, 0, size.width, size.height);
             const photo = photoQuoteBase64(canvas.toDataURL("image/jpeg", quality));
             if (photo && photo.data.length <= PHOTO_QUOTE_MAX_BASE64) return photo;
           }
@@ -137,7 +156,8 @@
           text(byId("photo-quote-status"), "Shrinking photos…");
           try {
             let photos;
-            try { photos = await Promise.all(files.map(photoQuoteShrink)); } catch { if (current()) text(byId("photo-quote-status"), "Jarvis could not open one of those photos. Try a different photo."); return; }
+            let failed = null;
+            try { photos = await Promise.all(files.map((file) => photoQuoteShrink(file).catch((error) => { failed = failed || file; throw error; }))); } catch { if (current()) text(byId("photo-quote-status"), photoQuoteOpenProblem(failed && failed.name, failed && failed.type)); return; }
             if (!current()) return;
             const notes = byId("photo-quote-notes").value.trim();
             text(byId("photo-quote-status"), "Looking at the photos. This can take a minute…");

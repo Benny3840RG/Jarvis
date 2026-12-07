@@ -54,6 +54,14 @@ in on the phone. Only a signed-in tailnet login gets through; set
 traffic gets 403 before any photo is analysed. The Lenovo must be on and
 running Jarvis, and both devices need internet.
 
+**iPhone HEIC photos.** The browser turns each photo into a JPEG before
+sending. If it cannot open an iPhone HEIC file (usually one picked from the
+Files app), the panel names the photo and says to pick it from the Photos
+library instead, or to set Settings → Camera → Formats → Most Compatible.
+Jarvis first opens a photo as an image and then retries with the browser's
+bitmap decoder. Which iOS versions decode HEIC either way has not been
+tested on a real iPhone.
+
 ## Workflow
 
 1. Take the photos and send them, resized on the device to about 1280 px on

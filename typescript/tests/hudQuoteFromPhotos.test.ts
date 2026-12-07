@@ -17,12 +17,13 @@ type Api = {
   photoQuoteBase64(dataUrl: string): { mediaType: string; data: string } | null;
   photoQuoteSections(draft: unknown): Section[];
   photoQuoteProblem(status: number, type: string): string;
+  photoQuoteOpenProblem(name: string, type: string): string;
 };
 
 function load(): Api {
   assert.ok(helpers, "quote-from-photos helpers not found in the bundled HUD");
   return new Function(
-    `${helpers}\nreturn { PHOTO_QUOTE_MAX_PHOTOS, PHOTO_QUOTE_MAX_BASE64, photoQuoteFit, photoQuoteBase64, photoQuoteSections, photoQuoteProblem };`,
+    `${helpers}\nreturn { PHOTO_QUOTE_MAX_PHOTOS, PHOTO_QUOTE_MAX_BASE64, photoQuoteFit, photoQuoteBase64, photoQuoteSections, photoQuoteProblem, photoQuoteOpenProblem };`,
   )() as Api;
 }
 
@@ -128,6 +129,20 @@ describe("HUD quote from photos", () => {
       api.photoQuoteProblem(503, "urn:jarvis:problem:photo-quote-timeout"),
       /try again/i,
     );
+  });
+
+  it("names the photo it could not open, with iPhone steps for HEIC", () => {
+    const api = load();
+    const heic = api.photoQuoteOpenProblem("Backfill.heic", "");
+    assert.match(heic, /Backfill\.heic/);
+    assert.match(heic, /HEIC/);
+    assert.match(heic, /Photos library/);
+    assert.match(heic, /Most Compatible/);
+    assert.match(api.photoQuoteOpenProblem("IMG_1.HEIF", ""), /HEIC/);
+    assert.match(api.photoQuoteOpenProblem("photo", "image/heic"), /HEIC/);
+    const other = api.photoQuoteOpenProblem("site.png", "image/png");
+    assert.match(other, /site\.png/);
+    assert.doesNotMatch(other, /HEIC/);
   });
 
   it("has the panel, hidden until the browser HUD shows it, with a photo picker", () => {
