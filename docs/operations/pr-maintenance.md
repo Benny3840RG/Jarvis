@@ -284,3 +284,13 @@ references; primary coverage and authorized finding locations are unchanged.
 Existing prompt/segment limits and explicit unavailable-context records still
 apply. A model's essential context request still blocks the aggregate review.
 This improvement does not itself supply a Jarvis PASS to a blocked candidate.
+
+Unavailable-context details are measured too. A detail is listed only while the
+prompt still fits within its bound. Otherwise it is counted in
+`omittedContextDetails`, which tells the reviewer that context is missing
+without giving its detail. After the first detail that does not fit, later
+details in that segment are only counted, so a near-full prompt is not
+re-rendered once per detail. Before this, a near-full segment could list rejected
+JSON references whose pointers alone pushed the prompt past 160 KiB. That
+failed preparation and blocked the whole review with no finding (PR #951, 7 Dec
+2026).
