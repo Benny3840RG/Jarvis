@@ -3,6 +3,7 @@ import type { FastifyRequest } from "fastify";
 
 import type { PhotoQuoteAnalyzer } from "../quotes/photoQuoteAnalyzer.js";
 import { parsePhotoQuoteDraftRequest, type PhotoQuoteDraft } from "../quotes/photoQuoteDraft.js";
+import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { HTTP_PHOTO_QUOTE_ANALYZER } from "./tokens.js";
 
@@ -24,6 +25,9 @@ export class PhotoQuoteDraftController {
     @Inject(HTTP_PHOTO_QUOTE_ANALYZER) private readonly analyzer: PhotoQuoteAnalyzer | null,
   ) {}
 
+  // The browser HUD's DRAFT SCOPE button posts here without a token on a
+  // loopback bind, like its other buttons (owner request, 7 Dec 2026).
+  @LocalLoopbackRoute()
   @Post()
   @HttpCode(200)
   async draft(

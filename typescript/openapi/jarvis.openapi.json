@@ -4039,8 +4039,13 @@
       "post": {
         "operationId": "draftQuoteFromPhotos",
         "summary": "Draft quote scope from job-site photos",
-        "description": "Reads 1-4 job-site photos with the configured vision provider and returns scope observations, each tied to the photo it came from, plus the fixed checklist of measurements to take on site. Read-only: no photo is stored and no quote is created. It never returns lengths, areas, quantities or prices; measured values go into createQuote. 503 when the vision provider is not configured or its output is refused or invalid.",
+        "description": "Reads 1-4 job-site photos with the configured vision provider and returns scope observations, each tied to the photo it came from, plus the fixed checklist of measurements to take on site. Read-only: no photo is stored and no quote is created. It never returns lengths, areas, quantities or prices; measured values go into createQuote. 503 when the vision provider is not configured or its output is refused or invalid. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": false,
           "annotations": {

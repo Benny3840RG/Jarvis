@@ -106,7 +106,9 @@ Operations has a **Quote from photos** panel (browser HUD only, hidden in the
 MCP preview). It sends up to 4 photos, shrunk on the device, to `POST
 /api/v1/quotes/photo-drafts`. It then shows the measure-on-site checklist first,
 followed by the photo-cited findings. It stores nothing and drafts no prices or
-measurements. See [quote-from-photos.md](./quote-from-photos.md).
+measurements. Like the HUD's other buttons it needs no token from the
+same-origin page on a loopback bind, including a phone signed in through
+Tailscale Serve. See [quote-from-photos.md](./quote-from-photos.md).
 
 ## Owner decision queue
 

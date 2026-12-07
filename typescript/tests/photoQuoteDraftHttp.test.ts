@@ -7,6 +7,7 @@ import { createJarvisHttpApp } from "../src/http/app.js";
 import type { HttpAppConfig } from "../src/http/config.js";
 import type { PersistenceProvider } from "../src/persistence/persistence.js";
 import type { PhotoQuoteAnalyzer, PhotoQuoteResult } from "../src/quotes/photoQuoteAnalyzer.js";
+import { captureCredentials } from "../src/settings/credentialsStatus.js";
 import {
   MEASUREMENT_CHECKLIST,
   type PhotoQuoteDraftRequest,
@@ -70,13 +71,34 @@ function analyzer(
   };
 }
 
-async function makeApp(photoQuoteAnalyzer: PhotoQuoteAnalyzer | null) {
+async function makeApp(
+  photoQuoteAnalyzer: PhotoQuoteAnalyzer | null,
+  httpHost?: string,
+  tailnetOwnerLogins: ReadonlySet<string> | null = null,
+) {
   const app = await createJarvisHttpApp({
+    tailnetOwnerLogins,
     persistence: forbiddenPersistence(),
     providerName: "json",
     config: CONFIG,
     logger: false,
     photoQuoteAnalyzer,
+    ...(httpHost === undefined
+      ? {}
+      : {
+          credentialsRuntime: captureCredentials({
+            serviceToken: "current-secret",
+            httpHost,
+            httpPort: 3000,
+            mcpHost: "127.0.0.1",
+            mcpPort: 8787,
+            remoteGatewayEnabled: false,
+            tlsTerminated: false,
+            oidcConfigured: false,
+            originsConfigured: false,
+            persistenceProvider: "json",
+          }),
+        }),
   });
   openApps.push(app);
   return app;
@@ -89,10 +111,15 @@ afterEach(async () => {
 const body = { photos: [{ mediaType: "image/jpeg", data: jpeg }], notes: "Front path" };
 
 describe("POST /api/v1/quotes/photo-drafts", () => {
-  it("requires authentication and never calls the analyzer without it", async () => {
+  it("requires authentication from another website and never calls the analyzer", async () => {
     const seen: PhotoQuoteDraftRequest[] = [];
     const app = await makeApp(analyzer(drafted, seen));
-    const response = await app.inject({ method: "POST", url: URL, payload: body });
+    const response = await app.inject({
+      method: "POST",
+      url: URL,
+      payload: body,
+      headers: { "sec-fetch-site": "cross-site" },
+    });
     assert.equal(response.statusCode, 401);
     assert.equal(seen.length, 0);
   });
@@ -132,5 +159,75 @@ describe("POST /api/v1/quotes/photo-drafts", () => {
     const response = await app.inject({ method: "POST", url: URL, payload: body, headers: AUTH });
     assert.equal(response.statusCode, 503);
     assert.match(response.json<{ type: string }>().type, /photo-quote-invalid-output/);
+  });
+});
+
+// The browser HUD's DRAFT SCOPE button (#949) posts without a token, like its
+// other buttons. Only the same-origin page on a loopback bind gets that.
+describe("POST /api/v1/quotes/photo-drafts from the browser HUD", () => {
+  it("drafts without a token for the same-origin HUD on a loopback bind", async () => {
+    const seen: PhotoQuoteDraftRequest[] = [];
+    const app = await makeApp(analyzer(drafted, seen), "127.0.0.1");
+    const response = await app.inject({
+      method: "POST",
+      url: URL,
+      payload: body,
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(seen.length, 1);
+  });
+
+  it("still needs the token from another website or off loopback", async () => {
+    const seen: PhotoQuoteDraftRequest[] = [];
+    const local = await makeApp(analyzer(drafted, seen), "127.0.0.1");
+    const crossSite = await local.inject({
+      method: "POST",
+      url: URL,
+      payload: body,
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(crossSite.statusCode, 401);
+    const remote = await makeApp(analyzer(drafted, seen), "0.0.0.0");
+    const offLoopback = await remote.inject({ method: "POST", url: URL, payload: body });
+    assert.equal(offLoopback.statusCode, 401);
+    assert.equal(seen.length, 0);
+  });
+});
+
+// The phone on site reaches the Lenovo's HUD through Tailscale Serve
+// (docs/deployment.md). Headers as Serve sends them (tests/hudLoopback.test.ts).
+describe("POST /api/v1/quotes/photo-drafts from a phone through Tailscale Serve", () => {
+  const viaServe = {
+    host: "jarvis-host.example.ts.net:9443",
+    origin: "https://jarvis-host.example.ts.net:9443",
+    "sec-fetch-site": "same-origin",
+    "x-forwarded-for": "100.64.0.7",
+    "x-forwarded-host": "jarvis-host.example.ts.net:9443",
+    "x-forwarded-proto": "https",
+    "tailscale-headers-info": "https://tailscale.com/s/serve-headers",
+  };
+
+  it("drafts for the signed-in owner", async () => {
+    const seen: PhotoQuoteDraftRequest[] = [];
+    const app = await makeApp(analyzer(drafted, seen), "127.0.0.1", new Set(["owner@github"]));
+    const response = await app.inject({
+      method: "POST",
+      url: URL,
+      payload: body,
+      headers: { ...viaServe, "tailscale-user-login": "Owner@github" },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(seen.length, 1);
+  });
+
+  it("refuses anyone else, and anonymous (Funnel) traffic, before the analyzer runs", async () => {
+    const seen: PhotoQuoteDraftRequest[] = [];
+    const app = await makeApp(analyzer(drafted, seen), "127.0.0.1", new Set(["owner@github"]));
+    for (const headers of [viaServe, { ...viaServe, "tailscale-user-login": "guest@github" }]) {
+      const response = await app.inject({ method: "POST", url: URL, payload: body, headers });
+      assert.equal(response.statusCode, 403);
+    }
+    assert.equal(seen.length, 0);
   });
 });

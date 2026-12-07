@@ -40,6 +40,18 @@ edge, smaller if needed to fit the limit, then shows:
 
 Nothing is saved. Reloading the page clears the draft.
 
+**Who can use it.** The HUD calls the route without a token, like its other
+buttons: on a loopback bind the same-origin HUD page needs none. A page from
+another website, or a non-loopback bind, still needs the service token (401).
+
+**From a phone on site.** Open the Lenovo's HUD through Tailscale Serve
+(`https://<lenovo>.<tailnet>.ts.net:9443/hud`; see `docs/deployment.md`,
+"Tailscale Serve in front of a loopback bind"), with the Tailscale app signed
+in on the phone. Only a signed-in tailnet login gets through; set
+`JARVIS_TAILNET_OWNER_LOGINS` to limit it to your own. Anonymous (Funnel)
+traffic gets 403 before any photo is analysed. The Lenovo must be on and
+running Jarvis, and both devices need internet.
+
 ## Workflow
 
 1. Take the photos and send them, resized on the device to about 1280 px on
