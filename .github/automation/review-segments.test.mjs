@@ -1096,3 +1096,48 @@ test("a separated documentation segment receives its referenced implementation w
   );
   assert.equal(aggregateSegments(plan, receipts).verdict, "blocked");
 });
+
+test("unavailable-context details are counted against the prompt bound, not appended past it", () => {
+  // PR #951: a near-full segment then recorded rejected JSON references whose
+  // pointers alone pushed the prompt past 160 KiB, blocking the whole review.
+  const schemas = {};
+  const refs = [];
+  for (let i = 0; i < 20; i++) {
+    schemas[`F${i}`] = { description: "f".repeat(9000) };
+    refs.push({ $ref: `#/components/schemas/F${i}` });
+  }
+  for (let i = 0; i < 7; i++) {
+    const name = `L${i}` + "n".repeat(3000);
+    schemas[name] = { description: "l".repeat(60000) };
+    refs.push({ $ref: `#/components/schemas/${name}` });
+  }
+  const doc = (summary) =>
+    JSON.stringify(
+      {
+        paths: { "/x": { get: { summary, allOf: refs } } },
+        components: { schemas },
+      },
+      null,
+      2,
+    );
+  const plan = make([
+    {
+      filename: "api.json",
+      status: "modified",
+      before: doc("before"),
+      after: doc("after"),
+    },
+  ]);
+  assert.ok(
+    plan.prompts.every((prompt) => Buffer.byteLength(prompt) <= 160 * 1024),
+  );
+  const payloads = plan.prompts.map((prompt) =>
+    JSON.parse(prompt.split("\n\n")[1]),
+  );
+  // Nothing is silently dropped: a detail that does not fit is still counted.
+  assert.ok(payloads.some((payload) => payload.omittedContextDetails > 0));
+  assert.ok(
+    payloads.every((payload) => payload.unavailableContext.length <= 16),
+  );
+  validateReviewPlan(plan);
+});

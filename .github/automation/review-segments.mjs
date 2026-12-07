@@ -195,9 +195,15 @@ export function buildReviewPlan(input) {
     const supplemental = [];
     const unavailableContext = [];
     let omittedContextDetails = 0;
+    // A detail is shown only if the prompt still fits with it; otherwise it is
+    // counted, so the reviewer is still told that context is missing.
     const unavailable = (entry) => {
-      if (unavailableContext.length < 16) unavailableContext.push(entry);
-      else omittedContextDetails++;
+      if (unavailableContext.length < 16) {
+        unavailableContext.push(entry);
+        if (Buffer.byteLength(render()) <= CONTEXT_BYTES - 2048) return;
+        unavailableContext.pop();
+      }
+      omittedContextDetails++;
     };
     const render = () =>
       `${instructions}\n\n${JSON.stringify({ manifest, manifestDigest: digest, segmentIndex: index, units, supplemental, unavailableContext, omittedContextDetails })}`;
