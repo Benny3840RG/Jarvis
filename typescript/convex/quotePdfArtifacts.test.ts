@@ -122,6 +122,53 @@ describe("durable quote PDF finalisation", () => {
     expect(afterCleanup).toEqual({ artifacts: 0, metadata: null });
   });
 
+  it("prints bank details from the deployment environment and refuses a partial set", async () => {
+    const t = harness();
+    async function reviewedQuote(number: string) {
+      const created = await t.mutation(api.quotes.create, { ...createInput(), number });
+      const reviewed = await t.mutation(api.quotes.submitForReview, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId: created.aggregate.quoteId,
+        revision: 1,
+        expectedAggregateVersion: created.aggregate.aggregateVersion,
+        expectedRevisionVersion: created.revision.revisionVersion,
+      });
+      return {
+        serviceToken: SERVICE_TOKEN,
+        quoteId: created.aggregate.quoteId,
+        revision: 1,
+        expectedAggregateVersion: reviewed.aggregate.aggregateVersion,
+        expectedRevisionVersion: reviewed.revision.revisionVersion,
+        issuer,
+        client,
+      };
+    }
+    const hex = (value: string): string =>
+      Buffer.from(value, "latin1").toString("hex").toUpperCase();
+
+    vi.stubEnv("JARVIS_QUOTE_BANK_BSB", "123-456");
+    await expect(
+      t.action(api.quoteFinalization.finalizeRevision, await reviewedQuote("BT-2026-BANK-PARTIAL")),
+    ).rejects.toThrow(/quote-pdf-payment-config-incomplete/);
+
+    vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NAME", "Example Trading");
+    vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NUMBER", "98765432");
+    const result = await t.action(
+      api.quoteFinalization.finalizeRevision,
+      await reviewedQuote("BT-2026-BANK-001"),
+    );
+    const pdf = await t.run(async (ctx) => {
+      const artifact = (await ctx.db.query("quotePdfArtifacts").collect()).find(
+        (row) => row.quoteId === result.artifact.quoteId,
+      );
+      const blob = artifact ? await ctx.storage.get(artifact.storageId) : null;
+      return blob ? Buffer.from(await blob.arrayBuffer()).toString("latin1") : "";
+    });
+    for (const value of ["BANK TRANSFER DETAILS", "Example Trading", "123-456", "98765432"]) {
+      expect(pdf).toContain(`<${hex(value)}>`);
+    }
+  });
+
   it("keeps the reviewed revision unchanged when the legacy mutation is called", async () => {
     const t = harness();
     const created = await t.mutation(api.quotes.create, createInput());

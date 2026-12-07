@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   QuotePdfError,
+  quoteDepositSplit,
+  quotePaymentDetailsFromEnv,
   renderFinalizedQuotePdf,
   type QuotePdfRenderInput,
 } from "../src/quotes/quotePdfRenderer.js";
@@ -222,12 +224,30 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    // Owner decisions, 7 Dec 2026: 30% deposit or staged payments; how to accept; terms line.
+    // Owner decisions, 7 Dec 2026: 30% deposit with the amounts worked out, no
+    // staged-payment line, numbered acceptance steps, terms line.
     const joined = text.join(" ");
-    assert.match(joined, /30% deposit/);
-    assert.match(joined, /paid in agreed stages/);
+    for (const expected of [
+      "Deposit due on acceptance (30%)",
+      "$419.10",
+      "Balance due on completion",
+      "$977.90",
+    ]) {
+      assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
+    }
+    assert.doesNotMatch(joined, /stages/);
     assert.match(joined, /TO ACCEPT THIS QUOTE/);
-    assert.match(joined, /call or text 0400 000 000/);
+    assert.match(
+      joined,
+      /Reply to this email with "I accept Quote Q-2026-001", or text it to 0400 000 000, or sign below and send us a photo\./,
+    );
+    assert.match(
+      joined,
+      /Pay the \$419\.10 deposit \(30%\)\. We will send payment details when you accept\./,
+    );
+    assert.match(joined, /We will contact you to book a start date\./);
+    assert.match(joined, /This quote is valid until 28 August 2026\./);
+    for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
     assert.match(joined, /Prices are in Australian dollars\./);
     // Brand colours: black header band and orange accents.
     assert.match(pdf, /0\.067 0\.067 0\.067 rg/);
@@ -260,8 +280,8 @@ describe("renderFinalizedQuotePdf", () => {
     const joined = drawnText(
       Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
     ).join(" ");
-    assert.match(joined, /Reply to this email to accept\./);
-    assert.doesNotMatch(joined, /call or text/);
+    assert.match(joined, /with "I accept Quote Q-2026-001", or sign below and send us a photo\./);
+    assert.doesNotMatch(joined, /text it to/);
   });
 
   it("renders multi-line notes as separate lines and still rejects other control characters", () => {
@@ -367,5 +387,116 @@ describe("renderFinalizedQuotePdf", () => {
       }
     }
     assert.match(drawnText(pdf).join(" "), /TOTAL \(INC GST\)/);
+  });
+
+  it("prints bank transfer details with the quote number as the payment reference", () => {
+    const withBank = {
+      ...input(),
+      payment: {
+        accountName: "Example Trading",
+        bsb: "123-456",
+        accountNumber: "98765432",
+        payId: "0400 000 000",
+      },
+    };
+    const text = drawnText(Buffer.from(renderFinalizedQuotePdf(withBank).bytes).toString("latin1"));
+    const joined = text.join(" ");
+    for (const expected of [
+      "BANK TRANSFER DETAILS",
+      "Account name",
+      "Example Trading",
+      "BSB",
+      "123-456",
+      "Account number",
+      "98765432",
+      "PayID",
+      "Payment reference",
+      "Quote Q-2026-001",
+    ]) {
+      assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
+    }
+    assert.match(
+      joined,
+      /Pay the \$419\.10 deposit \(30%\) using the bank details, with reference Quote Q-2026-001\./,
+    );
+    assert.doesNotMatch(joined, /We will send payment details/);
+  });
+
+  it("rejects malformed bank details instead of printing them", () => {
+    for (const payment of [
+      { accountName: "Example", bsb: "12-3456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "98AB" },
+      { accountName: "", bsb: "123-456", accountNumber: "98765432" },
+    ]) {
+      expectCode(
+        () => renderFinalizedQuotePdf({ ...input(), payment }),
+        "quote-pdf-payment-invalid",
+      );
+    }
+  });
+
+  it("splits the total into a deposit and a balance that add up exactly", () => {
+    assert.deepEqual(quoteDepositSplit(1_397), { deposit: 419.1, balance: 977.9 });
+    assert.deepEqual(quoteDepositSplit(882), { deposit: 264.6, balance: 617.4 });
+    for (const total of [0, 0.01, 0.05, 99.99, 1_234.57, 33_333.33]) {
+      const { deposit, balance } = quoteDepositSplit(total);
+      assert.equal(
+        Math.round((deposit + balance) * 100),
+        Math.round(total * 100),
+        `total ${total}`,
+      );
+    }
+  });
+
+  it("reads bank details from server settings, all or nothing", () => {
+    assert.equal(quotePaymentDetailsFromEnv({}), undefined);
+    assert.deepEqual(
+      quotePaymentDetailsFromEnv({
+        JARVIS_QUOTE_BANK_ACCOUNT_NAME: " Example Trading ",
+        JARVIS_QUOTE_BANK_BSB: "123-456",
+        JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "98765432",
+      }),
+      { accountName: "Example Trading", bsb: "123-456", accountNumber: "98765432" },
+    );
+    assert.deepEqual(
+      quotePaymentDetailsFromEnv({
+        JARVIS_QUOTE_BANK_ACCOUNT_NAME: "Example Trading",
+        JARVIS_QUOTE_BANK_BSB: "123-456",
+        JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "98765432",
+        JARVIS_QUOTE_PAYID: "0400 000 000",
+      })?.payId,
+      "0400 000 000",
+    );
+    for (const partial of [
+      { JARVIS_QUOTE_BANK_BSB: "123-456" },
+      { JARVIS_QUOTE_PAYID: "0400 000 000" },
+      { JARVIS_QUOTE_BANK_ACCOUNT_NAME: "Example", JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "1234" },
+    ]) {
+      expectCode(() => quotePaymentDetailsFromEnv(partial), "quote-pdf-payment-config-incomplete");
+    }
+  });
+
+  it("fits a typical two-line quote on one page, with or without bank details", () => {
+    const pageCount = (value: QuotePdfRenderInput): number =>
+      Number(
+        /\/Count (\d+)/.exec(
+          Buffer.from(renderFinalizedQuotePdf(value).bytes).toString("latin1"),
+        )?.[1],
+      );
+    const notes =
+      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove all green waste.\nExcludes: stump and root removal.";
+    assert.equal(pageCount(input({ notes })), 1);
+    assert.equal(
+      pageCount({
+        ...input({ notes }),
+        payment: {
+          accountName: "Example",
+          bsb: "123-456",
+          accountNumber: "98765432",
+          payId: "0400 000 000",
+        },
+      }),
+      1,
+    );
   });
 });

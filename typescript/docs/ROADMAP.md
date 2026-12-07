@@ -8,8 +8,9 @@
     - black header and footer with orange accents;
     - ex-GST lines;
     - GST, and TOTAL (INC GST) as the headline figure;
-    - fixed payment text (30% deposit or agreed stages);
-    - a "To accept this quote" box;
+    - 30% deposit and balance rows in the totals box (no staged-payment line; owner, 2026-12-07);
+    - a numbered "To accept this quote" box;
+    - a bank transfer details box beside it, read from Convex environment variables (the repository is public).
     - the terms line.
   - Money columns are right-aligned using Helvetica metrics.
   - Text wraps by width, not by character count.
@@ -17,7 +18,8 @@
 - Bug fixed: notes with a line break made the PDF fail with `quote-pdf-content-invalid`, which failed finalize. Line breaks now separate paragraphs. Other control characters are still rejected.
 - Decisions:
   - No new stored field, so there is no OpenAPI, Convex schema or backup change.
-  - Payment terms are fixed text, not per-quote data.
+  - Payment terms are fixed, not per-quote data.
+  - Bank details are deployment settings (`JARVIS_QUOTE_BANK_*`, `JARVIS_QUOTE_PAYID`): all or nothing, and never stored outside the PDF bytes.
   - `rendererVersion` stays `quote-pdf:v1`. It and the digest describe the stored bytes, which are verified by hash and never re-rendered, so old PDFs stay valid.
 - Next:
   1. Logo in the header, once the owner's logo is final.

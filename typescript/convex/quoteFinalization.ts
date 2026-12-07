@@ -2,7 +2,10 @@
 
 import { v } from "convex/values";
 
-import { renderFinalizedQuotePdf } from "../src/quotes/quotePdfRenderer.js";
+import {
+  quotePaymentDetailsFromEnv,
+  renderFinalizedQuotePdf,
+} from "../src/quotes/quotePdfRenderer.js";
 import { internal } from "./_generated/api.js";
 import type { Doc } from "./_generated/dataModel.js";
 import { action } from "./_generated/server.js";
@@ -57,6 +60,10 @@ export const finalizeRevision = action({
       issuer: args.issuer,
       client: args.client,
       generatedAt,
+      // Bank details come from this deployment's environment variables (the
+      // repository is public). They appear only inside the stored PDF bytes.
+      // eslint-disable-next-line @convex-dev/no-process-env -- Same established runtime env read as authHelpers/rateLimits; typed Convex env codegen requires a separately verified migration.
+      payment: quotePaymentDetailsFromEnv(process.env),
     });
     const exactBytes = rendered.bytes.slice();
     const storageId = await ctx.storage.store(

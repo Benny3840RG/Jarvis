@@ -44,11 +44,21 @@ export type QuotePdfParty = {
   addressLines?: string[];
 };
 
+/** Bank details printed on the quote so the client can pay the deposit. */
+export type QuotePdfPaymentDetails = {
+  accountName: string;
+  bsb: string;
+  accountNumber: string;
+  payId?: string;
+};
+
 export type QuotePdfRenderInput = {
   snapshot: QuoteSnapshot;
   issuer: QuotePdfParty;
   client: QuotePdfParty;
   generatedAt: string;
+  /** Omitted: the quote says payment details are sent when the client accepts. */
+  payment?: QuotePdfPaymentDetails;
 };
 
 export type QuotePdfArtifact = {
@@ -125,6 +135,55 @@ function validateParty(party: QuotePdfParty): void {
   validateText(party.phone, 60);
   if ((party.addressLines?.length ?? 0) > 8) fail("quote-pdf-limit-exceeded");
   for (const line of party.addressLines ?? []) validateText(line, 160);
+}
+
+const PAYMENT_ENV = {
+  accountName: "JARVIS_QUOTE_BANK_ACCOUNT_NAME",
+  bsb: "JARVIS_QUOTE_BANK_BSB",
+  accountNumber: "JARVIS_QUOTE_BANK_ACCOUNT_NUMBER",
+  payId: "JARVIS_QUOTE_PAYID",
+} as const;
+
+/**
+ * Bank details for quotes come from server settings, never from the repository
+ * (it is public). None set: no bank details are printed. Some but not all of
+ * name, BSB and account number set: fail, so a half-configured server never
+ * prints partial bank details.
+ */
+export function quotePaymentDetailsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): QuotePdfPaymentDetails | undefined {
+  const read = (key: string): string | undefined => env[key]?.trim() || undefined;
+  const accountName = read(PAYMENT_ENV.accountName);
+  const bsb = read(PAYMENT_ENV.bsb);
+  const accountNumber = read(PAYMENT_ENV.accountNumber);
+  const payId = read(PAYMENT_ENV.payId);
+  if (!accountName && !bsb && !accountNumber && !payId) return undefined;
+  if (!accountName || !bsb || !accountNumber) fail("quote-pdf-payment-config-incomplete");
+  return { accountName, bsb, accountNumber, ...(payId ? { payId } : {}) };
+}
+
+function validatePayment(payment: QuotePdfPaymentDetails | undefined): void {
+  if (payment === undefined) return;
+  const valid =
+    typeof payment.accountName === "string" &&
+    payment.accountName.trim().length > 0 &&
+    payment.accountName.length <= 80 &&
+    /^\d{3}-?\d{3}$/u.test(payment.bsb) &&
+    /^\d[\d ]{3,18}$/u.test(payment.accountNumber) &&
+    (payment.payId === undefined || (payment.payId.trim() !== "" && payment.payId.length <= 80));
+  if (!valid) fail("quote-pdf-payment-invalid");
+  windows1252Bytes(payment.accountName);
+  if (payment.payId !== undefined) windows1252Bytes(payment.payId);
+}
+
+/** Owner decision, 7 Dec 2026: a 30% deposit on acceptance, balance on completion. */
+const DEPOSIT_RATE = 0.3;
+
+/** Splits a total into the 30% deposit and the balance; the two add up to the total exactly. */
+export function quoteDepositSplit(total: number): { deposit: number; balance: number } {
+  const deposit = roundMoney(total * DEPOSIT_RATE);
+  return { deposit, balance: roundMoney(total - deposit) };
 }
 
 function validateSnapshot(snapshot: QuoteSnapshot): void {
@@ -229,9 +288,6 @@ const MONTHS = [
   "December",
 ];
 
-/** Owner decision, 7 Dec 2026: a 30% deposit, or staged payments for larger jobs. */
-const PAYMENT_TERMS =
-  "A 30% deposit is payable on acceptance, with the balance on completion. Larger jobs can be paid in agreed stages instead.";
 const PRICE_TERMS =
   "Prices are in Australian dollars. Work is carried out as described above; anything outside the scope is quoted separately before it is done.";
 
@@ -390,6 +446,43 @@ function pdfDate(iso: string): string {
   )}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
 }
 
+type BoxRow = { label: string; value: string; strong?: boolean };
+
+function boxRowLines(row: BoxRow, width: number): string[] {
+  const valueWidth = width - 20 - textWidth(row.label, 8.5) - 10;
+  return wrap(row.value, Math.max(60, valueWidth), 9, "F2");
+}
+
+function rowBoxHeight(rows: readonly BoxRow[], width: number): number {
+  return 26 + rows.reduce((sum, row) => sum + 8 + boxRowLines(row, width).length * 11, 0) + 4;
+}
+
+/** A titled box of label/value rows, as on the owner's invoice, drawn down from `top`. */
+function drawRowBox(
+  page: Page,
+  x: number,
+  top: number,
+  width: number,
+  title: string,
+  rows: readonly BoxRow[],
+): void {
+  const height = rowBoxHeight(rows, width);
+  strokeRect(page, x, top - height, width, height, RULE, 0.5);
+  fillRect(page, x, top - 2, width, 2, ORANGE);
+  drawText(page, title, x + 10, top - 16, 8.5, "F2");
+  let rowTop = top - 26;
+  rows.forEach((row, index) => {
+    const lines = boxRowLines(row, width);
+    const rowHeight = 8 + lines.length * 11;
+    if (row.strong && index > 0) drawLine(page, x + 10, rowTop, x + width - 10, rowTop);
+    drawText(page, row.label, x + 10, rowTop - 12, 8.5, "F1", MUTED);
+    lines.forEach((line, lineIndex) =>
+      drawRight(page, line, x + width - 10, rowTop - 12 - lineIndex * 11, 9, "F2"),
+    );
+    rowTop -= rowHeight;
+  });
+}
+
 function buildPages(input: QuotePdfRenderInput): Page[] {
   const { snapshot, issuer, client } = input;
   const { aggregate, revision } = snapshot;
@@ -433,7 +526,7 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       contactInHeader ? 808 - (contact.length - 1) * 13 : 808,
       detailsY + 14,
     );
-    const bottom = Math.min(722, lowest - 16);
+    const bottom = Math.min(732, lowest - 16);
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
     fillRect(page, 0, bottom - 4, A4_WIDTH, 4, ORANGE);
     nameLines.forEach((line, index) =>
@@ -561,9 +654,12 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     drawLine(page, LEFT, y, RIGHT, y);
   }
 
-  // Totals: ex GST, GST, and the GST-inclusive total as the headline figure.
+  // Totals: ex GST, GST, the GST-inclusive total as the headline figure, then
+  // the deposit and balance. Owner decisions, 7 Dec 2026: 30% deposit, no
+  // staged-payment line.
+  const { deposit, balance } = quoteDepositSplit(revision.total);
   y -= 14;
-  ensure(72);
+  ensure(112);
   const boxLeft = RIGHT - 210;
   const boxTop = y;
   const totalRow = (label: string, value: string): void => {
@@ -578,6 +674,10 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   drawText(page, "TOTAL (INC GST)", boxLeft + 10, y - 18, 10.5, "F2", WHITE);
   drawRight(page, money(revision.total), RIGHT - 8, y - 19, 14, "F2", ORANGE);
   y -= 28;
+  totalRow("Deposit due on acceptance (30%)", money(deposit));
+  drawText(page, "Balance due on completion", boxLeft + 10, y - 14, 9);
+  drawRight(page, money(balance), RIGHT - 8, y - 14, 9, "F2");
+  y -= 21;
   strokeRect(page, boxLeft, y, 210, boxTop - y, ORANGE, 1);
   y -= 26;
 
@@ -588,38 +688,66 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     y -= 10;
   }
 
-  ensure(40);
-  heading("PAYMENT");
-  paragraph(PAYMENT_TERMS);
-  y -= 12;
-
-  // How to accept. No bank details: those go on the invoice.
-  const acceptLines = [
-    issuer.phone
-      ? `Reply to this email, or call or text ${issuer.phone}.`
-      : "Reply to this email to accept.",
-    revision.validUntil
-      ? `Quote ${aggregate.number}, valid until ${longDate(revision.validUntil)}.`
-      : `Quote ${aggregate.number}.`,
-  ].flatMap((line) => wrap(line, RIGHT - LEFT - 24, 9));
-  const panelHeight = 34 + acceptLines.length * 12 + 40;
+  // How to accept, with the bank details beside it when the server has them.
+  const reference = `Quote ${aggregate.number}`;
+  const payment = input.payment;
+  const bankWidth = 210;
+  const acceptWidth = payment ? RIGHT - LEFT - bankWidth - 14 : RIGHT - LEFT;
+  const steps = [
+    `Reply to this email with "I accept ${reference}"${
+      issuer.phone ? `, or text it to ${issuer.phone}` : ""
+    }, or sign below and send us a photo.`,
+    payment
+      ? `Pay the ${money(deposit)} deposit (30%) using the bank details, with reference ${reference}.`
+      : `Pay the ${money(deposit)} deposit (30%). We will send payment details when you accept.`,
+    "We will contact you to book a start date.",
+  ].map((step) => wrap(step, acceptWidth - 44, 9));
+  const validity = revision.validUntil
+    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, acceptWidth - 28, 9, "F2")
+    : [];
+  const bank: BoxRow[] = payment
+    ? [
+        { label: "Account name", value: payment.accountName },
+        { label: "BSB", value: payment.bsb },
+        { label: "Account number", value: payment.accountNumber },
+        ...(payment.payId ? [{ label: "PayID", value: payment.payId }] : []),
+        { label: "Payment reference", value: reference, strong: true },
+      ]
+    : [];
+  const stepLines = steps.reduce((count, lines) => count + lines.length, 0);
+  const panelHeight = Math.max(
+    30 + stepLines * 12 + steps.length * 4 + validity.length * 12 + 4 + 40,
+    payment ? rowBoxHeight(bank, bankWidth) : 0,
+  );
   ensure(panelHeight + 4);
   const panelTop = y + 4;
-  fillRect(page, LEFT, panelTop - panelHeight, RIGHT - LEFT, panelHeight, PANEL);
-  strokeRect(page, LEFT, panelTop - panelHeight, RIGHT - LEFT, panelHeight, RULE, 0.5);
+  fillRect(page, LEFT, panelTop - panelHeight, acceptWidth, panelHeight, PANEL);
+  strokeRect(page, LEFT, panelTop - panelHeight, acceptWidth, panelHeight, RULE, 0.5);
+  fillRect(page, LEFT, panelTop - panelHeight, 3, panelHeight, ORANGE);
   y = panelTop - 18;
-  drawText(page, "TO ACCEPT THIS QUOTE", LEFT + 12, y, 10, "F2", ORANGE);
-  y -= 16;
-  for (const line of acceptLines) {
-    drawText(page, line, LEFT + 12, y, 9);
+  drawText(page, "TO ACCEPT THIS QUOTE", LEFT + 14, y, 10, "F2", ORANGE);
+  y -= 17;
+  steps.forEach((lines, index) => {
+    drawText(page, `${index + 1}`, LEFT + 16, y, 10, "F2", ORANGE);
+    for (const line of lines) {
+      drawText(page, line, LEFT + 30, y, 9);
+      y -= 12;
+    }
+    y -= 4;
+  });
+  for (const line of validity) {
+    drawText(page, line, LEFT + 14, y, 9, "F2");
     y -= 12;
   }
-  const signY = panelTop - panelHeight + 18;
-  const half = (RIGHT - LEFT - 36) / 2;
-  drawLine(page, LEFT + 12, signY, LEFT + 12 + half, signY, MUTED);
-  drawLine(page, RIGHT - 12 - half, signY, RIGHT - 12, signY, MUTED);
-  drawText(page, "Name & signature", LEFT + 12, signY - 10, 7.5, "F1", MUTED);
-  drawText(page, "Date", RIGHT - 12 - half, signY - 10, 7.5, "F1", MUTED);
+  const signY = panelTop - panelHeight + 20;
+  const column = (acceptWidth - 28 - 24) / 3;
+  ["Name", "Signature", "Date"].forEach((label, index) => {
+    const x = LEFT + 14 + index * (column + 12);
+    drawLine(page, x, signY, x + column, signY, MUTED);
+    drawText(page, label, x, signY - 10, 7.5, "F1", MUTED);
+  });
+  if (payment)
+    drawRowBox(page, RIGHT - bankWidth, panelTop, bankWidth, "BANK TRANSFER DETAILS", bank);
   y = panelTop - panelHeight - 18;
 
   paragraph(
@@ -696,6 +824,7 @@ export function renderFinalizedQuotePdf(input: QuotePdfRenderInput): QuotePdfArt
   validateSnapshot(input.snapshot);
   validateParty(input.issuer);
   validateParty(input.client);
+  validatePayment(input.payment);
   pdfDate(input.generatedAt);
   const pages = buildPages(input);
   const bytes = serializePdf(pages, input);
