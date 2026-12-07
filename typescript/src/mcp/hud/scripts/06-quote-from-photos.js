@@ -96,6 +96,13 @@
             });
             result.append(heading, list);
           });
+          if ((draft.suggestedScope || []).length) {
+            const start = document.createElement("button");
+            start.type = "button"; start.className = "ghost photo-quote-start";
+            text(start, "START A QUOTE FROM THIS");
+            start.addEventListener("click", () => startQuoteFromPhotoDraft(draft));
+            result.append(start);
+          }
           result.hidden = false;
         }
         function photoQuotePickedCount() {

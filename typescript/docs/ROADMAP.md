@@ -1,5 +1,24 @@
 # Jarvis TypeScript Roadmap
 
+## New quote form on the HUD (#949, 2026-12-07)
+
+Operations → **New quote** (`src/mcp/hud/scripts/07-create-quote.js`): pick
+or add a client, quote number, lines of description / measured quantity /
+unit price ex GST, GST 10% toggle, terms, valid-until, notes. Live totals use
+the same rounding as `computeQuoteTotals` (parity-tested). The request is
+checked against `parseCreateQuoteRevision` in tests. A photo draft's
+**START A QUOTE FROM THIS** copies its suggested scope in as lines with
+quantity and price blank. `GET`/`POST /api/v1/clients` and `POST
+/api/v1/quotes` are now loopback same-origin callable (contract first);
+client edits and deletes stay token-only. Also fixed: the photo-draft route
+was not loopback-callable, so the HUD's DRAFT SCOPE got 401. Checked in
+Chromium at iPhone 13 size against a local Jarvis (no Convex, so the real
+save answered 503; the success path was stubbed). Tests:
+`tests/hudCreateQuote.test.ts`, `tests/hudCreateQuoteHttp.test.ts`.
+
+Next: Benny's check on the Lenovo with Convex; the accuracy check on past
+measured jobs; editing a saved draft from the HUD.
+
 ## Quote from photos on the HUD (#949, 2026-12-07)
 
 Operations → **Quote from photos** on the browser HUD
@@ -12,8 +31,7 @@ rendered with text nodes only. Checked in Chromium at desktop and iPhone 13
 sizes with two 4032×3024 photos (≈390 KB request). Tests:
 `tests/hudQuoteFromPhotos.test.ts`.
 
-Next: a create-quote form on the HUD so measured values go straight into a
-draft quote; the accuracy check on past measured jobs.
+Next: done in the New quote entry above.
 
 ## Quote from photos, API slice (#949, 2026-12-07)
 

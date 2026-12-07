@@ -155,3 +155,40 @@
         .photo-quote-result input[type="checkbox"] { width: 24px; height: 24px; margin-top: 0; }
         .photo-quote-result label { align-items: flex-start; gap: 12px; min-height: 44px; padding: 6px 0; }
       }
+      /* New quote (#949): your measurements and prices become a draft quote. */
+      .quote-create[hidden], .quote-create [hidden] { display: none !important; }
+      .quote-create-form { display: grid; gap: 10px; padding: 8px 12px 0; }
+      .quote-create-form > label, .quote-create-line label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+      .quote-create-form input:not([type="checkbox"]), .quote-create-form select, .quote-create-form textarea {
+        width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 196, 130, 0.35);
+        background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; font-size: 14px;
+      }
+      .quote-create-lines { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: quote-line; }
+      .quote-create-line { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding: 10px; border-radius: 10px; border: 1px solid rgba(196, 181, 165, .22); }
+      .quote-create-line > label:first-child { grid-column: 1 / -1; }
+      .quote-create-line textarea { resize: vertical; field-sizing: content; }
+      .quote-create-line > label:nth-child(2), .quote-create-line > label:nth-child(3) { grid-column: span 1; }
+      .quote-create-line { grid-template-columns: 1fr 1fr; }
+      .quote-create-remove { grid-column: 2; }
+      .quote-create-line > label:first-child > span::before { counter-increment: quote-line; content: "Line " counter(quote-line) " · "; }
+      .quote-create-line-total { grid-column: 1; align-self: center; font-weight: 600; color: var(--text); }
+      .quote-create-remove { justify-self: end; }
+      .quote-create-check { display: flex !important; align-items: center; gap: 10px; color: var(--text) !important; font-size: 14px !important; }
+      .quote-create-check input { flex: 0 0 auto; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; }
+      .quote-create-total { display: block; font-size: 15px; font-weight: 700; color: var(--text); }
+      .quote-create-status { margin: 6px 0 0; padding: 0 12px 10px; color: var(--muted); font-size: 13px; }
+      .photo-quote-start { margin-top: 10px; }
+      @media (max-width: 760px) {
+        /* One-handed on site: full-width controls, 48 px tap targets, 16 px text so iOS doesn't zoom. */
+        .quote-create-form > label, .quote-create-line label { font-size: 14px; }
+        .quote-create-form input:not([type="checkbox"]), .quote-create-form select, .quote-create-form textarea { min-height: 48px; font-size: 16px; border-radius: 10px; }
+        .quote-create-form textarea { min-height: 72px; }
+        #quote-create-add-line, .quote-create-remove, .photo-quote-start { min-height: 48px; font-size: 16px; }
+        #quote-create-add-line, .photo-quote-start { width: 100%; }
+        #quote-create-submit { width: 100%; min-height: 52px; border-radius: 10px; border: 0; background: var(--green); color: #120e0a; font-size: 17px; font-weight: 700; }
+        #quote-create-submit:disabled { opacity: .45; }
+        .quote-create-check { min-height: 44px; font-size: 16px !important; }
+        .quote-create-check input { width: 24px; height: 24px; }
+        .quote-create-total { font-size: 17px; }
+        .quote-create-status { font-size: 15px; }
+      }

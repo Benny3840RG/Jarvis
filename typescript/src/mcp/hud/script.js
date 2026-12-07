@@ -773,6 +773,7 @@
         /*hud:include scripts/04-quote-follow-up.js*/
         /*hud:include scripts/05-quote-mark-sent.js*/
         /*hud:include scripts/06-quote-from-photos.js*/
+        /*hud:include scripts/07-create-quote.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -1920,6 +1921,7 @@
         document.querySelectorAll("[data-capture]").forEach((button) => button.addEventListener("click",() => setCaptureMode(button.dataset.capture)));
         bindQuoteSend();
         bindPhotoQuote();
+        bindQuoteCreate();
         const todayQuotes = byId("today-quotes"); if (todayQuotes) todayQuotes.addEventListener("click", () => { const view = document.querySelector("[data-view=operations]"); if (view) view.click(); });
         byId("refresh").addEventListener("click",async () => { const button = byId("refresh"); button.disabled = true; try { await callTool("show_jarvis_dashboard"); try { update(await request("tools/call", { name: "get_general_settings", arguments: {} }, 10000)); } catch { state.generalSettings = null; renderGeneral(); } void loadPersistence(); activity("Snapshot refreshed","Live dashboard state reloaded"); toast("NOLAN HUD refreshed."); } catch { toast("NOLAN refresh failed.",true); } finally { button.disabled = false; } });
         byId("save-display-preferences").addEventListener("click", saveDisplayPreferences);

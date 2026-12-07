@@ -61,8 +61,11 @@ running Jarvis, and both devices need internet.
    request stays under the existing 1 MiB body limit.
 2. Read the draft and take every checklist measurement on site with a tape or
    laser.
-3. Create the quote with the measured values through `POST /api/v1/quotes`,
-   then review → finalise as usual.
+3. Tap **START A QUOTE FROM THIS** under the draft. The suggested scope is
+   copied into the HUD's **New quote** form as lines, with quantity and price
+   left blank. Enter each measured quantity and your price, pick or add the
+   client, and tap **SAVE DRAFT QUOTE** (`POST /api/v1/quotes`). Then review →
+   finalise as usual. See [hud.md](./hud.md#new-quote).
 
 ## Configuration
 
@@ -80,9 +83,6 @@ fallback. Each request is billed by the provider per photo and token.
 
 ## Not built yet
 
-- Turning the draft into a quote in one tap. The HUD has no create-quote form
-  yet, so the measured values are still entered through `POST
-/api/v1/quotes`.
 - Voice and MCP exposure. The route is `x-mcp-tool.exposed: false`.
 - Keeping photos with the quote as evidence. That needs storage, backup and
   restore design first; see #734.

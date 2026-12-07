@@ -110,6 +110,27 @@ measurements. Like the HUD's other buttons it needs no token from the
 same-origin page on a loopback bind, including a phone signed in through
 Tailscale Serve. See [quote-from-photos.md](./quote-from-photos.md).
 
+## New quote
+
+Operations has a **New quote** form (browser HUD only, hidden in the MCP
+preview). Pick a client or add one by name, enter the quote number, then one
+line per item: description, quantity (as measured) and unit price ex GST.
+The line amounts, subtotal, GST (10%, on by default) and total update as you
+type, rounded the same way Jarvis rounds them. **SAVE DRAFT QUOTE** saves a
+draft revision through `POST /api/v1/quotes`. It sends nothing to anyone;
+review and finalise as usual. The status line shows the total Jarvis saved.
+
+- Nothing is filled in for you: a line with a description but no quantity or
+  price is refused, never guessed. Fully blank lines are skipped.
+- Saving needs the Convex persistence provider; without it Jarvis answers 503
+  and the form says nothing was saved.
+- Like the HUD's other buttons, listing and adding clients and saving the
+  draft need no token from the same-origin page on a loopback bind (including
+  a phone signed in through Tailscale Serve). Editing or deleting a client
+  still needs the token.
+- If adding a new client works but the quote save fails, the client stays and
+  is selected, so retrying doesn't add it twice.
+
 ## Owner decision queue
 
 The Approvals panel in Systems links to `/settings/owner-decisions`, the

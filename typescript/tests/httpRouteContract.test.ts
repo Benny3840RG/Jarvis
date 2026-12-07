@@ -56,6 +56,10 @@ const PUBLIC_OPERATIONS = new Set([
   "POST /api/v1/hud/speech",
   // The HUD's quote-from-photos DRAFT SCOPE button (owner request, 7 Dec 2026, #949): loopback same-origin only.
   "POST /api/v1/quotes/photo-drafts",
+  // The HUD's create-quote form (owner request, 7 Dec 2026, #949): loopback same-origin only.
+  "GET /api/v1/clients",
+  "POST /api/v1/clients",
+  "POST /api/v1/quotes",
   // Owner decision queue (#801): the page shell and the read-only queue are
   // loopback-public like the HUD snapshot. Recording a decision is not.
   "GET /settings/owner-decisions",
@@ -252,6 +256,10 @@ describe("HTTP route contract", () => {
       ["/api/v1/quotes/{quoteId}/commercial-outcome/reopen", "post"],
       // The browser HUD's quote-from-photos DRAFT SCOPE button (owner request, 7 Dec 2026, #949).
       ["/api/v1/quotes/photo-drafts", "post"],
+      // The browser HUD's create-quote form (owner request, 7 Dec 2026, #949).
+      ["/api/v1/clients", "get"],
+      ["/api/v1/clients", "post"],
+      ["/api/v1/quotes", "post"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);

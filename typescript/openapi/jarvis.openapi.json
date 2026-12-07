@@ -3127,8 +3127,13 @@
       "get": {
         "operationId": "listClients",
         "summary": "List business clients",
-        "description": "Returns the authoritative client list from the configured client store.",
+        "description": "Returns the authoritative client list from the configured client store. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Clients"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {
@@ -3168,8 +3173,13 @@
       "post": {
         "operationId": "createClient",
         "summary": "Create a business client",
-        "description": "Creates one client after explicit user intent.",
+        "description": "Creates one client after explicit user intent. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Clients"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {
@@ -3980,8 +3990,13 @@
       "post": {
         "operationId": "createQuote",
         "summary": "Create a quote and its first revision",
-        "description": "Creates one quote aggregate and its draft revision 1; totals are derived server-side from the line items. Requires the Convex persistence provider.",
+        "description": "Creates one quote aggregate and its draft revision 1; totals are derived server-side from the line items. Requires the Convex persistence provider. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }, {}],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {

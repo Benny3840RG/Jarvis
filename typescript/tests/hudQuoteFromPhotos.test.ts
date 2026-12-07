@@ -193,6 +193,7 @@ describe("HUD quote from photos: stale answers", () => {
       "today-photo-quote": element({ hidden: true }),
     };
     const views: string[] = [];
+    const started: unknown[] = [];
     let scrolled = 0;
     els["photo-quote"]!.scrollIntoView = () => {
       scrolled += 1;
@@ -207,6 +208,7 @@ describe("HUD quote from photos: stale answers", () => {
       location: { pathname: "/hud" },
       fetch: () => new Promise((resolve) => pending.push(resolve)),
       activateNamedView: (name: string) => views.push(name),
+      startQuoteFromPhotoDraft: (value: unknown) => started.push(value),
     };
     const api = new Function(
       ...Object.keys(env),
@@ -214,7 +216,7 @@ describe("HUD quote from photos: stale answers", () => {
     )(...Object.values(env)) as { draftPhotoQuote(): Promise<void> };
     const answer = () =>
       pending.shift()!({ ok: true, status: 200, json: async () => ({ data: draft }) });
-    return { els, api, pending, answer, views, scrolled: () => scrolled };
+    return { els, api, pending, answer, views, started, scrolled: () => scrolled };
   }
 
   it("the Today button opens Operations at the photo panel", () => {
@@ -235,6 +237,24 @@ describe("HUD quote from photos: stale answers", () => {
     await running;
     assert.equal(els["photo-quote-result"]!.hidden, true);
     assert.equal(els["photo-quote-status"]!.textContent, "2 photos ready.");
+  });
+
+  it("offers to start a quote from the draft's scope", async () => {
+    const { els, api, pending, answer, started } = harness();
+    const running = api.draftPhotoQuote();
+    while (!pending.length) await new Promise((resolve) => setImmediate(resolve));
+    answer();
+    await running;
+    const button = (els["photo-quote-result"]!.children as Fake[]).find(
+      (child) => child.textContent === "START A QUOTE FROM THIS",
+    );
+    assert.ok(button, "start-a-quote button not shown");
+    button.listeners.click!({});
+    assert.equal(started.length, 1);
+    assert.deepEqual(
+      (started[0] as { suggestedScope: string[] }).suggestedScope,
+      draft.suggestedScope,
+    );
   });
 
   it("clears a shown draft as soon as the selection changes", async () => {
