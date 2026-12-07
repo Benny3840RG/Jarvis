@@ -1,5 +1,20 @@
 # Jarvis TypeScript Roadmap
 
+## Quote from photos on the HUD (#949, 2026-12-07)
+
+Operations → **Quote from photos** on the browser HUD
+(`src/mcp/hud/scripts/06-quote-from-photos.js`, markup in the template,
+styles in `09-today.css`). The phone shrinks up to 4 photos to JPEG (1280 px
+long edge, stepping down to fit 240,000 base64 characters each), posts them,
+and shows the on-site checklist first (tick boxes, not saved), then
+photo-cited findings, scope, client questions and gaps. Model text is
+rendered with text nodes only. Checked in Chromium at desktop and iPhone 13
+sizes with two 4032×3024 photos (≈390 KB request). Tests:
+`tests/hudQuoteFromPhotos.test.ts`.
+
+Next: a create-quote form on the HUD so measured values go straight into a
+draft quote; the accuracy check on past measured jobs.
+
 ## Quote from photos, API slice (#949, 2026-12-07)
 
 Owner direction: build "quote from photos" for NOLAN, "most straightforward to

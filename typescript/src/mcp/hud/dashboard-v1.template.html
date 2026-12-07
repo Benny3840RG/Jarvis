@@ -554,6 +554,16 @@
                       <span hidden>LOADING QUOTE</span><span hidden>QUOTE NOT FOUND</span>
                     </div>
                   </article>
+                  <article class="panel green full-width-panel photo-quote" id="photo-quote" hidden>
+                    <div class="panel-header"><h2>Quote from photos</h2><span>SCOPE ONLY · MEASURE ON SITE</span></div>
+                    <form class="photo-quote-form" id="photo-quote-form" autocomplete="off">
+                      <label>Photos <input id="photo-quote-files" type="file" accept="image/*" multiple /></label>
+                      <label>Notes <textarea id="photo-quote-notes" maxlength="2000" rows="2" placeholder="Client, what they want, anything the photos miss"></textarea></label>
+                      <button class="ghost" type="submit" id="photo-quote-submit" disabled>DRAFT SCOPE</button>
+                    </form>
+                    <p class="photo-quote-status" id="photo-quote-status" role="status" aria-live="polite"></p>
+                    <div class="photo-quote-result" id="photo-quote-result" hidden></div>
+                  </article>
                   <article class="panel list-panel violet full-width-panel">
                     <div class="panel-header"><h2>Operations inbox</h2><span id="inbox-summary">AWAITING INBOX</span></div>
                     <ul class="compact-list scroll-list" id="inbox-item-list"></ul>

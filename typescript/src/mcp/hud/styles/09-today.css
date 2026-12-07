@@ -120,3 +120,20 @@
       /* The quote number never gives way to the status text (end-to-end check, 2 Dec 2026). */
       .quote-pipeline-button strong { flex: 0 0 auto; white-space: nowrap; }
       .quote-pipeline-button small { min-width: 0; text-align: right; }
+      /* Quote from photos (#949, 7 Dec 2026): scope only, so the measure-on-site list leads. */
+      .photo-quote[hidden], .photo-quote-result[hidden] { display: none !important; }
+      .photo-quote-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+      .photo-quote-form label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); min-width: 0; }
+      .photo-quote-form input[type="file"] { max-width: 100%; font: inherit; font-size: 12px; color: inherit; }
+      .photo-quote-form textarea { min-width: 0; width: min(420px, 80vw); padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(255, 196, 130, 0.35); background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; font-size: 12px; resize: vertical; }
+      .photo-quote-status { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+      .photo-quote-notice { margin: 8px 0 4px; color: #ffc65a; font-size: 12px; }
+      .photo-quote-result h3 { margin: 10px 0 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+      .photo-quote-result label { display: flex; gap: 8px; align-items: baseline; }
+      .photo-quote-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+      .photo-quote-tag[data-certainty="check"] { color: #ffc65a; }
+      .photo-quote-form, .photo-quote-status, .photo-quote-result { padding-left: 12px; padding-right: 12px; }
+      .photo-quote-form { padding-top: 8px; }
+      .photo-quote-result { padding-bottom: 10px; }
+      .photo-quote-result .compact-list { padding: 4px 0; }
+      .photo-quote-result input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; }
