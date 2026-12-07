@@ -177,13 +177,80 @@ function validateSnapshot(snapshot: QuoteSnapshot): void {
   validateText(aggregate.number, 120, true);
   validateText(revision.validUntil, 40);
   if ((revision.notes?.length ?? 0) > 2_000) fail("quote-pdf-limit-exceeded");
-  if (revision.notes !== undefined) windows1252Bytes(revision.notes);
+  // Line breaks separate note paragraphs; every other control character is rejected.
+  if (revision.notes !== undefined) {
+    for (const line of revision.notes.split(/\r?\n/u)) windows1252Bytes(line);
+  }
 }
 
-function wrap(value: string, maxCharacters: number): string[] {
-  const paragraphs = value.split(/\r?\n/u);
+// Helvetica and Helvetica-Bold advance widths (1/1000 em) for ASCII 32-126,
+// from the standard Adobe font metrics. Other characters use 556.
+const HELVETICA_WIDTHS = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+  556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+  611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+  667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+  222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+const HELVETICA_BOLD_WIDTHS = [
+  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+  556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
+  611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+  667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+  278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
+type Rgb = readonly [number, number, number];
+const INK: Rgb = [0.067, 0.067, 0.067];
+const ORANGE: Rgb = [0.937, 0.49, 0.102];
+const WHITE: Rgb = [1, 1, 1];
+const MUTED: Rgb = [0.42, 0.42, 0.42];
+const HEADER_MUTED: Rgb = [0.85, 0.85, 0.85];
+const RULE: Rgb = [0.85, 0.85, 0.85];
+const PANEL: Rgb = [0.949, 0.949, 0.949];
+
+const LEFT = 48;
+const RIGHT = 547;
+const CONTENT_BOTTOM = 96;
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** Owner decision, 7 Dec 2026: a 30% deposit, or staged payments for larger jobs. */
+const PAYMENT_TERMS =
+  "A 30% deposit is payable on acceptance, with the balance on completion. Larger jobs can be paid in agreed stages instead.";
+const PRICE_TERMS =
+  "Prices are in Australian dollars. Work is carried out as described above; anything outside the scope is quoted separately before it is done.";
+
+function rgb(colour: Rgb): string {
+  return colour.map((part) => part.toFixed(3)).join(" ");
+}
+
+function textWidth(value: string, size: number, font: FontName = "F1"): number {
+  const widths = font === "F2" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  let total = 0;
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    total += code >= 32 && code <= 126 ? widths[code - 32]! : 556;
+  }
+  return (total * size) / 1000;
+}
+
+/** Wraps text to a width in points, breaking words that are wider than a line. */
+function wrap(value: string, maxWidth: number, size: number, font: FontName = "F1"): string[] {
   const lines: string[] = [];
-  for (const paragraph of paragraphs) {
+  for (const paragraph of value.split(/\r?\n/u)) {
     const words = paragraph.trim().split(/\s+/u).filter(Boolean);
     if (words.length === 0) {
       lines.push("");
@@ -191,23 +258,20 @@ function wrap(value: string, maxCharacters: number): string[] {
     }
     let current = "";
     for (const word of words) {
-      if (word.length > maxCharacters) {
-        if (current) {
-          lines.push(current);
-          current = "";
-        }
-        for (let offset = 0; offset < word.length; offset += maxCharacters) {
-          lines.push(word.slice(offset, offset + maxCharacters));
-        }
+      const candidate = current ? `${current} ${word}` : word;
+      if (textWidth(candidate, size, font) <= maxWidth) {
+        current = candidate;
         continue;
       }
-      const candidate = current ? `${current} ${word}` : word;
-      if (candidate.length > maxCharacters) {
-        lines.push(current);
-        current = word;
-      } else {
-        current = candidate;
+      if (current) lines.push(current);
+      let rest = word;
+      while (textWidth(rest, size, font) > maxWidth) {
+        let cut = rest.length - 1;
+        while (cut > 1 && textWidth(rest.slice(0, cut), size, font) > maxWidth) cut -= 1;
+        lines.push(rest.slice(0, cut));
+        rest = rest.slice(cut);
       }
+      current = rest;
     }
     if (current) lines.push(current);
   }
@@ -221,27 +285,85 @@ function drawText(
   y: number,
   size = 10,
   font: FontName = "F1",
+  colour: Rgb = INK,
 ): void {
   page.commands.push(
-    `BT /${font} ${size.toFixed(2)} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(
+    `BT ${rgb(colour)} rg /${font} ${size.toFixed(2)} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(
       2,
     )} Tm ${textHex(value)} Tj ET`,
   );
 }
 
-function drawLine(page: Page, x1: number, y1: number, x2: number, y2: number): void {
+function drawRight(
+  page: Page,
+  value: string,
+  right: number,
+  y: number,
+  size = 10,
+  font: FontName = "F1",
+  colour: Rgb = INK,
+): void {
+  drawText(page, value, right - textWidth(value, size, font), y, size, font, colour);
+}
+
+function drawLine(
+  page: Page,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  colour: Rgb = RULE,
+): void {
+  page.commands.push(`${rgb(colour)} RG`);
   page.commands.push(
     `0.12 w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`,
   );
 }
 
-function partyLines(party: QuotePdfParty): string[] {
+function fillRect(
+  page: Page,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  colour: Rgb,
+): void {
+  page.commands.push(
+    `${rgb(colour)} rg ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re f`,
+  );
+}
+
+function strokeRect(
+  page: Page,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  colour: Rgb,
+  lineWidth: number,
+): void {
+  page.commands.push(
+    `${rgb(colour)} RG ${lineWidth.toFixed(2)} w ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(
+      2,
+    )} ${height.toFixed(2)} re S`,
+  );
+}
+
+/** `2026-08-28` → `28 August 2026`; any other text is shown as written. */
+function longDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (!match) return value;
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return value;
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
+function contactLines(party: QuotePdfParty): string[] {
   return [
-    party.name,
     ...(party.abn ? [`ABN ${party.abn}`] : []),
-    ...(party.addressLines ?? []),
-    ...(party.email ? [party.email] : []),
     ...(party.phone ? [party.phone] : []),
+    ...(party.email ? [party.email] : []),
+    ...(party.addressLines ?? []),
   ];
 }
 
@@ -267,101 +389,202 @@ function pdfDate(iso: string): string {
 }
 
 function buildPages(input: QuotePdfRenderInput): Page[] {
-  const { snapshot } = input;
+  const { snapshot, issuer, client } = input;
   const { aggregate, revision } = snapshot;
   const pages: Page[] = [];
-  let page: Page;
+  let page!: Page;
   let y = 0;
 
-  const startPage = (): void => {
-    page = { commands: ["0 0 0 rg", "0 0 0 RG"] };
-    pages.push(page);
-    drawText(page, input.issuer.name, 48, 792, 18, "F2");
-    drawText(page, `QUOTE ${aggregate.number}`, 385, 792, 14, "F2");
-    drawText(page, `Revision ${revision.revision}`, 446, 774, 9);
-    drawLine(page, 48, 758, 547, 758);
-    drawText(page, "Description", 48, 735, 9, "F2");
-    drawText(page, "Qty", 350, 735, 9, "F2");
-    drawText(page, "Unit", 405, 735, 9, "F2");
-    drawText(page, "Amount", 485, 735, 9, "F2");
-    drawLine(page, 48, 728, 547, 728);
-    y = 711;
+  const fullHeader = (): void => {
+    const nameLines = wrap(issuer.name, 170, 16, "F2").slice(0, 3);
+    const contact = contactLines(issuer);
+    const details: [string, string][] = [
+      ["Quote No.", aggregate.number],
+      [
+        "Date",
+        longDate(new Date(revision.finalizedAt ?? revision.updatedAt).toISOString().slice(0, 10)),
+      ],
+      ...(revision.validUntil
+        ? ([["Valid until", longDate(revision.validUntil)]] as [string, string][])
+        : []),
+      ...(revision.revision > 1
+        ? ([["Revision", String(revision.revision)]] as [string, string][])
+        : []),
+    ];
+    const lowest = Math.min(
+      808 - (nameLines.length - 1) * 19,
+      808 - (contact.length - 1) * 13,
+      780 - (details.length - 1) * 14,
+    );
+    const bottom = Math.min(722, lowest - 16);
+    fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
+    fillRect(page, 0, bottom - 4, A4_WIDTH, 4, ORANGE);
+    nameLines.forEach((line, index) =>
+      drawText(page, line, LEFT, 808 - index * 19, 16, "F2", ORANGE),
+    );
+    contact.forEach((line, index) =>
+      drawText(page, line, 232, 808 - index * 13, 9, "F1", HEADER_MUTED),
+    );
+    drawRight(page, "QUOTE", RIGHT, 800, 24, "F2", WHITE);
+    details.forEach(([label, value], index) => {
+      const rowY = 780 - index * 14;
+      drawText(page, label, RIGHT - 150, rowY, 8.5, "F2", ORANGE);
+      let size = 9;
+      while (size > 5 && textWidth(value, size, "F2") > 95) size -= 0.5;
+      drawRight(page, value, RIGHT, rowY, size, "F2", WHITE);
+    });
+    y = bottom - 30;
   };
 
-  const ensure = (height: number): void => {
-    if (y - height < 105) startPage();
+  const continuationHeader = (): void => {
+    fillRect(page, 0, 790, A4_WIDTH, A4_HEIGHT - 790, INK);
+    fillRect(page, 0, 786, A4_WIDTH, 4, ORANGE);
+    drawText(page, wrap(issuer.name, 250, 12, "F2")[0] ?? "", LEFT, 810, 12, "F2", ORANGE);
+    let label = `QUOTE ${aggregate.number} (continued)`;
+    if (textWidth(label, 10, "F2") > 240) label = "QUOTE (continued)";
+    drawRight(page, label, RIGHT, 810, 10, "F2", WHITE);
+    y = 760;
+  };
+
+  const startPage = (): void => {
+    page = { commands: [] };
+    pages.push(page);
+    if (pages.length === 1) fullHeader();
+    else continuationHeader();
+  };
+
+  const ensure = (height: number): boolean => {
+    if (y - height >= CONTENT_BOTTOM) return false;
+    startPage();
+    return true;
+  };
+
+  const tableHeader = (): void => {
+    fillRect(page, LEFT, y - 20, RIGHT - LEFT, 20, INK);
+    drawText(page, "DESCRIPTION", 56, y - 13, 8, "F2", WHITE);
+    drawRight(page, "QTY", 330, y - 13, 8, "F2", WHITE);
+    drawRight(page, "UNIT PRICE (EX GST)", 440, y - 13, 8, "F2", WHITE);
+    drawRight(page, "AMOUNT (EX GST)", 539, y - 13, 8, "F2", WHITE);
+    y -= 20;
+  };
+
+  const heading = (value: string): void => {
+    drawText(page, value, LEFT, y, 10, "F2", ORANGE);
+    y -= 15;
+  };
+
+  const paragraph = (value: string, size = 9, colour: Rgb = INK): void => {
+    const step = size + 3;
+    for (const line of wrap(value, RIGHT - LEFT, size)) {
+      ensure(step);
+      if (line) drawText(page, line, LEFT, y, size, "F1", colour);
+      y -= step;
+    }
   };
 
   startPage();
 
-  const issuer = partyLines(input.issuer);
-  const client = partyLines(input.client);
-  const partyHeight = Math.max(issuer.length, client.length) * 12 + 30;
-  ensure(partyHeight);
-  drawText(page!, "FROM", 48, y, 8, "F2");
-  drawText(page!, "PREPARED FOR", 300, y, 8, "F2");
-  let partyY = y - 16;
-  for (let index = 0; index < Math.max(issuer.length, client.length); index += 1) {
-    if (issuer[index]) drawText(page!, issuer[index]!, 48, partyY, 9);
-    if (client[index]) drawText(page!, client[index]!, 300, partyY, 9);
-    partyY -= 12;
+  // Prepared for.
+  const clientDetails = [
+    ...(client.addressLines ?? []),
+    [client.email, client.phone].filter(Boolean).join(" · "),
+  ].filter(Boolean);
+  drawText(page, "PREPARED FOR", LEFT, y, 8, "F2", ORANGE);
+  y -= 17;
+  drawText(page, wrap(client.name, RIGHT - LEFT, 13, "F2")[0] ?? "", LEFT, y, 13, "F2");
+  y -= 14;
+  for (const line of clientDetails) {
+    drawText(page, line, LEFT, y, 9, "F1", MUTED);
+    y -= 12;
   }
-  y -= partyHeight;
-  drawText(
-    page!,
-    `Finalized: ${new Date(revision.finalizedAt ?? revision.updatedAt).toISOString().slice(0, 10)}`,
-    48,
-    y,
-    9,
-  );
-  if (revision.validUntil) drawText(page!, `Valid until: ${revision.validUntil}`, 300, y, 9);
-  y -= 24;
-  drawLine(page!, 48, y + 8, 547, y + 8);
+  y -= 6;
+  drawLine(page, LEFT, y, RIGHT, y);
+  y -= 18;
 
+  // Line items, priced ex GST.
+  ensure(60);
+  tableHeader();
   for (const item of revision.lineItems) {
-    const descriptionLines = wrap(item.description, 52);
-    const rowHeight = Math.max(18, descriptionLines.length * 12 + 6);
-    ensure(rowHeight);
-    for (let index = 0; index < descriptionLines.length; index += 1) {
-      drawText(page!, descriptionLines[index]!, 48, y - index * 12, 9);
-    }
-    drawText(page!, String(item.quantity), 350, y, 9);
-    drawText(page!, money(item.unitPrice), 405, y, 9);
-    drawText(page!, money(roundMoney(item.quantity * item.unitPrice)), 485, y, 9);
+    const descriptionLines = wrap(item.description, 240, 9);
+    const rowHeight = descriptionLines.length * 12 + 10;
+    if (ensure(rowHeight)) tableHeader();
+    const baseline = y - 14;
+    descriptionLines.forEach((line, index) => drawText(page, line, 56, baseline - index * 12, 9));
+    drawRight(page, String(item.quantity), 330, baseline, 9);
+    drawRight(page, money(item.unitPrice), 440, baseline, 9);
+    drawRight(page, money(roundMoney(item.quantity * item.unitPrice)), 539, baseline, 9, "F2");
     y -= rowHeight;
-    drawLine(page!, 48, y + 10, 547, y + 10);
+    drawLine(page, LEFT, y, RIGHT, y);
   }
 
-  ensure(90);
-  y -= 8;
-  drawText(page!, "Subtotal", 405, y, 9);
-  drawText(page!, money(revision.subtotal), 485, y, 9);
-  y -= 16;
-  drawText(page!, `GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, 405, y, 9);
-  drawText(page!, money(revision.tax), 485, y, 9);
-  y -= 20;
-  drawLine(page!, 400, y + 8, 547, y + 8);
-  drawText(page!, "TOTAL AUD", 405, y - 6, 11, "F2");
-  drawText(page!, money(revision.total), 485, y - 6, 11, "F2");
-  y -= 38;
+  // Totals: ex GST, GST, and the GST-inclusive total as the headline figure.
+  y -= 14;
+  ensure(72);
+  const boxLeft = RIGHT - 210;
+  const boxTop = y;
+  const totalRow = (label: string, value: string): void => {
+    drawText(page, label, boxLeft + 10, y - 14, 9);
+    drawRight(page, value, RIGHT - 8, y - 14, 9, "F2");
+    y -= 21;
+    drawLine(page, boxLeft, y, RIGHT, y);
+  };
+  totalRow("Subtotal (ex GST)", money(revision.subtotal));
+  totalRow(`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax));
+  fillRect(page, boxLeft, y - 28, 210, 28, INK);
+  drawText(page, "TOTAL (INC GST)", boxLeft + 10, y - 18, 10.5, "F2", WHITE);
+  drawRight(page, money(revision.total), RIGHT - 8, y - 19, 14, "F2", ORANGE);
+  y -= 28;
+  strokeRect(page, boxLeft, y, 210, boxTop - y, ORANGE, 1);
+  y -= 26;
 
   if (revision.notes) {
-    const noteLines = wrap(revision.notes, 82);
-    ensure(noteLines.length * 12 + 28);
-    drawText(page!, "NOTES", 48, y, 9, "F2");
-    y -= 16;
-    for (const line of noteLines) {
-      ensure(14);
-      drawText(page!, line, 48, y, 9);
-      y -= 12;
-    }
-    y -= 8;
+    ensure(40);
+    heading("NOTES");
+    paragraph(revision.notes);
+    y -= 10;
   }
 
-  if (revision.termsIncluded) {
-    ensure(30);
-    drawText(page!, "Terms and conditions form part of this quote.", 48, y, 8);
+  ensure(40);
+  heading("PAYMENT");
+  paragraph(PAYMENT_TERMS);
+  y -= 12;
+
+  // How to accept. No bank details: those go on the invoice.
+  const acceptLines = [
+    issuer.phone
+      ? `Reply to this email, or call or text ${issuer.phone}.`
+      : "Reply to this email to accept.",
+    revision.validUntil
+      ? `Quote ${aggregate.number}, valid until ${longDate(revision.validUntil)}.`
+      : `Quote ${aggregate.number}.`,
+  ].flatMap((line) => wrap(line, RIGHT - LEFT - 24, 9));
+  const panelHeight = 34 + acceptLines.length * 12 + 40;
+  ensure(panelHeight + 4);
+  const panelTop = y + 4;
+  fillRect(page, LEFT, panelTop - panelHeight, RIGHT - LEFT, panelHeight, PANEL);
+  strokeRect(page, LEFT, panelTop - panelHeight, RIGHT - LEFT, panelHeight, RULE, 0.5);
+  y = panelTop - 18;
+  drawText(page, "TO ACCEPT THIS QUOTE", LEFT + 12, y, 10, "F2", ORANGE);
+  y -= 16;
+  for (const line of acceptLines) {
+    drawText(page, line, LEFT + 12, y, 9);
+    y -= 12;
   }
+  const signY = panelTop - panelHeight + 18;
+  const half = (RIGHT - LEFT - 36) / 2;
+  drawLine(page, LEFT + 12, signY, LEFT + 12 + half, signY, MUTED);
+  drawLine(page, RIGHT - 12 - half, signY, RIGHT - 12, signY, MUTED);
+  drawText(page, "Name & signature", LEFT + 12, signY - 10, 7.5, "F1", MUTED);
+  drawText(page, "Date", RIGHT - 12 - half, signY - 10, 7.5, "F1", MUTED);
+  y = panelTop - panelHeight - 18;
+
+  paragraph(
+    revision.termsIncluded
+      ? `${PRICE_TERMS} Terms and conditions form part of this quote.`
+      : PRICE_TERMS,
+    8,
+    MUTED,
+  );
 
   return pages;
 }
@@ -385,9 +608,11 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
     const pageNumber = index + 1;
     page.commands.push(`% ${fingerprint}`);
     page.commands.push(`% Page ${pageNumber} of ${pageCount}`);
-    drawLine(page, 48, 82, 547, 82);
-    drawText(page, fingerprint, 48, 64, 6);
-    drawText(page, `Page ${pageNumber} of ${pageCount}`, 480, 50, 7);
+    fillRect(page, 0, 0, A4_WIDTH, 44, INK);
+    fillRect(page, 0, 44, A4_WIDTH, 2, ORANGE);
+    drawText(page, input.issuer.name, LEFT, 24, 7.5, "F2", ORANGE);
+    drawRight(page, `Page ${pageNumber} of ${pageCount}`, RIGHT, 24, 7.5, "F1", WHITE);
+    drawText(page, fingerprint, LEFT, 12, 5.5, "F1", HEADER_MUTED);
     const stream = `${page.commands.join("\n")}\n`;
     objects[pageObjectIds[index]!] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;
