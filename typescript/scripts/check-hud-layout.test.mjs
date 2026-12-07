@@ -192,6 +192,15 @@ test("the Focus waveform's health check gets a synthetic ok", () => {
   assert.equal(responseForRequest({ ...request, method: "POST" }), null);
 });
 
+test("the New quote form's client list read gets synthetic clients, and only the read", () => {
+  const request = { url: "https://hud-layout.test/api/v1/clients", method: "GET" };
+  const response = responseForRequest(request, Buffer.from("html"), fixtureFor("empty"));
+  const body = JSON.parse(response.body.toString());
+  assert.equal(body.count, body.data.length);
+  assert.ok(body.data.every((client) => client.id && client.name));
+  assert.equal(responseForRequest({ ...request, method: "POST" }), null);
+});
+
 test("browser exceptions and console errors fail the gate", () => {
   assert.match(
     browserError({

@@ -422,6 +422,19 @@ export function responseForRequest(request, html, fixture) {
         }),
       ),
     };
+  // The New quote form reads the client list at start-up (read-only, loopback).
+  if (request.url === `${origin}/api/v1/clients`)
+    return {
+      type: "application/json",
+      body: Buffer.from(
+        JSON.stringify({
+          data: [
+            { id: "client-layout-1", name: "Layout Fixture Client", createdAt: 1, updatedAt: 1 },
+          ],
+          count: 1,
+        }),
+      ),
+    };
   // The Focus waveform times a health check every 15 seconds.
   if (request.url === `${origin}/healthz`)
     return {
