@@ -128,6 +128,10 @@ import {
   type LimitsReader,
 } from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
+import {
+  createPhotoQuoteAnalyzerFromEnv,
+  type PhotoQuoteAnalyzer,
+} from "../quotes/photoQuoteAnalyzer.js";
 import { createElevenLabsAllowanceReaderFromEnv } from "../voice/elevenLabsAllowance.js";
 import { FileHaltStore, HALT_FILE_BASENAME } from "../security/haltControl.js";
 import {
@@ -202,6 +206,8 @@ export type CreateJarvisHttpAppOptions = (
    */
   voiceSessionRegistry?: VoiceSessionRegistry;
   voiceConversation?: VoiceConversationService | null;
+  /** Quote-from-photos analyser; undefined reads the environment, null disables it. */
+  photoQuoteAnalyzer?: PhotoQuoteAnalyzer | null;
   /** Defaults to reading the halt record and acknowledgement in the data directory. */
   securityHaltStatus?: () => Promise<SecurityHaltStatus>;
   /** Dedicated project voice safe writes stage against (owner decision on #815). */
@@ -651,6 +657,12 @@ export async function createJarvisHttpApp(
           interpretNaturalLanguage: true,
         }),
       voiceConversation,
+      photoQuoteAnalyzer:
+        options.photoQuoteAnalyzer !== undefined
+          ? options.photoQuoteAnalyzer
+          : usesEnvironment
+            ? createPhotoQuoteAnalyzerFromEnv()
+            : null,
       limits,
       voiceConversationStatus: resolvedVoiceConversation.status,
       securityHaltStatus:

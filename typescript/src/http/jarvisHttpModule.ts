@@ -83,6 +83,8 @@ import { VoiceController } from "./voiceController.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
 import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
+import type { PhotoQuoteAnalyzer } from "../quotes/photoQuoteAnalyzer.js";
+import { PhotoQuoteDraftController } from "./photoQuoteDraftController.js";
 import type { VoiceConversationStatus } from "../voice/voiceConversationFactory.js";
 import type { VoiceDirectWriter } from "../voice/voiceDirectWrite.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
@@ -124,6 +126,7 @@ import {
   HTTP_TOTALITY_PIPELINE,
   HTTP_VOICE_REGISTRY,
   HTTP_VOICE_CONVERSATION,
+  HTTP_PHOTO_QUOTE_ANALYZER,
   HTTP_VOICE_CONVERSATION_STATUS,
   HTTP_VOICE_WRITE_TARGET,
   HTTP_VOICE_DIRECT_WRITER,
@@ -166,6 +169,8 @@ export type JarvisHttpModuleOptions = {
   ownerDecisions: OwnerDecisionService;
   voiceSessionRegistry: VoiceSessionRegistry;
   voiceConversation: VoiceConversationService | null;
+  /** Quote-from-photos vision analyser (#949); null answers 503. */
+  photoQuoteAnalyzer: PhotoQuoteAnalyzer | null;
   limits: LimitsReader;
   voiceConversationStatus: VoiceConversationStatus;
   /** `nolan sec halt` read model for `GET /api/v1/status` (#839). */
@@ -199,6 +204,7 @@ export class JarvisHttpModule {
         ClientController,
         PropertyController,
         ProjectController,
+        PhotoQuoteDraftController,
         QuoteController,
         ReconciliationController,
         ErrandController,
@@ -296,6 +302,7 @@ export class JarvisHttpModule {
         { provide: HTTP_INVOICE_STORE, useValue: options.invoiceStore },
         { provide: HTTP_VOICE_REGISTRY, useValue: options.voiceSessionRegistry },
         { provide: HTTP_VOICE_CONVERSATION, useValue: options.voiceConversation },
+        { provide: HTTP_PHOTO_QUOTE_ANALYZER, useValue: options.photoQuoteAnalyzer },
         { provide: HTTP_VOICE_CONVERSATION_STATUS, useValue: options.voiceConversationStatus },
         { provide: HTTP_SECURITY_HALT_STATUS, useValue: options.securityHaltStatus },
         { provide: HTTP_VOICE_WRITE_TARGET, useValue: options.voiceWriteTarget ?? null },

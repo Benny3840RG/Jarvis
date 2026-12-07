@@ -4035,6 +4035,68 @@
         }
       }
     },
+    "/api/v1/quotes/photo-drafts": {
+      "post": {
+        "operationId": "draftQuoteFromPhotos",
+        "summary": "Draft quote scope from job-site photos",
+        "description": "Reads 1-4 job-site photos with the configured vision provider and returns scope observations, each tied to the photo it came from, plus the fixed checklist of measurements to take on site. Read-only: no photo is stored and no quote is created. It never returns lengths, areas, quantities or prices; measured values go into createQuote. 503 when the vision provider is not configured or its output is refused or invalid.",
+        "tags": ["Quotes"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true,
+            "idempotentHint": false
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoQuoteDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft scope and the on-site measurement checklist.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoQuoteDraftResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/quotes/{quoteId}": {
       "parameters": [
         {
@@ -8586,6 +8648,202 @@
       }
     },
     "schemas": {
+      "PhotoQuoteDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "notice",
+          "photoCount",
+          "photoSummaries",
+          "observations",
+          "suggestedScope",
+          "questionsForClient",
+          "photoLimitations",
+          "measurementsRequired"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["draft-needs-site-measurements"]
+          },
+          "notice": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "photoCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "photoSummaries": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["photo", "description"],
+              "properties": {
+                "photo": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            }
+          },
+          "observations": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["category", "finding", "photos", "certainty"],
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "existing-surface",
+                    "access",
+                    "drainage-and-fall",
+                    "retained-features",
+                    "services",
+                    "ground-and-base",
+                    "edges-and-boundaries",
+                    "risk",
+                    "other"
+                  ]
+                },
+                "finding": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "photos": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  }
+                },
+                "certainty": {
+                  "type": "string",
+                  "enum": ["visible", "needs-site-check"]
+                }
+              }
+            }
+          },
+          "suggestedScope": {
+            "type": "array",
+            "maxItems": 15,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "questionsForClient": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "photoLimitations": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "measurementsRequired": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "label", "how"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "how": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            }
+          }
+        }
+      },
+      "PhotoQuoteDraftRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["photos"],
+        "properties": {
+          "photos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "Photos in order; resize on the device (about 1280 px long edge) so the request stays under 1 MiB.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mediaType", "data"],
+              "properties": {
+                "mediaType": {
+                  "type": "string",
+                  "enum": ["image/jpeg", "image/png", "image/webp"]
+                },
+                "data": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "minLength": 4,
+                  "maxLength": 240000,
+                  "description": "Standard base64 without line breaks; must match mediaType."
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Context only; never treated as measurements."
+          }
+        }
+      },
+      "PhotoQuoteDraftResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PhotoQuoteDraft"
+          }
+        }
+      },
       "VoiceProfile": {
         "type": "string",
         "description": "The active voice profile that scopes which commands may be recognised.",
