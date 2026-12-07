@@ -145,3 +145,88 @@ describe("HUD quote from photos", () => {
     assert.doesNotMatch(piece, /innerHTML/);
   });
 });
+
+describe("HUD quote from photos: stale answers", () => {
+  type Fake = Record<string, unknown> & {
+    textContent?: string;
+    hidden?: boolean;
+    disabled?: boolean;
+    files?: unknown[];
+    value?: string;
+    listeners: Record<string, (event: unknown) => void>;
+    children: unknown[];
+  };
+  function element(extra: Partial<Fake> = {}): Fake {
+    const el: Fake = {
+      listeners: {},
+      children: [],
+      dataset: {},
+      ...extra,
+    };
+    el.addEventListener = (name: string, fn: (event: unknown) => void) => {
+      el.listeners[name] = fn;
+    };
+    el.append = (...nodes: unknown[]) => el.children.push(...nodes);
+    el.replaceChildren = () => {
+      el.children = [];
+    };
+    return el;
+  }
+
+  function harness() {
+    const piece = widget.match(
+      /( {8}\/\/ Quote from photos \(#949\)[\s\S]*?function bindPhotoQuote\(\) \{[\s\S]*?\n {8}\})/,
+    )?.[1];
+    assert.ok(piece, "quote-from-photos piece not found");
+    const els: Record<string, Fake> = {
+      "photo-quote": element({ hidden: true }),
+      "photo-quote-files": element({ files: [{ name: "a.jpg" }] }),
+      "photo-quote-form": element(),
+      "photo-quote-notes": element({ value: "" }),
+      "photo-quote-submit": element({ disabled: true }),
+      "photo-quote-status": element({ textContent: "" }),
+      "photo-quote-result": element({ hidden: true }),
+    };
+    const pending: ((value: unknown) => void)[] = [];
+    const env = {
+      byId: (id: string) => els[id] ?? null,
+      text: (el: Fake | null, value: unknown) => {
+        if (el) el.textContent = value == null ? "" : String(value);
+      },
+      document: { createElement: () => element() },
+      location: { pathname: "/hud" },
+      fetch: () => new Promise((resolve) => pending.push(resolve)),
+    };
+    const api = new Function(
+      ...Object.keys(env),
+      `${piece}\nphotoQuoteShrink = async () => ({ mediaType: "image/jpeg", data: "/9j/" });\nbindPhotoQuote();\nreturn { draftPhotoQuote };`,
+    )(...Object.values(env)) as { draftPhotoQuote(): Promise<void> };
+    const answer = () =>
+      pending.shift()!({ ok: true, status: 200, json: async () => ({ data: draft }) });
+    return { els, api, pending, answer };
+  }
+
+  it("ignores an answer for photos that were swapped while it was being drafted", async () => {
+    const { els, api, pending, answer } = harness();
+    const running = api.draftPhotoQuote();
+    while (!pending.length) await new Promise((resolve) => setImmediate(resolve));
+    els["photo-quote-files"]!.files = [{ name: "b.jpg" }, { name: "c.jpg" }];
+    els["photo-quote-files"]!.listeners.change!({});
+    answer();
+    await running;
+    assert.equal(els["photo-quote-result"]!.hidden, true);
+    assert.equal(els["photo-quote-status"]!.textContent, "2 photos ready.");
+  });
+
+  it("clears a shown draft as soon as the selection changes", async () => {
+    const { els, api, pending, answer } = harness();
+    const running = api.draftPhotoQuote();
+    while (!pending.length) await new Promise((resolve) => setImmediate(resolve));
+    answer();
+    await running;
+    assert.equal(els["photo-quote-result"]!.hidden, false);
+    els["photo-quote-files"]!.listeners.change!({});
+    assert.equal(els["photo-quote-result"]!.hidden, true);
+    assert.equal(els["photo-quote-result"]!.children.length, 0);
+  });
+});

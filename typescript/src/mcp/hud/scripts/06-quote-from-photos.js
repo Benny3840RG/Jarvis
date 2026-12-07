@@ -3,6 +3,8 @@
         // nothing; the draft lives in this panel until the page reloads.
         const PHOTO_QUOTE_MAX_PHOTOS = 4;
         const PHOTO_QUOTE_MAX_BASE64 = 240000;
+        /** Bumped by every draft request and every new selection; an answer for an older one is dropped. */
+        let photoQuoteGeneration = 0;
         /** Long edge down to maxEdge, keeping the aspect ratio; never enlarges. */
         function photoQuoteFit(width, height, maxEdge) {
           const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -110,29 +112,41 @@
           text(byId("photo-quote-status"), count === 0 ? "Pick up to " + PHOTO_QUOTE_MAX_PHOTOS + " photos of the job." : count > PHOTO_QUOTE_MAX_PHOTOS ? "Pick " + PHOTO_QUOTE_MAX_PHOTOS + " photos or fewer." : count + " photo" + (count === 1 ? "" : "s") + " ready.");
           enablePhotoQuoteSubmit();
         }
+        /** A new selection invalidates any draft shown or on its way. */
+        function photoQuoteSelectionChanged() {
+          photoQuoteGeneration += 1;
+          const result = byId("photo-quote-result");
+          if (result) { result.hidden = true; result.replaceChildren(); }
+          renderPhotoQuotePicked();
+        }
         async function draftPhotoQuote() {
           const input = byId("photo-quote-files");
           const files = Array.from((input && input.files) || []);
           if (!files.length || files.length > PHOTO_QUOTE_MAX_PHOTOS) { renderPhotoQuotePicked(); return; }
+          const generation = ++photoQuoteGeneration;
+          const current = () => generation === photoQuoteGeneration;
           const submit = byId("photo-quote-submit");
           submit.disabled = true;
           text(byId("photo-quote-status"), "Shrinking photos…");
           try {
             let photos;
-            try { photos = await Promise.all(files.map(photoQuoteShrink)); } catch { text(byId("photo-quote-status"), "Jarvis could not open one of those photos. Try a different photo."); return; }
+            try { photos = await Promise.all(files.map(photoQuoteShrink)); } catch { if (current()) text(byId("photo-quote-status"), "Jarvis could not open one of those photos. Try a different photo."); return; }
+            if (!current()) return;
             const notes = byId("photo-quote-notes").value.trim();
             text(byId("photo-quote-status"), "Looking at the photos. This can take a minute…");
             const response = await fetch("/api/v1/quotes/photo-drafts", { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(notes ? { photos, notes } : { photos }) });
             if (!response.ok) {
               let type = "";
               try { type = (await response.json()).type || ""; } catch { /* no problem body */ }
-              text(byId("photo-quote-status"), photoQuoteProblem(response.status, type));
+              if (current()) text(byId("photo-quote-status"), photoQuoteProblem(response.status, type));
               return;
             }
-            renderPhotoQuoteDraft((await response.json()).data);
+            const body = await response.json();
+            if (!current()) return;
+            renderPhotoQuoteDraft(body.data);
             text(byId("photo-quote-status"), "Draft ready. Measure everything on the list before you price it.");
           } catch {
-            text(byId("photo-quote-status"), photoQuoteProblem(0, ""));
+            if (current()) text(byId("photo-quote-status"), photoQuoteProblem(0, ""));
           } finally {
             enablePhotoQuoteSubmit();
           }
@@ -143,7 +157,7 @@
           if (!panel || typeof location === "undefined" || location.pathname !== "/hud") return;
           panel.hidden = false;
           const input = byId("photo-quote-files");
-          if (input) input.addEventListener("change", renderPhotoQuotePicked);
+          if (input) input.addEventListener("change", photoQuoteSelectionChanged);
           const form = byId("photo-quote-form");
           if (form) form.addEventListener("submit", (event) => { event.preventDefault(); void draftPhotoQuote(); });
           renderPhotoQuotePicked();
