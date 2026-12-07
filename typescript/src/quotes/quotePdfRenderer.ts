@@ -213,6 +213,7 @@ const PANEL: Rgb = [0.949, 0.949, 0.949];
 const LEFT = 48;
 const RIGHT = 547;
 const CONTENT_BOTTOM = 96;
+const HEADER_FLOOR = 640;
 const MONTHS = [
   "January",
   "February",
@@ -395,10 +396,13 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   const pages: Page[] = [];
   let page!: Page;
   let y = 0;
+  const contact = contactLines(issuer).flatMap((line) => wrap(line, 155, 9));
+  // Contact details that would push the header band below this line are drawn
+  // in the body instead, where they paginate like everything else.
+  const contactInHeader = 808 - (contact.length - 1) * 13 >= HEADER_FLOOR;
 
   const fullHeader = (): void => {
     const nameLines = wrap(issuer.name, 170, 16, "F2");
-    const contact = contactLines(issuer).flatMap((line) => wrap(line, 155, 9));
     const details: [string, string][] = [
       ["Quote No.", aggregate.number],
       [
@@ -426,7 +430,7 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     });
     const lowest = Math.min(
       808 - (nameLines.length - 1) * 19,
-      808 - (contact.length - 1) * 13,
+      contactInHeader ? 808 - (contact.length - 1) * 13 : 808,
       detailsY + 14,
     );
     const bottom = Math.min(722, lowest - 16);
@@ -435,9 +439,11 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     nameLines.forEach((line, index) =>
       drawText(page, line, LEFT, 808 - index * 19, 16, "F2", ORANGE),
     );
-    contact.forEach((line, index) =>
-      drawText(page, line, 232, 808 - index * 13, 9, "F1", HEADER_MUTED),
-    );
+    if (contactInHeader) {
+      contact.forEach((line, index) =>
+        drawText(page, line, 232, 808 - index * 13, 9, "F1", HEADER_MUTED),
+      );
+    }
     drawRight(page, "QUOTE", RIGHT, 800, 24, "F2", WHITE);
     detailRows.forEach((row, index) => {
       const rowY = detailBaselines[index]!;
@@ -505,6 +511,18 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   };
 
   startPage();
+
+  if (!contactInHeader) {
+    drawText(page, "FROM", LEFT, y, 8, "F2", ORANGE);
+    y -= 15;
+    for (const line of contactLines(issuer).flatMap((detail) => wrap(detail, RIGHT - LEFT, 9))) {
+      ensure(12);
+      drawText(page, line, LEFT, y, 9, "F1", MUTED);
+      y -= 12;
+    }
+    y -= 14;
+    ensure(40);
+  }
 
   // Prepared for.
   const clientDetails = [

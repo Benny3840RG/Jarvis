@@ -13,7 +13,9 @@ orange rule, orange accents and a black footer.
 - **Header:** business name, ABN, phone, email and address, all from the
   finalize request's `issuer`. Also "QUOTE" with the quote number, the date
   finalized, the valid-until date, and the revision number (shown only from
-  revision 2).
+  revision 2). If the contact details are too long to fit in the header,
+  they move into a FROM block above "Prepared for", which continues onto the
+  next page if needed.
 - **Prepared for:** the client's name, address, email and phone, from `client`.
 - **Lines:** priced ex GST, with QTY, UNIT PRICE (EX GST) and AMOUNT (EX GST)
   columns.

@@ -339,4 +339,33 @@ describe("renderFinalizedQuotePdf", () => {
     }
     assert.ok(joined.replace(/ /g, "").includes(longQuote.issuer.email.replace(/ /g, "")));
   });
+
+  it("keeps every drawn line on the page when issuer contact details are at their limits", () => {
+    const words = (prefix: string, count: number): string =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`).join(" ");
+    const crowded = input();
+    crowded.issuer.addressLines = Array.from({ length: 8 }, (_, line) =>
+      words(`A${line}w`, 40).slice(0, 160),
+    );
+    crowded.issuer.email = `${"m".repeat(300)}@example.com`;
+    crowded.issuer.name = "W".repeat(120);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(crowded).bytes).toString("latin1");
+    const baselines = [...pdf.matchAll(/Tf 1 0 0 1 (-?\d+\.\d+) (-?\d+\.\d+) Tm/g)].map(
+      (match) => ({
+        x: Number(match[1]),
+        y: Number(match[2]),
+      }),
+    );
+    for (const { x, y } of baselines) {
+      assert.ok(y >= 8 && y <= 834, `Text drawn off the page at y=${y}.`);
+      assert.ok(x >= 0 && x <= 595, `Text drawn off the page at x=${x}.`);
+    }
+    const joined = new Set(drawnText(pdf).join(" ").split(" "));
+    for (const address of crowded.issuer.addressLines) {
+      for (const token of address.split(" ").filter(Boolean)) {
+        assert.ok(joined.has(token), `Expected issuer address token ${token}.`);
+      }
+    }
+    assert.match(drawnText(pdf).join(" "), /TOTAL \(INC GST\)/);
+  });
 });
