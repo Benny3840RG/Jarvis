@@ -1,5 +1,23 @@
 # Jarvis TypeScript Roadmap
 
+## Quote from photos, API slice (#949, 2026-12-07)
+
+Owner direction: build "quote from photos" for NOLAN, "most straightforward to
+use whilst still being extremely accurate". Decision: photos give the **scope**,
+and the tape or laser gives the **measurements**. A photo can't give reliable m², so
+no quantity or price is ever derived from one. `POST
+/api/v1/quotes/photo-drafts` (`src/quotes/photoQuoteDraft.ts`,
+`photoQuoteAnalyzer.ts`, `src/http/photoQuoteDraftController.ts`) returns
+photo-cited observations and the fixed on-site measurement checklist. It is
+read-only: photos are not stored and no quote is created. It stays off until
+`JARVIS_PHOTO_QUOTE_PROVIDER=anthropic`. Operator doc:
+`docs/operators/quote-from-photos.md`.
+
+Next: HUD photo upload (resize on device, then prefill the create-quote form
+with the measured values; needs the Lenovo spoken check); an accuracy check of
+the findings on a handful of past jobs Benny has measured; optional photo
+retention as quote evidence (#734 storage design first).
+
 ## Voice quote follow-up (2026-12-02)
 
 Owner decision (2 Dec): chase a sent quote 7 days after sending, and record
