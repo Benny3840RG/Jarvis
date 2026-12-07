@@ -5,46 +5,49 @@ When a quote revision is finalized, Jarvis renders one PDF for it and stores it.
 Jarvis never sends it: the owner downloads it and sends it from his own email or
 phone.
 
-## Layout (owner decision, 2026-12-07)
+## Layout (owner decisions, 2026-12-07)
 
-The layout follows the owner's existing invoice style: a black header with an
-orange rule, orange accents and a black footer.
+The layout follows the owner's invoice (#187): a black header with an orange
+rule, small spaced capital labels with an orange marker, and a plain footer.
+It was redesigned after the owner said the first versions were "cramped messy
+and poorly written".
 
-- **Header:** business name, ABN, phone, email and address, all from the
-  finalize request's `issuer`. Also "QUOTE" with the quote number, the date
-  finalized, the valid-until date, and the revision number (shown only from
-  revision 2). If the contact details are too long to fit in the header,
-  they move into a FROM block above "Prepared for", which continues onto the
-  next page if needed.
-- **Prepared for:** the client's name, address, email and phone, from `client`.
-- **Lines:** priced ex GST, with QTY, UNIT PRICE (EX GST) and AMOUNT (EX GST)
-  columns.
-- **Totals:** subtotal ex GST, GST, and **TOTAL (INC GST)** as the headline
-  figure. Then two more rows: the deposit due on acceptance (30% of the total
-  inc GST, to the cent) and the balance due on completion. The two always add
-  up to the total exactly.
-- **Notes:** the revision's notes. Line breaks are kept, so scope and exclusions
-  can go on separate lines.
-- **To accept this quote:** three numbered steps:
-  1. Reply "I accept Quote …" by email, or text it to the issuer's phone, or
-     sign and send a photo.
-  2. Pay the deposit. The step names the amount and the payment reference.
-  3. We will contact you to book a start date.
+- **Header:** the business name in capitals, then "QUOTE" with the quote number,
+  issue date (the date finalized), valid-until date, and the revision number
+  (shown only from revision 2).
+- **Prepared for / Address:** a light panel with the client's name, email and
+  phone on the left, and the client's address on the right.
+- **Line items:** a numbered table priced ex GST, with QTY, UNIT PRICE (EX GST)
+  and AMOUNT (EX GST) columns.
+- **Two columns below the table:**
+  - **Left: Quote notes.** One bullet per line of the revision's notes.
+  - **Left: Payment terms.** Fixed text:
+    - the 30% deposit amount, due on acceptance;
+    - the balance amount, due on completion;
+    - the payment reference, or "Payment details are sent when you accept";
+    - Australian dollars and GST;
+    - work outside the quote priced separately;
+    - "Our terms and conditions form part of this quote", when `termsIncluded`.
 
-  Then the valid-until date, and name, signature and date lines.
+    The deposit and balance always add up to the total exactly. There is no
+    staged-payment line.
 
-- **Bank transfer details:** shown beside "To accept" when the server has bank
-  details set (see below). It lists account name, BSB, account number, PayID if
-  set, and the quote number as the payment reference. With no bank details set,
-  step 2 says payment details are sent when the client accepts.
-- There is no staged-payment line (owner decision, 2026-12-07).
-- **Terms line:** "Prices are in Australian dollars…". When the revision has
-  `termsIncluded`, it adds "Terms and conditions form part of this quote."
-- **Footer:** page number, and the revision fingerprint in small
-  print. The fingerprint is how a printed copy is traced to the exact revision.
+  - **Right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in a black
+    row.
+  - **Right: Bank transfer details.** Shown only when the server has bank
+    details set (see below). It lists account name, BSB, account number, PayID
+    if set, and the quote number as the highlighted payment reference.
+- **How to accept:** one instruction: reply to the email (or text the issuer's
+  phone) with "I accept Quote …", then pay the deposit. Then the valid-until
+  date, and Name, Signature and Date lines.
+- **Footer, every page:** the business name, ABN, phone, email and address on
+  one line (it wraps if long), the page number, and a short "Ref" made of the
+  last 12 characters of the revision fingerprint. The full fingerprint is in
+  the PDF's comments and document ID.
 
 A typical quote with a few lines fits on one page, with or without bank
-details. A test checks this.
+details. A test checks this. Long quotes continue on further pages, each with
+a compact header and the table header repeated.
 
 ## Bank details (server settings)
 

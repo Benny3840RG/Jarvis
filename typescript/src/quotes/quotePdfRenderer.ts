@@ -264,15 +264,16 @@ type Rgb = readonly [number, number, number];
 const INK: Rgb = [0.067, 0.067, 0.067];
 const ORANGE: Rgb = [0.937, 0.49, 0.102];
 const WHITE: Rgb = [1, 1, 1];
-const MUTED: Rgb = [0.42, 0.42, 0.42];
-const HEADER_MUTED: Rgb = [0.85, 0.85, 0.85];
-const RULE: Rgb = [0.85, 0.85, 0.85];
-const PANEL: Rgb = [0.949, 0.949, 0.949];
+const MUTED: Rgb = [0.4, 0.4, 0.4];
+const HEADER_MUTED: Rgb = [0.72, 0.72, 0.72];
+const RULE: Rgb = [0.86, 0.86, 0.86];
+const PANEL: Rgb = [0.965, 0.965, 0.965];
+const TABLE_HEAD: Rgb = [0.945, 0.945, 0.945];
+const HIGHLIGHT: Rgb = [0.996, 0.937, 0.886];
 
 const LEFT = 48;
 const RIGHT = 547;
-const CONTENT_BOTTOM = 96;
-const HEADER_FLOOR = 640;
+const WIDTH = RIGHT - LEFT;
 const MONTHS = [
   "January",
   "February",
@@ -288,21 +289,21 @@ const MONTHS = [
   "December",
 ];
 
-const PRICE_TERMS =
-  "Prices are in Australian dollars. Work is carried out as described above; anything outside the scope is quoted separately before it is done.";
-
 function rgb(colour: Rgb): string {
   return colour.map((part) => part.toFixed(3)).join(" ");
 }
 
-function textWidth(value: string, size: number, font: FontName = "F1"): number {
+/** Width in points, including any letter spacing (`tracking`, in points per character). */
+function textWidth(value: string, size: number, font: FontName = "F1", tracking = 0): number {
   const widths = font === "F2" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
   let total = 0;
+  let count = 0;
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
     total += code >= 32 && code <= 126 ? widths[code - 32]! : 1000;
+    count += 1;
   }
-  return (total * size) / 1000;
+  return (total * size) / 1000 + tracking * Math.max(0, count - 1);
 }
 
 /** Wraps text to a width in points, breaking words that are wider than a line. */
@@ -344,11 +345,12 @@ function drawText(
   size = 10,
   font: FontName = "F1",
   colour: Rgb = INK,
+  tracking = 0,
 ): void {
   page.commands.push(
-    `BT ${rgb(colour)} rg /${font} ${size.toFixed(2)} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(
+    `BT ${rgb(colour)} rg ${tracking.toFixed(2)} Tc /${font} ${size.toFixed(2)} Tf 1 0 0 1 ${x.toFixed(
       2,
-    )} Tm ${textHex(value)} Tj ET`,
+    )} ${y.toFixed(2)} Tm ${textHex(value)} Tj ET`,
   );
 }
 
@@ -360,8 +362,18 @@ function drawRight(
   size = 10,
   font: FontName = "F1",
   colour: Rgb = INK,
+  tracking = 0,
 ): void {
-  drawText(page, value, right - textWidth(value, size, font), y, size, font, colour);
+  drawText(
+    page,
+    value,
+    right - textWidth(value, size, font, tracking),
+    y,
+    size,
+    font,
+    colour,
+    tracking,
+  );
 }
 
 function drawLine(
@@ -407,6 +419,12 @@ function strokeRect(
   );
 }
 
+/** A small spaced-capitals label with an orange marker, as on the owner's invoice. */
+function drawLabel(page: Page, value: string, x: number, y: number, colour: Rgb = INK): void {
+  fillRect(page, x, y - 1, 2.2, 8, ORANGE);
+  drawText(page, value, x + 7, y, 7.5, "F2", colour, 1.1);
+}
+
 /** `2026-08-28` → `28 August 2026`; any other text is shown as written. */
 function longDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
@@ -416,13 +434,23 @@ function longDate(value: string): string {
   return `${Number(match[3])} ${month} ${match[1]}`;
 }
 
-function contactLines(party: QuotePdfParty): string[] {
-  return [
-    ...(party.abn ? [`ABN ${party.abn}`] : []),
-    ...(party.phone ? [party.phone] : []),
-    ...(party.email ? [party.email] : []),
-    ...(party.addressLines ?? []),
+/** The issuer line in the footer of every page: name, ABN, phone, email and address. */
+function footerLines(issuer: QuotePdfParty): string[] {
+  const parts = [
+    issuer.name,
+    ...(issuer.abn ? [`ABN ${issuer.abn}`] : []),
+    ...(issuer.phone ? [`Ph ${issuer.phone}`] : []),
+    ...(issuer.email ? [issuer.email] : []),
+    ...(issuer.addressLines ?? []),
   ];
+  return wrap(parts.join(" | "), 380, 7);
+}
+
+/** Footer geometry: it grows upwards from the page edge so it never leaves the page. */
+function footerLayout(issuer: QuotePdfParty): { lines: string[]; firstY: number; ruleY: number } {
+  const lines = footerLines(issuer);
+  const firstY = 30 + (lines.length - 1) * 9;
+  return { lines, firstY, ruleY: firstY + 14 };
 }
 
 function safeFilenameToken(value: string): string {
@@ -446,60 +474,23 @@ function pdfDate(iso: string): string {
   )}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
 }
 
-type BoxRow = { label: string; value: string; strong?: boolean };
-
-function boxRowLines(row: BoxRow, width: number): string[] {
-  const valueWidth = width - 20 - textWidth(row.label, 8.5) - 10;
-  return wrap(row.value, Math.max(60, valueWidth), 9, "F2");
-}
-
-function rowBoxHeight(rows: readonly BoxRow[], width: number): number {
-  return 26 + rows.reduce((sum, row) => sum + 8 + boxRowLines(row, width).length * 11, 0) + 4;
-}
-
-/** A titled box of label/value rows, as on the owner's invoice, drawn down from `top`. */
-function drawRowBox(
-  page: Page,
-  x: number,
-  top: number,
-  width: number,
-  title: string,
-  rows: readonly BoxRow[],
-): void {
-  const height = rowBoxHeight(rows, width);
-  strokeRect(page, x, top - height, width, height, RULE, 0.5);
-  fillRect(page, x, top - 2, width, 2, ORANGE);
-  drawText(page, title, x + 10, top - 16, 8.5, "F2");
-  let rowTop = top - 26;
-  rows.forEach((row, index) => {
-    const lines = boxRowLines(row, width);
-    const rowHeight = 8 + lines.length * 11;
-    if (row.strong && index > 0) drawLine(page, x + 10, rowTop, x + width - 10, rowTop);
-    drawText(page, row.label, x + 10, rowTop - 12, 8.5, "F1", MUTED);
-    lines.forEach((line, lineIndex) =>
-      drawRight(page, line, x + width - 10, rowTop - 12 - lineIndex * 11, 9, "F2"),
-    );
-    rowTop -= rowHeight;
-  });
-}
-
 function buildPages(input: QuotePdfRenderInput): Page[] {
   const { snapshot, issuer, client } = input;
   const { aggregate, revision } = snapshot;
   const pages: Page[] = [];
   let page!: Page;
   let y = 0;
-  const contact = contactLines(issuer).flatMap((line) => wrap(line, 155, 9));
-  // Contact details that would push the header band below this line are drawn
-  // in the body instead, where they paginate like everything else.
-  const contactInHeader = 808 - (contact.length - 1) * 13 >= HEADER_FLOOR;
+  // Content stops above the footer, which grows only for very long issuer details.
+  const contentBottom = footerLayout(issuer).ruleY + 18;
+  const reference = `Quote ${aggregate.number}`;
+  const { deposit, balance } = quoteDepositSplit(revision.total);
 
   const fullHeader = (): void => {
-    const nameLines = wrap(issuer.name, 170, 16, "F2");
+    const nameLines = wrap(issuer.name.toUpperCase(), 290, 19, "F2");
     const details: [string, string][] = [
       ["Quote No.", aggregate.number],
       [
-        "Date",
+        "Issue date",
         longDate(new Date(revision.finalizedAt ?? revision.updatedAt).toISOString().slice(0, 10)),
       ],
       ...(revision.validUntil
@@ -509,62 +500,58 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
         ? ([["Revision", String(revision.revision)]] as [string, string][])
         : []),
     ];
-    // Long values shrink to 7 pt, then wrap onto further lines; nothing is cut off.
-    const detailRows = details.map(([label, value]) => {
-      let size = 9;
-      while (size > 7 && textWidth(value, size, "F2") > 95) size -= 0.5;
-      return { label, size, lines: wrap(value, 95, size, "F2") };
+    // Long values wrap under their label; nothing is cut off.
+    let detailsY = 776;
+    const rows = details.map(([label, value]) => {
+      const lines = wrap(value, 150, 9, "F2");
+      const row = { label, lines, y: detailsY };
+      detailsY -= 13 * lines.length;
+      return row;
     });
-    let detailsY = 780;
-    const detailBaselines = detailRows.map((row) => {
-      const baseline = detailsY;
-      detailsY -= 14 + (row.lines.length - 1) * (row.size + 2);
-      return baseline;
-    });
-    const lowest = Math.min(
-      808 - (nameLines.length - 1) * 19,
-      contactInHeader ? 808 - (contact.length - 1) * 13 : 808,
-      detailsY + 14,
-    );
-    const bottom = Math.min(732, lowest - 16);
+    const bottom = Math.min(742, 806 - nameLines.length * 22 - 14, detailsY - 4);
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
-    fillRect(page, 0, bottom - 4, A4_WIDTH, 4, ORANGE);
+    fillRect(page, 0, bottom - 3, A4_WIDTH, 3, ORANGE);
     nameLines.forEach((line, index) =>
-      drawText(page, line, LEFT, 808 - index * 19, 16, "F2", ORANGE),
+      drawText(page, line, LEFT, 806 - index * 22, 19, "F2", WHITE, 0.6),
     );
-    if (contactInHeader) {
-      contact.forEach((line, index) =>
-        drawText(page, line, 232, 808 - index * 13, 9, "F1", HEADER_MUTED),
-      );
+    drawRight(page, "QUOTE", RIGHT, 800, 20, "F2", WHITE, 3);
+    for (const row of rows) {
+      row.lines.forEach((line, index) => {
+        const lineY = row.y - index * 13;
+        drawRight(page, line, RIGHT, lineY, 9, "F2", WHITE);
+        if (index === 0) {
+          drawRight(
+            page,
+            row.label,
+            RIGHT - textWidth(line, 9, "F2") - 8,
+            lineY,
+            8.5,
+            "F1",
+            HEADER_MUTED,
+          );
+        }
+      });
     }
-    drawRight(page, "QUOTE", RIGHT, 800, 24, "F2", WHITE);
-    detailRows.forEach((row, index) => {
-      const rowY = detailBaselines[index]!;
-      drawText(page, row.label, RIGHT - 150, rowY, 8.5, "F2", ORANGE);
-      row.lines.forEach((line, lineIndex) =>
-        drawRight(page, line, RIGHT, rowY - lineIndex * (row.size + 2), row.size, "F2", WHITE),
-      );
-    });
-    y = bottom - 30;
+    y = bottom - 3 - 22;
   };
 
   const continuationHeader = (): void => {
-    const nameLines = wrap(issuer.name, 250, 12, "F2");
-    const labelLines = wrap(`QUOTE ${aggregate.number} (continued)`, 240, 10, "F2");
+    const nameLines = wrap(issuer.name.toUpperCase(), 250, 11, "F2");
+    const labelLines = wrap(`QUOTE ${aggregate.number} (CONTINUED)`, 240, 8.5, "F2");
     const bottom = Math.min(
-      790,
-      810 - (nameLines.length - 1) * 14 - 16,
-      810 - (labelLines.length - 1) * 12 - 16,
+      798,
+      816 - (nameLines.length - 1) * 13 - 14,
+      816 - (labelLines.length - 1) * 11 - 14,
     );
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
-    fillRect(page, 0, bottom - 4, A4_WIDTH, 4, ORANGE);
+    fillRect(page, 0, bottom - 3, A4_WIDTH, 3, ORANGE);
     nameLines.forEach((line, index) =>
-      drawText(page, line, LEFT, 810 - index * 14, 12, "F2", ORANGE),
+      drawText(page, line, LEFT, 816 - index * 13, 11, "F2", WHITE, 0.4),
     );
     labelLines.forEach((line, index) =>
-      drawRight(page, line, RIGHT, 810 - index * 12, 10, "F2", WHITE),
+      drawRight(page, line, RIGHT, 816 - index * 11, 8.5, "F2", HEADER_MUTED, 0.8),
     );
-    y = bottom - 30;
+    y = bottom - 3 - 26;
   };
 
   const startPage = (): void => {
@@ -575,188 +562,246 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   };
 
   const ensure = (height: number): boolean => {
-    if (y - height >= CONTENT_BOTTOM) return false;
+    if (y - height >= contentBottom) return false;
     startPage();
     return true;
   };
 
-  const tableHeader = (): void => {
-    fillRect(page, LEFT, y - 20, RIGHT - LEFT, 20, INK);
-    drawText(page, "DESCRIPTION", 56, y - 13, 8, "F2", WHITE);
-    drawRight(page, "QTY", 330, y - 13, 8, "F2", WHITE);
-    drawRight(page, "UNIT PRICE (EX GST)", 440, y - 13, 8, "F2", WHITE);
-    drawRight(page, "AMOUNT (EX GST)", 539, y - 13, 8, "F2", WHITE);
-    y -= 20;
-  };
-
-  const heading = (value: string): void => {
-    drawText(page, value, LEFT, y, 10, "F2", ORANGE);
-    y -= 15;
-  };
-
-  const paragraph = (value: string, size = 9, colour: Rgb = INK): void => {
-    const step = size + 3;
-    for (const line of wrap(value, RIGHT - LEFT, size)) {
-      ensure(step);
-      if (line) drawText(page, line, LEFT, y, size, "F1", colour);
-      y -= step;
-    }
-  };
-
   startPage();
 
-  if (!contactInHeader) {
-    drawText(page, "FROM", LEFT, y, 8, "F2", ORANGE);
-    y -= 15;
-    for (const line of contactLines(issuer).flatMap((detail) => wrap(detail, RIGHT - LEFT, 9))) {
-      ensure(12);
-      drawText(page, line, LEFT, y, 9, "F1", MUTED);
-      y -= 12;
-    }
-    y -= 14;
-    ensure(40);
+  // Prepared for / address, in a light panel.
+  const half = (WIDTH - 28 - 20) / 2;
+  const clientContact = [client.email, client.phone].filter(Boolean).join("  ·  ");
+  const forLines = [
+    ...wrap(client.name, half, 11, "F2").map((text) => ({ text, size: 11, font: "F2" as const })),
+    ...(clientContact ? wrap(clientContact, half, 8.5) : []).map((text) => ({
+      text,
+      size: 8.5,
+      font: "F1" as const,
+    })),
+  ];
+  const addressLines = (client.addressLines ?? []).flatMap((line) => wrap(line, half, 10, "F2"));
+  const panelRows = Math.max(forLines.length, addressLines.length);
+  const panelHeight = 34 + panelRows * 13 + 6;
+  ensure(panelHeight);
+  const panelTop = y + 6;
+  fillRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, PANEL);
+  strokeRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, RULE, 0.5);
+  drawLabel(page, "PREPARED FOR", LEFT + 14, panelTop - 18);
+  forLines.forEach((line, index) =>
+    drawText(
+      page,
+      line.text,
+      LEFT + 14,
+      panelTop - 36 - index * 13,
+      line.size,
+      line.font,
+      line.font === "F2" ? INK : MUTED,
+    ),
+  );
+  if (addressLines.length > 0) {
+    const x = LEFT + 14 + half + 20;
+    drawLine(page, x - 10, panelTop - 12, x - 10, panelTop - panelHeight + 12, RULE);
+    drawLabel(page, "ADDRESS", x, panelTop - 18);
+    addressLines.forEach((line, index) =>
+      drawText(page, line, x, panelTop - 36 - index * 13, 10, "F2"),
+    );
   }
-
-  // Prepared for.
-  const clientDetails = [
-    ...(client.addressLines ?? []),
-    [client.email, client.phone].filter(Boolean).join(" · "),
-  ].filter(Boolean);
-  drawText(page, "PREPARED FOR", LEFT, y, 8, "F2", ORANGE);
-  y -= 17;
-  for (const line of wrap(client.name, RIGHT - LEFT, 13, "F2")) {
-    ensure(16);
-    drawText(page, line, LEFT, y, 13, "F2");
-    y -= 15;
-  }
-  for (const line of clientDetails.flatMap((detail) => wrap(detail, RIGHT - LEFT, 9))) {
-    ensure(12);
-    drawText(page, line, LEFT, y, 9, "F1", MUTED);
-    y -= 12;
-  }
-  y -= 6;
-  drawLine(page, LEFT, y, RIGHT, y);
-  y -= 18;
+  y = panelTop - panelHeight - 24;
 
   // Line items, priced ex GST.
-  ensure(60);
+  const tableHeader = (): void => {
+    fillRect(page, LEFT, y - 22, WIDTH, 22, TABLE_HEAD);
+    fillRect(page, LEFT, y - 1, WIDTH, 1, INK);
+    drawText(page, "#", LEFT + 8, y - 14, 7.5, "F2", INK, 1);
+    drawText(page, "DESCRIPTION", LEFT + 34, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "QTY", 330, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "UNIT PRICE (EX GST)", 440, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "AMOUNT (EX GST)", RIGHT - 8, y - 14, 7.5, "F2", INK, 1);
+    y -= 22;
+  };
+  ensure(70);
   tableHeader();
-  for (const item of revision.lineItems) {
-    const descriptionLines = wrap(item.description, 240, 9);
-    const rowHeight = descriptionLines.length * 12 + 10;
+  revision.lineItems.forEach((item, index) => {
+    const descriptionLines = wrap(item.description, 222, 9.5, "F2");
+    const rowHeight = descriptionLines.length * 12 + 16;
     if (ensure(rowHeight)) tableHeader();
-    const baseline = y - 14;
-    descriptionLines.forEach((line, index) => drawText(page, line, 56, baseline - index * 12, 9));
+    const baseline = y - 17;
+    drawText(page, String(index + 1).padStart(2, "0"), LEFT + 8, baseline, 9, "F1", MUTED);
+    descriptionLines.forEach((line, lineIndex) =>
+      drawText(page, line, LEFT + 34, baseline - lineIndex * 12, 9.5, "F2"),
+    );
     drawRight(page, String(item.quantity), 330, baseline, 9);
     drawRight(page, money(item.unitPrice), 440, baseline, 9);
-    drawRight(page, money(roundMoney(item.quantity * item.unitPrice)), 539, baseline, 9, "F2");
+    drawRight(
+      page,
+      money(roundMoney(item.quantity * item.unitPrice)),
+      RIGHT - 8,
+      baseline,
+      9,
+      "F2",
+    );
     y -= rowHeight;
     drawLine(page, LEFT, y, RIGHT, y);
+  });
+  y -= 24;
+
+  // Two columns: notes and payment terms on the left; totals and bank details on the right.
+  const leftWidth = 258;
+  const rightX = LEFT + leftWidth + 22;
+  const rightWidth = RIGHT - rightX;
+  type Section = { label: string; bullets: string[][] };
+  const sections: Section[] = [];
+  const noteLines = (revision.notes ?? "")
+    .split(/\r?\n/u)
+    .map((line) => line.trim().replace(/^[-•*]\s*/u, ""))
+    .filter(Boolean);
+  if (noteLines.length > 0) {
+    sections.push({
+      label: "QUOTE NOTES",
+      bullets: noteLines.map((line) => wrap(line, leftWidth - 12, 9)),
+    });
   }
+  // Owner decisions, 7 Dec 2026: 30% deposit, balance on completion, no staged payments.
+  sections.push({
+    label: "PAYMENT TERMS",
+    bullets: [
+      `A 30% deposit of ${money(deposit)} is due on acceptance.`,
+      `The balance of ${money(balance)} is due on completion of the works.`,
+      input.payment
+        ? `Please use ${reference} as your payment reference.`
+        : "Payment details are sent when you accept.",
+      "Prices are in Australian dollars and include GST where shown.",
+      "Any work outside this quote is priced separately before it starts.",
+      ...(revision.termsIncluded ? ["Our terms and conditions form part of this quote."] : []),
+    ].map((line) => wrap(line, leftWidth - 12, 9)),
+  });
+  const leftHeight = sections.reduce(
+    (sum, section) =>
+      sum + 20 + section.bullets.reduce((lines, bullet) => lines + bullet.length * 12 + 4, 0) + 12,
+    0,
+  );
 
-  // Totals: ex GST, GST, the GST-inclusive total as the headline figure, then
-  // the deposit and balance. Owner decisions, 7 Dec 2026: 30% deposit, no
-  // staged-payment line.
-  const { deposit, balance } = quoteDepositSplit(revision.total);
-  y -= 14;
-  ensure(112);
-  const boxLeft = RIGHT - 210;
-  const boxTop = y;
-  const totalRow = (label: string, value: string): void => {
-    drawText(page, label, boxLeft + 10, y - 14, 9);
-    drawRight(page, value, RIGHT - 8, y - 14, 9, "F2");
-    y -= 21;
-    drawLine(page, boxLeft, y, RIGHT, y);
-  };
-  totalRow("Subtotal (ex GST)", money(revision.subtotal));
-  totalRow(`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax));
-  fillRect(page, boxLeft, y - 28, 210, 28, INK);
-  drawText(page, "TOTAL (INC GST)", boxLeft + 10, y - 18, 10.5, "F2", WHITE);
-  drawRight(page, money(revision.total), RIGHT - 8, y - 19, 14, "F2", ORANGE);
-  y -= 28;
-  totalRow("Deposit due on acceptance (30%)", money(deposit));
-  drawText(page, "Balance due on completion", boxLeft + 10, y - 14, 9);
-  drawRight(page, money(balance), RIGHT - 8, y - 14, 9, "F2");
-  y -= 21;
-  strokeRect(page, boxLeft, y, 210, boxTop - y, ORANGE, 1);
-  y -= 26;
-
-  if (revision.notes) {
-    ensure(40);
-    heading("NOTES");
-    paragraph(revision.notes);
-    y -= 10;
-  }
-
-  // How to accept, with the bank details beside it when the server has them.
-  const reference = `Quote ${aggregate.number}`;
-  const payment = input.payment;
-  const bankWidth = 210;
-  const acceptWidth = payment ? RIGHT - LEFT - bankWidth - 14 : RIGHT - LEFT;
-  const steps = [
-    `Reply to this email with "I accept ${reference}"${
-      issuer.phone ? `, or text it to ${issuer.phone}` : ""
-    }, or sign below and send us a photo.`,
-    payment
-      ? `Pay the ${money(deposit)} deposit (30%) using the bank details, with reference ${reference}.`
-      : `Pay the ${money(deposit)} deposit (30%). We will send payment details when you accept.`,
-    "We will contact you to book a start date.",
-  ].map((step) => wrap(step, acceptWidth - 44, 9));
-  const validity = revision.validUntil
-    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, acceptWidth - 28, 9, "F2")
-    : [];
-  const bank: BoxRow[] = payment
+  type Row = { label: string; value: string };
+  const bankRows: Row[] = input.payment
     ? [
-        { label: "Account name", value: payment.accountName },
-        { label: "BSB", value: payment.bsb },
-        { label: "Account number", value: payment.accountNumber },
-        ...(payment.payId ? [{ label: "PayID", value: payment.payId }] : []),
-        { label: "Payment reference", value: reference, strong: true },
+        { label: "Account name", value: input.payment.accountName },
+        { label: "BSB", value: input.payment.bsb },
+        { label: "Account number", value: input.payment.accountNumber },
+        ...(input.payment.payId ? [{ label: "PayID", value: input.payment.payId }] : []),
+        { label: "Payment reference", value: reference },
       ]
     : [];
-  const stepLines = steps.reduce((count, lines) => count + lines.length, 0);
-  const panelHeight = Math.max(
-    30 + stepLines * 12 + steps.length * 4 + validity.length * 12 + 4 + 40,
-    payment ? rowBoxHeight(bank, bankWidth) : 0,
-  );
-  ensure(panelHeight + 4);
-  const panelTop = y + 4;
-  fillRect(page, LEFT, panelTop - panelHeight, acceptWidth, panelHeight, PANEL);
-  strokeRect(page, LEFT, panelTop - panelHeight, acceptWidth, panelHeight, RULE, 0.5);
-  fillRect(page, LEFT, panelTop - panelHeight, 3, panelHeight, ORANGE);
-  y = panelTop - 18;
-  drawText(page, "TO ACCEPT THIS QUOTE", LEFT + 14, y, 10, "F2", ORANGE);
-  y -= 17;
-  steps.forEach((lines, index) => {
-    drawText(page, `${index + 1}`, LEFT + 16, y, 10, "F2", ORANGE);
-    for (const line of lines) {
-      drawText(page, line, LEFT + 30, y, 9);
-      y -= 12;
-    }
-    y -= 4;
-  });
-  for (const line of validity) {
-    drawText(page, line, LEFT + 14, y, 9, "F2");
-    y -= 12;
-  }
-  const signY = panelTop - panelHeight + 20;
-  const column = (acceptWidth - 28 - 24) / 3;
-  ["Name", "Signature", "Date"].forEach((label, index) => {
-    const x = LEFT + 14 + index * (column + 12);
-    drawLine(page, x, signY, x + column, signY, MUTED);
-    drawText(page, label, x, signY - 10, 7.5, "F1", MUTED);
-  });
-  if (payment)
-    drawRowBox(page, RIGHT - bankWidth, panelTop, bankWidth, "BANK TRANSFER DETAILS", bank);
-  y = panelTop - panelHeight - 18;
+  const valueWidth = (row: Row): number => rightWidth - 28 - textWidth(row.label, 8, "F2") - 12;
+  const bankLines = bankRows.map((row) => wrap(row.value, valueWidth(row), 9, "F2"));
+  const totalsHeight = 24 * 2 + 32;
+  const bankHeight = input.payment
+    ? 34 + bankLines.reduce((sum, lines) => sum + lines.length * 11 + 10, 0) + 4
+    : 0;
+  const rightHeight = totalsHeight + (input.payment ? 16 + bankHeight : 0);
+  ensure(Math.max(leftHeight, rightHeight));
+  const blockTop = y;
 
-  paragraph(
-    revision.termsIncluded
-      ? `${PRICE_TERMS} Terms and conditions form part of this quote.`
-      : PRICE_TERMS,
-    8,
-    MUTED,
+  // Totals.
+  strokeRect(page, rightX, blockTop - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
+  [
+    ["Subtotal (ex GST)", money(revision.subtotal)],
+    [`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax)],
+  ].forEach(([label, value], index) => {
+    const rowY = blockTop - 16 - index * 24;
+    drawText(page, label!, rightX + 14, rowY, 9, "F1", MUTED);
+    drawRight(page, value!, RIGHT - 14, rowY, 9, "F2");
+    if (index === 0) drawLine(page, rightX, blockTop - 24, RIGHT, blockTop - 24);
+  });
+  const totalTop = blockTop - 48;
+  fillRect(page, rightX, totalTop - 32, rightWidth, 32, INK);
+  fillRect(page, rightX, totalTop - 32, 3, 32, ORANGE);
+  drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 20, 8.5, "F2", WHITE, 1.1);
+  drawRight(page, money(revision.total), RIGHT - 14, totalTop - 21, 15, "F2", WHITE);
+
+  // Bank transfer details.
+  if (input.payment) {
+    const top = totalTop - 32 - 16;
+    strokeRect(page, rightX, top - bankHeight, rightWidth, bankHeight, RULE, 0.5);
+    fillRect(page, rightX, top - 2, rightWidth, 2, ORANGE);
+    drawLabel(page, "BANK TRANSFER DETAILS", rightX + 14, top - 19);
+    let rowY = top - 40;
+    bankRows.forEach((row, index) => {
+      const lines = bankLines[index]!;
+      const isReference = index === bankRows.length - 1;
+      drawText(page, row.label, rightX + 14, rowY, 8, "F2", MUTED);
+      const valueRight = isReference ? RIGHT - 20 : RIGHT - 14;
+      if (isReference) {
+        // Highlight the reference, as on the owner's invoice.
+        const boxWidth = Math.max(...lines.map((line) => textWidth(line, 9, "F2"))) + 12;
+        const boxTop = rowY + 9.5;
+        const boxHeight = lines.length * 11 + 3;
+        fillRect(page, RIGHT - 14 - boxWidth, boxTop - boxHeight, boxWidth, boxHeight, HIGHLIGHT);
+        strokeRect(
+          page,
+          RIGHT - 14 - boxWidth,
+          boxTop - boxHeight,
+          boxWidth,
+          boxHeight,
+          ORANGE,
+          0.5,
+        );
+      }
+      lines.forEach((line, lineIndex) =>
+        drawRight(page, line, valueRight, rowY - lineIndex * 11, 9, "F2"),
+      );
+      rowY -= lines.length * 11 + 10;
+    });
+  }
+
+  // Left column.
+  let leftY = blockTop - 6;
+  for (const section of sections) {
+    drawLabel(page, section.label, LEFT, leftY);
+    leftY -= 20;
+    for (const bullet of section.bullets) {
+      fillRect(page, LEFT + 1, leftY + 2.5, 3, 3, INK);
+      bullet.forEach((line, index) => drawText(page, line, LEFT + 12, leftY - index * 12, 9));
+      leftY -= bullet.length * 12 + 4;
+    }
+    leftY -= 12;
+  }
+  y = blockTop - Math.max(leftHeight, rightHeight) - 20;
+
+  // How to accept: one instruction, the validity date, and signature lines.
+  const acceptText = wrap(
+    `Reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} with "I accept ${reference}", then pay the deposit${input.payment ? " using the bank details above" : ""}.`,
+    WIDTH - 34,
+    9.5,
   );
+  const validity = revision.validUntil
+    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, WIDTH - 34, 9.5, "F2")
+    : [];
+  const acceptHeight =
+    40 + acceptText.length * 13 + validity.length * 13 + (validity.length ? 4 : 0) + 50;
+  ensure(acceptHeight + 4);
+  const acceptTop = y;
+  fillRect(page, LEFT, acceptTop - acceptHeight, WIDTH, acceptHeight, PANEL);
+  fillRect(page, LEFT, acceptTop - acceptHeight, 3, acceptHeight, ORANGE);
+  drawLabel(page, "HOW TO ACCEPT", LEFT + 17, acceptTop - 20);
+  let acceptY = acceptTop - 40;
+  for (const line of acceptText) {
+    drawText(page, line, LEFT + 17, acceptY, 9.5);
+    acceptY -= 13;
+  }
+  if (validity.length > 0) acceptY -= 4;
+  for (const line of validity) {
+    drawText(page, line, LEFT + 17, acceptY, 9.5, "F2");
+    acceptY -= 13;
+  }
+  const signY = acceptTop - acceptHeight + 24;
+  const column = (WIDTH - 34 - 32) / 3;
+  ["Name", "Signature", "Date"].forEach((label, index) => {
+    const x = LEFT + 17 + index * (column + 16);
+    drawLine(page, x, signY, x + column, signY, MUTED);
+    drawText(page, label, x, signY - 11, 7.5, "F1", MUTED);
+  });
+  y = acceptTop - acceptHeight - 16;
 
   return pages;
 }
@@ -780,10 +825,23 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
     const pageNumber = index + 1;
     page.commands.push(`% ${fingerprint}`);
     page.commands.push(`% Page ${pageNumber} of ${pageCount}`);
-    fillRect(page, 0, 0, A4_WIDTH, 44, INK);
-    fillRect(page, 0, 44, A4_WIDTH, 2, ORANGE);
-    drawRight(page, `Page ${pageNumber} of ${pageCount}`, RIGHT, 24, 7.5, "F1", WHITE);
-    drawText(page, fingerprint, LEFT, 12, 5.5, "F1", HEADER_MUTED);
+    // Footer: the issuer's details, the page number, and a short revision reference.
+    // The full fingerprint is in the comment above and the document ID.
+    const footer = footerLayout(input.issuer);
+    drawLine(page, LEFT, footer.ruleY, RIGHT, footer.ruleY);
+    footer.lines.forEach((line, lineIndex) =>
+      drawText(page, line, LEFT, footer.firstY - lineIndex * 9, 7, "F1", MUTED),
+    );
+    drawRight(page, `Page ${pageNumber} of ${pageCount}`, RIGHT, footer.firstY, 7, "F2");
+    drawRight(
+      page,
+      `Ref ${fingerprint.slice(-12)}`,
+      RIGHT,
+      footer.firstY - 9,
+      6,
+      "F1",
+      HEADER_MUTED,
+    );
     const stream = `${page.commands.join("\n")}\n`;
     objects[pageObjectIds[index]!] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;

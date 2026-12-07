@@ -227,28 +227,26 @@ describe("renderFinalizedQuotePdf", () => {
     // Owner decisions, 7 Dec 2026: 30% deposit with the amounts worked out, no
     // staged-payment line, numbered acceptance steps, terms line.
     const joined = text.join(" ");
-    for (const expected of [
-      "Deposit due on acceptance (30%)",
-      "$419.10",
-      "Balance due on completion",
-      "$977.90",
-    ]) {
-      assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
-    }
+    // Owner feedback, 7 Dec 2026: clearer acceptance, a detailed deposit, no staged payments.
+    assert.match(joined, /PAYMENT TERMS/);
+    assert.match(joined, /A 30% deposit of \$419\.10 is due on acceptance\./);
+    assert.match(joined, /The balance of \$977\.90 is due on completion of the works\./);
+    assert.match(joined, /Payment details are sent when you accept\./);
     assert.doesNotMatch(joined, /stages/);
-    assert.match(joined, /TO ACCEPT THIS QUOTE/);
+    assert.match(joined, /HOW TO ACCEPT/);
     assert.match(
       joined,
-      /Reply to this email with "I accept Quote Q-2026-001", or text it to 0400 000 000, or sign below and send us a photo\./,
+      /Reply to this email or text 0400 000 000 with "I accept Quote Q-2026-001", then pay the deposit\./,
     );
-    assert.match(
-      joined,
-      /Pay the \$419\.10 deposit \(30%\)\. We will send payment details when you accept\./,
-    );
-    assert.match(joined, /We will contact you to book a start date\./);
     assert.match(joined, /This quote is valid until 28 August 2026\./);
     for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
-    assert.match(joined, /Prices are in Australian dollars\./);
+    assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
+    assert.match(joined, /Our terms and conditions form part of this quote\./);
+    // The issuer's contact details are in the footer of every page.
+    assert.match(
+      joined,
+      /The Beez Treez Property Solutions \| ABN 12 345 678 901 \| Ph 0400 000 000/,
+    );
     // Brand colours: black header band and orange accents.
     assert.match(pdf, /0\.067 0\.067 0\.067 rg/);
     assert.match(pdf, /0\.937 0\.490 0\.102 rg/);
@@ -280,8 +278,11 @@ describe("renderFinalizedQuotePdf", () => {
     const joined = drawnText(
       Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
     ).join(" ");
-    assert.match(joined, /with "I accept Quote Q-2026-001", or sign below and send us a photo\./);
-    assert.doesNotMatch(joined, /text it to/);
+    assert.match(
+      joined,
+      /Reply to this email with "I accept Quote Q-2026-001", then pay the deposit\./,
+    );
+    assert.doesNotMatch(joined, /or text/);
   });
 
   it("renders multi-line notes as separate lines and still rejects other control characters", () => {
@@ -415,11 +416,9 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    assert.match(
-      joined,
-      /Pay the \$419\.10 deposit \(30%\) using the bank details, with reference Quote Q-2026-001\./,
-    );
-    assert.doesNotMatch(joined, /We will send payment details/);
+    assert.match(joined, /then pay the deposit using the bank details above\./);
+    assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
+    assert.doesNotMatch(joined, /Payment details are sent/);
   });
 
   it("rejects malformed bank details instead of printing them", () => {
