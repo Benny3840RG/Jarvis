@@ -1,5 +1,17 @@
 # Jarvis TypeScript Roadmap
 
+## Contract: no anonymous security; zero OpenAPI warnings enforced (2026-12-07)
+
+Owner decision (option A), from the Jarvis review of #951. All 27 operations
+with `x-jarvis-auth` now declare `security: [{ "serviceToken": [] }]` only; the
+`{}` anonymous alternative is gone, so generic tools read them as
+token-protected. Behaviour is unchanged: the guard enforces the loopback
+exception. See `docs/architecture/loopback-route-contract.md`. The 5
+long-standing `no-required-schema-properties-undefined` warnings in
+`VoiceDispatch` are fixed with empty property entries (no change to what
+validates: 512 sample payloads give identical results before and after), and
+`openapi:lint` now runs `recommended-strict`, so any warning fails CI.
+
 ## New quote form on the HUD (#949, 2026-12-07)
 
 Operations → **New quote** (`src/mcp/hud/scripts/07-create-quote.js`): pick

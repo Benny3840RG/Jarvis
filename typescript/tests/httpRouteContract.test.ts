@@ -263,12 +263,33 @@ describe("HTTP route contract", () => {
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);
-      assert.deepEqual(operation.security, [{ serviceToken: [] }, {}]);
+      // The loopback exception lives only in x-jarvis-auth: standard tools and
+      // gateways must read these operations as token-protected (owner decision,
+      // 7 Dec 2026, option A).
+      assert.deepEqual(operation.security, [{ serviceToken: [] }]);
       assert.deepEqual(operation["x-jarvis-auth"], {
         mode: "service-token-or-local-loopback",
         anonymousScope: "local-serve-loopback-only",
       });
     }
+  });
+
+  it("never declares anonymous security alongside the service token", () => {
+    const raw = readFileSync(new URL("../openapi/jarvis.openapi.json", import.meta.url), "utf8");
+    const document = JSON.parse(raw) as {
+      paths: Record<string, Record<string, { security?: Array<Record<string, string[]>> }>>;
+    };
+    const anonymousAlternatives: string[] = [];
+    for (const [path, item] of Object.entries(document.paths)) {
+      for (const [method, operation] of Object.entries(item)) {
+        const security = operation.security;
+        if (!security || security.length < 2) continue;
+        if (security.some((requirement) => Object.keys(requirement).length === 0)) {
+          anonymousAlternatives.push(`${method.toUpperCase()} ${path}`);
+        }
+      }
+    }
+    assert.deepEqual(anonymousAlternatives, []);
   });
 
   it("guards every served operation except liveness and the loopback settings pages", async () => {
