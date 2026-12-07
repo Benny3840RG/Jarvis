@@ -5,9 +5,6 @@ const BUSINESS_NAME = "THE BEEZ TREEZ PROPERTY SOLUTIONS";
 const BUSINESS_ABN = "14 796 994 912";
 const BUSINESS_PHONE = "0413 926 324";
 const BUSINESS_EMAIL = "TheBeezTreez@outlook.com";
-const BANK_BSB = "313-140";
-const BANK_ACCOUNT = "12553206";
-const BANK_PAYID = "0413 926 324";
 
 export function formatCurrency(amount: number): string {
   return amount.toLocaleString("en-AU", {
@@ -53,9 +50,8 @@ export function renderQuoteText(quote: QuoteData): string {
   lines.push(
     `A ${quote.depositPercentage}% deposit is required to confirm booking, with the balance due on completion.`,
   );
-  lines.push(`BSB: ${BANK_BSB}`);
-  lines.push(`Account: ${BANK_ACCOUNT}`);
-  lines.push(`PayID: ${BANK_PAYID}`);
+  // No bank details in source: the repository is public.
+  lines.push("Payment details are provided on acceptance.");
   lines.push(
     "Acceptance of this quote (by payment of deposit or written confirmation) constitutes agreement to the terms above.",
   );
