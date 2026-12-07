@@ -197,11 +197,15 @@ export function buildReviewPlan(input) {
     let omittedContextDetails = 0;
     // A detail is shown only if the prompt still fits with it; otherwise it is
     // counted, so the reviewer is still told that context is missing.
+    // Once one detail does not fit, the rest are only counted: the prompt is
+    // near its bound, so re-rendering for each would cost a full render apiece.
+    let detailsFull = false;
     const unavailable = (entry) => {
-      if (unavailableContext.length < 16) {
+      if (!detailsFull && unavailableContext.length < 16) {
         unavailableContext.push(entry);
         if (Buffer.byteLength(render()) <= CONTEXT_BYTES - 2048) return;
         unavailableContext.pop();
+        detailsFull = true;
       }
       omittedContextDetails++;
     };
