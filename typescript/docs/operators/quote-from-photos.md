@@ -65,7 +65,8 @@ tested on a real iPhone.
 ## Workflow
 
 1. Take the photos and send them, resized on the device to about 1280 px on
-   the long edge. Each photo is capped at 240,000 base64 characters so the
+   the long edge. A very detailed photo (gravel, grass) is stepped down in
+   size and quality, as far as 640 px, until it fits. Each photo is capped at 240,000 base64 characters so the
    request stays under the existing 1 MiB body limit.
 2. Read the draft and take every checklist measurement on site with a tape or
    laser.

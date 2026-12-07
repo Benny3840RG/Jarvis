@@ -13,17 +13,18 @@ type Section = { title: string; items: { text: string; tag?: string }[] };
 type Api = {
   PHOTO_QUOTE_MAX_PHOTOS: number;
   PHOTO_QUOTE_MAX_BASE64: number;
+  PHOTO_QUOTE_SHRINK_STEPS: [number, number][];
   photoQuoteFit(width: number, height: number, maxEdge: number): { width: number; height: number };
   photoQuoteBase64(dataUrl: string): { mediaType: string; data: string } | null;
   photoQuoteSections(draft: unknown): Section[];
   photoQuoteProblem(status: number, type: string): string;
-  photoQuoteOpenProblem(name: string, type: string, size?: number): string;
+  photoQuoteOpenProblem(name: string, type: string, size?: number, reason?: string): string;
 };
 
 function load(): Api {
   assert.ok(helpers, "quote-from-photos helpers not found in the bundled HUD");
   return new Function(
-    `${helpers}\nreturn { PHOTO_QUOTE_MAX_PHOTOS, PHOTO_QUOTE_MAX_BASE64, photoQuoteFit, photoQuoteBase64, photoQuoteSections, photoQuoteProblem, photoQuoteOpenProblem };`,
+    `${helpers}\nreturn { PHOTO_QUOTE_MAX_PHOTOS, PHOTO_QUOTE_MAX_BASE64, PHOTO_QUOTE_SHRINK_STEPS, photoQuoteFit, photoQuoteBase64, photoQuoteSections, photoQuoteProblem, photoQuoteOpenProblem };`,
   )() as Api;
 }
 
@@ -154,6 +155,37 @@ describe("HUD quote from photos", () => {
     const failed = api.photoQuoteOpenProblem("IMG_1756.jpeg", "image/jpeg", 3_456_789);
     assert.match(failed, /3\.3 MB, image\/jpeg/);
     assert.match(api.photoQuoteOpenProblem("x.jpg", "", 2048), /2 KB, unknown type/);
+  });
+
+  it("keeps shrinking a detailed photo until it fits, never growing between steps", () => {
+    const api = load();
+    const steps = api.PHOTO_QUOTE_SHRINK_STEPS;
+    assert.deepEqual(steps[0], [1280, 0.82]);
+    for (let i = 1; i < steps.length; i++) {
+      const [edge, quality] = steps[i];
+      const [prevEdge, prevQuality] = steps[i - 1];
+      assert.ok(
+        edge < prevEdge || (edge === prevEdge && quality < prevQuality),
+        `step ${i} must be smaller`,
+      );
+    }
+    // Benny's phone: a 4032x2268 gravel photo was 750 KB of base64 at 1280 px, q0.82.
+    // A quarter of the pixels at a lower quality is the floor before giving up.
+    const [lastEdge, lastQuality] = steps[steps.length - 1];
+    assert.ok(lastEdge <= 640 && lastQuality <= 0.5);
+  });
+
+  it("says a photo was too detailed to shrink, instead of that it could not be opened", () => {
+    const api = load();
+    const message = api.photoQuoteOpenProblem(
+      "IMG_1756.jpeg",
+      "image/jpeg",
+      4_618_067,
+      "too-large",
+    );
+    assert.match(message, /IMG_1756\.jpeg/);
+    assert.match(message, /too detailed/);
+    assert.doesNotMatch(message, /could not open/);
   });
 
   it("has the panel, hidden until the browser HUD shows it, with a photo picker", () => {

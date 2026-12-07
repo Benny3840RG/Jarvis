@@ -3,6 +3,8 @@
         // nothing; the draft lives in this panel until the page reloads.
         const PHOTO_QUOTE_MAX_PHOTOS = 4;
         const PHOTO_QUOTE_MAX_BASE64 = 240000;
+        /** Long edge and JPEG quality, tried in order until a photo fits. Detailed ground (gravel, grass) needs the later steps. */
+        const PHOTO_QUOTE_SHRINK_STEPS = [[1280, 0.82], [1280, 0.7], [1280, 0.6], [1024, 0.6], [1024, 0.5], [800, 0.5], [640, 0.5], [640, 0.4]];
         /** Bumped by every draft request and every new selection; an answer for an older one is dropped. */
         let photoQuoteGeneration = 0;
         /** Long edge down to maxEdge, keeping the aspect ratio; never enlarges. */
@@ -28,8 +30,11 @@
           return sections;
         }
         /** Says which photo could not be opened, with its size and type so a failure can be told apart. */
-        function photoQuoteOpenProblem(name, type, size) {
+        function photoQuoteOpenProblem(name, type, size, reason) {
           const label = String(name || "one of those photos");
+          if (reason === "too-large") {
+            return `"${label}" is too detailed to shrink small enough to send, even at 640 px. Send a closer photo of less ground, or a different photo.`;
+          }
           if (size === 0) {
             return `The phone gave Jarvis an empty file for "${label}". If the photo is stored in iCloud, open it full size in Photos so it downloads, then pick it again.`;
           }
@@ -80,7 +85,7 @@
         }
         async function photoQuoteShrink(file) {
           const image = await photoQuoteOpen(file);
-          for (const [edge, quality] of [[1280, 0.82], [1280, 0.7], [1024, 0.7], [800, 0.65]]) {
+          for (const [edge, quality] of PHOTO_QUOTE_SHRINK_STEPS) {
             const size = photoQuoteFit(image.width, image.height, edge);
             const canvas = document.createElement("canvas");
             canvas.width = size.width; canvas.height = size.height;
@@ -88,7 +93,7 @@
             const photo = photoQuoteBase64(canvas.toDataURL("image/jpeg", quality));
             if (photo && photo.data.length <= PHOTO_QUOTE_MAX_BASE64) return photo;
           }
-          throw new Error("too large");
+          throw Object.assign(new Error("too large"), { code: "too-large" });
         }
         function renderPhotoQuoteDraft(draft) {
           const result = byId("photo-quote-result");
@@ -163,7 +168,8 @@
           try {
             let photos;
             let failed = null;
-            try { photos = await Promise.all(files.map((file) => photoQuoteShrink(file).catch((error) => { failed = failed || file; throw error; }))); } catch { if (current()) text(byId("photo-quote-status"), photoQuoteOpenProblem(failed && failed.name, failed && failed.type, failed ? failed.size : undefined)); return; }
+            let reason = "";
+            try { photos = await Promise.all(files.map((file) => photoQuoteShrink(file).catch((error) => { if (!failed) { failed = file; reason = (error && error.code) || ""; } throw error; }))); } catch { if (current()) text(byId("photo-quote-status"), photoQuoteOpenProblem(failed && failed.name, failed && failed.type, failed ? failed.size : undefined, reason)); return; }
             if (!current()) return;
             const notes = byId("photo-quote-notes").value.trim();
             text(byId("photo-quote-status"), "Looking at the photos. This can take a minute…");
