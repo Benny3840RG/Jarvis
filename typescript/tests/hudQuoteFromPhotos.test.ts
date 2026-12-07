@@ -17,7 +17,7 @@ type Api = {
   photoQuoteBase64(dataUrl: string): { mediaType: string; data: string } | null;
   photoQuoteSections(draft: unknown): Section[];
   photoQuoteProblem(status: number, type: string): string;
-  photoQuoteOpenProblem(name: string, type: string): string;
+  photoQuoteOpenProblem(name: string, type: string, size?: number): string;
 };
 
 function load(): Api {
@@ -143,6 +143,17 @@ describe("HUD quote from photos", () => {
     const other = api.photoQuoteOpenProblem("site.png", "image/png");
     assert.match(other, /site\.png/);
     assert.doesNotMatch(other, /HEIC/);
+  });
+
+  it("says when the phone handed over an empty photo, and shows size and type otherwise", () => {
+    const api = load();
+    const empty = api.photoQuoteOpenProblem("IMG_1756.jpeg", "image/jpeg", 0);
+    assert.match(empty, /IMG_1756\.jpeg/);
+    assert.match(empty, /empty/);
+    assert.match(empty, /iCloud/);
+    const failed = api.photoQuoteOpenProblem("IMG_1756.jpeg", "image/jpeg", 3_456_789);
+    assert.match(failed, /3\.3 MB, image\/jpeg/);
+    assert.match(api.photoQuoteOpenProblem("x.jpg", "", 2048), /2 KB, unknown type/);
   });
 
   it("has the panel, hidden until the browser HUD shows it, with a photo picker", () => {

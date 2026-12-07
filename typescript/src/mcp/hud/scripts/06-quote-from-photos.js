@@ -27,13 +27,19 @@
           add("Not shown in the photos", (draft.photoLimitations || []).map((line) => ({ text: line })));
           return sections;
         }
-        /** Says which photo could not be opened; iPhone HEIC photos get the two ways round it. */
-        function photoQuoteOpenProblem(name, type) {
+        /** Says which photo could not be opened, with its size and type so a failure can be told apart. */
+        function photoQuoteOpenProblem(name, type, size) {
           const label = String(name || "one of those photos");
-          if (/\.hei[cf]$/i.test(label) || /^image\/hei[cf]/i.test(String(type || ""))) {
-            return `This phone could not convert "${label}", an iPhone HEIC photo. Pick it from the Photos library instead of Files, or set iPhone Settings → Camera → Formats → Most Compatible and take it again.`;
+          if (size === 0) {
+            return `The phone gave Jarvis an empty file for "${label}". If the photo is stored in iCloud, open it full size in Photos so it downloads, then pick it again.`;
           }
-          return `Jarvis could not open "${label}". Try a different photo (JPEG, PNG or WebP).`;
+          const bytes = Number(size);
+          const amount = !Number.isFinite(bytes) ? "" : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB, ` : `${Math.max(1, Math.round(bytes / 1024))} KB, `;
+          const detail = ` (${amount}${String(type || "") || "unknown type"})`;
+          if (/\.hei[cf]$/i.test(label) || /^image\/hei[cf]/i.test(String(type || ""))) {
+            return `This phone could not convert "${label}"${detail}, an iPhone HEIC photo. Pick it from the Photos library instead of Files, or set iPhone Settings → Camera → Formats → Most Compatible and take it again.`;
+          }
+          return `Jarvis could not open "${label}"${detail}. Try a different photo (JPEG, PNG or WebP).`;
         }
         function photoQuoteProblem(status, type) {
           const kind = String(type || "").replace(/^urn:jarvis:problem:/, "");
@@ -157,7 +163,7 @@
           try {
             let photos;
             let failed = null;
-            try { photos = await Promise.all(files.map((file) => photoQuoteShrink(file).catch((error) => { failed = failed || file; throw error; }))); } catch { if (current()) text(byId("photo-quote-status"), photoQuoteOpenProblem(failed && failed.name, failed && failed.type)); return; }
+            try { photos = await Promise.all(files.map((file) => photoQuoteShrink(file).catch((error) => { failed = failed || file; throw error; }))); } catch { if (current()) text(byId("photo-quote-status"), photoQuoteOpenProblem(failed && failed.name, failed && failed.type, failed ? failed.size : undefined)); return; }
             if (!current()) return;
             const notes = byId("photo-quote-notes").value.trim();
             text(byId("photo-quote-status"), "Looking at the photos. This can take a minute…");
