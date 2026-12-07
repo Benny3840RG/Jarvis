@@ -28,7 +28,7 @@ orange rule, orange accents and a black footer.
   date lines.
 - **Terms line:** "Prices are in Australian dollars…". When the revision has
   `termsIncluded`, it adds "Terms and conditions form part of this quote."
-- **Footer:** business name, page number, and the revision fingerprint in small
+- **Footer:** page number, and the revision fingerprint in small
   print. The fingerprint is how a printed copy is traced to the exact revision.
 
 No bank details are printed on a quote; they belong on the invoice.

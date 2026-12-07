@@ -184,7 +184,8 @@ function validateSnapshot(snapshot: QuoteSnapshot): void {
 }
 
 // Helvetica and Helvetica-Bold advance widths (1/1000 em) for ASCII 32-126,
-// from the standard Adobe font metrics. Other characters use 556.
+// from the standard Adobe font metrics. Other WinAnsi characters are measured
+// as a full em (1000), the widest Helvetica glyph, so wrapped text never overflows.
 const HELVETICA_WIDTHS = [
   278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
   556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
@@ -242,7 +243,7 @@ function textWidth(value: string, size: number, font: FontName = "F1"): number {
   let total = 0;
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    total += code >= 32 && code <= 126 ? widths[code - 32]! : 556;
+    total += code >= 32 && code <= 126 ? widths[code - 32]! : 1000;
   }
   return (total * size) / 1000;
 }
@@ -396,8 +397,8 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   let y = 0;
 
   const fullHeader = (): void => {
-    const nameLines = wrap(issuer.name, 170, 16, "F2").slice(0, 3);
-    const contact = contactLines(issuer);
+    const nameLines = wrap(issuer.name, 170, 16, "F2");
+    const contact = contactLines(issuer).flatMap((line) => wrap(line, 155, 9));
     const details: [string, string][] = [
       ["Quote No.", aggregate.number],
       [
@@ -411,10 +412,22 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
         ? ([["Revision", String(revision.revision)]] as [string, string][])
         : []),
     ];
+    // Long values shrink to 7 pt, then wrap onto further lines; nothing is cut off.
+    const detailRows = details.map(([label, value]) => {
+      let size = 9;
+      while (size > 7 && textWidth(value, size, "F2") > 95) size -= 0.5;
+      return { label, size, lines: wrap(value, 95, size, "F2") };
+    });
+    let detailsY = 780;
+    const detailBaselines = detailRows.map((row) => {
+      const baseline = detailsY;
+      detailsY -= 14 + (row.lines.length - 1) * (row.size + 2);
+      return baseline;
+    });
     const lowest = Math.min(
       808 - (nameLines.length - 1) * 19,
       808 - (contact.length - 1) * 13,
-      780 - (details.length - 1) * 14,
+      detailsY + 14,
     );
     const bottom = Math.min(722, lowest - 16);
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
@@ -426,24 +439,33 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       drawText(page, line, 232, 808 - index * 13, 9, "F1", HEADER_MUTED),
     );
     drawRight(page, "QUOTE", RIGHT, 800, 24, "F2", WHITE);
-    details.forEach(([label, value], index) => {
-      const rowY = 780 - index * 14;
-      drawText(page, label, RIGHT - 150, rowY, 8.5, "F2", ORANGE);
-      let size = 9;
-      while (size > 5 && textWidth(value, size, "F2") > 95) size -= 0.5;
-      drawRight(page, value, RIGHT, rowY, size, "F2", WHITE);
+    detailRows.forEach((row, index) => {
+      const rowY = detailBaselines[index]!;
+      drawText(page, row.label, RIGHT - 150, rowY, 8.5, "F2", ORANGE);
+      row.lines.forEach((line, lineIndex) =>
+        drawRight(page, line, RIGHT, rowY - lineIndex * (row.size + 2), row.size, "F2", WHITE),
+      );
     });
     y = bottom - 30;
   };
 
   const continuationHeader = (): void => {
-    fillRect(page, 0, 790, A4_WIDTH, A4_HEIGHT - 790, INK);
-    fillRect(page, 0, 786, A4_WIDTH, 4, ORANGE);
-    drawText(page, wrap(issuer.name, 250, 12, "F2")[0] ?? "", LEFT, 810, 12, "F2", ORANGE);
-    let label = `QUOTE ${aggregate.number} (continued)`;
-    if (textWidth(label, 10, "F2") > 240) label = "QUOTE (continued)";
-    drawRight(page, label, RIGHT, 810, 10, "F2", WHITE);
-    y = 760;
+    const nameLines = wrap(issuer.name, 250, 12, "F2");
+    const labelLines = wrap(`QUOTE ${aggregate.number} (continued)`, 240, 10, "F2");
+    const bottom = Math.min(
+      790,
+      810 - (nameLines.length - 1) * 14 - 16,
+      810 - (labelLines.length - 1) * 12 - 16,
+    );
+    fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
+    fillRect(page, 0, bottom - 4, A4_WIDTH, 4, ORANGE);
+    nameLines.forEach((line, index) =>
+      drawText(page, line, LEFT, 810 - index * 14, 12, "F2", ORANGE),
+    );
+    labelLines.forEach((line, index) =>
+      drawRight(page, line, RIGHT, 810 - index * 12, 10, "F2", WHITE),
+    );
+    y = bottom - 30;
   };
 
   const startPage = (): void => {
@@ -491,9 +513,13 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   ].filter(Boolean);
   drawText(page, "PREPARED FOR", LEFT, y, 8, "F2", ORANGE);
   y -= 17;
-  drawText(page, wrap(client.name, RIGHT - LEFT, 13, "F2")[0] ?? "", LEFT, y, 13, "F2");
-  y -= 14;
-  for (const line of clientDetails) {
+  for (const line of wrap(client.name, RIGHT - LEFT, 13, "F2")) {
+    ensure(16);
+    drawText(page, line, LEFT, y, 13, "F2");
+    y -= 15;
+  }
+  for (const line of clientDetails.flatMap((detail) => wrap(detail, RIGHT - LEFT, 9))) {
+    ensure(12);
     drawText(page, line, LEFT, y, 9, "F1", MUTED);
     y -= 12;
   }
@@ -610,7 +636,6 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
     page.commands.push(`% Page ${pageNumber} of ${pageCount}`);
     fillRect(page, 0, 0, A4_WIDTH, 44, INK);
     fillRect(page, 0, 44, A4_WIDTH, 2, ORANGE);
-    drawText(page, input.issuer.name, LEFT, 24, 7.5, "F2", ORANGE);
     drawRight(page, `Page ${pageNumber} of ${pageCount}`, RIGHT, 24, 7.5, "F1", WHITE);
     drawText(page, fingerprint, LEFT, 12, 5.5, "F1", HEADER_MUTED);
     const stream = `${page.commands.join("\n")}\n`;

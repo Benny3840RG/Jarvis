@@ -277,4 +277,66 @@ describe("renderFinalizedQuotePdf", () => {
       "quote-pdf-content-invalid",
     );
   });
+
+  it("measures non-ASCII WinAnsi characters conservatively so wrapped lines stay in their column", () => {
+    const description = "\u2014".repeat(60);
+    const pdf = Buffer.from(
+      renderFinalizedQuotePdf(
+        input({
+          lineItems: [{ description, quantity: 1, unitPrice: 100 }],
+          subtotal: 100,
+          taxRate: 0.1,
+          tax: 10,
+          total: 110,
+        }),
+      ).bytes,
+    ).toString("latin1");
+    const dashLines = drawnText(pdf).filter((value) => /^\x97+$/.test(value));
+    assert.equal(dashLines.join("").length, 60);
+    // Helvetica's em dash is 1000/1000 em: at 9 pt the 240 pt column holds 26.
+    for (const line of dashLines) assert.ok(line.length <= 26, `Line of ${line.length} em dashes.`);
+  });
+
+  it("never truncates long issuer, client, contact or quote-number text", () => {
+    const words = (prefix: string, count: number): string =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`).join(" ");
+    const longQuote = input({
+      lineItems: Array.from({ length: 60 }, (_, index) => ({
+        description: `Line ${index + 1}`,
+        quantity: 1,
+        unitPrice: 10,
+      })),
+      subtotal: 600,
+      taxRate: 0.1,
+      tax: 60,
+      total: 660,
+    });
+    longQuote.issuer.name = words("Issuer", 15).slice(0, 120);
+    longQuote.issuer.email = `${"e".repeat(90)}@example.com`;
+    longQuote.client.name = words("Client", 15).slice(0, 120);
+    longQuote.client.addressLines = [words("Street", 22).slice(0, 160)];
+    longQuote.snapshot.aggregate.number = words("N", 30).slice(0, 120);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(longQuote).bytes).toString("latin1");
+    const pageCount = Number(/\/Count (\d+)/.exec(pdf)?.[1] ?? "0");
+    const joined = drawnText(pdf).join(" ");
+    assert.ok(pageCount >= 2);
+
+    const tokens = (value: string): string[] => value.split(" ").filter(Boolean);
+    for (const token of tokens(longQuote.issuer.name)) {
+      const count = joined.split(" ").filter((word) => word === token).length;
+      assert.ok(
+        count >= pageCount,
+        `Issuer token ${token} drawn ${count} times on ${pageCount} pages.`,
+      );
+    }
+    const joinedWords = new Set(joined.split(" "));
+    for (const token of [
+      ...tokens(longQuote.client.name),
+      ...tokens(longQuote.client.addressLines[0]!),
+      ...tokens(longQuote.snapshot.aggregate.number),
+    ]) {
+      assert.ok(joinedWords.has(token), `Expected ${token} in the PDF text.`);
+    }
+    assert.ok(joined.replace(/ /g, "").includes(longQuote.issuer.email.replace(/ /g, "")));
+  });
 });
