@@ -137,3 +137,21 @@
       .photo-quote-result { padding-bottom: 10px; }
       .photo-quote-result .compact-list { padding: 4px 0; }
       .photo-quote-result input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; }
+      @media (max-width: 760px) {
+        /* On site the panel is used one-handed on a phone: full-width controls,
+           tap targets at least 48 px, text at 16 px so iOS doesn't zoom in. */
+        .photo-quote-form { display: grid; gap: 12px; }
+        .photo-quote-form label { font-size: 14px; gap: 6px; }
+        .photo-quote-form input[type="file"] { width: 100%; min-height: 48px; font-size: 16px; }
+        .photo-quote-form input[type="file"]::file-selector-button { min-height: 44px; padding: 0 14px; margin-right: 10px; border-radius: 10px; border: 0; background: rgba(196, 181, 165, .22); color: var(--text); font: inherit; font-size: 16px; }
+        .photo-quote-form textarea { width: 100%; min-height: 72px; padding: 10px 12px; border-radius: 10px; font-size: 16px; }
+        #photo-quote-submit { width: 100%; min-height: 52px; border-radius: 10px; border: 0; background: var(--green); color: #120e0a; font-size: 17px; font-weight: 700; }
+        #photo-quote-submit:disabled { opacity: .45; }
+        .photo-quote-status { font-size: 15px; padding-bottom: 10px; }
+        .photo-quote-notice { font-size: 15px; }
+        .photo-quote-result h3 { font-size: 14px; }
+        .photo-quote-result li { font-size: 16px; min-height: 44px; }
+        .photo-quote-tag { font-size: 12px; }
+        .photo-quote-result input[type="checkbox"] { width: 24px; height: 24px; margin-top: 0; }
+        .photo-quote-result label { align-items: flex-start; gap: 12px; min-height: 44px; padding: 6px 0; }
+      }

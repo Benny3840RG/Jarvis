@@ -139,6 +139,10 @@ describe("HUD quote from photos", () => {
     assert.match(widget, /id="photo-quote-submit"/);
   });
 
+  it("puts a Quote from photos button on the Today screen, hidden until the browser HUD shows it", () => {
+    assert.match(widget, /<button[^>]*id="today-photo-quote"[^>]*hidden/);
+  });
+
   it("renders model text with text nodes, never innerHTML", () => {
     const piece = widget.match(/function renderPhotoQuoteDraft[\s\S]*?\n {8}\}/)?.[0];
     assert.ok(piece, "renderPhotoQuoteDraft not found");
@@ -186,6 +190,12 @@ describe("HUD quote from photos: stale answers", () => {
       "photo-quote-submit": element({ disabled: true }),
       "photo-quote-status": element({ textContent: "" }),
       "photo-quote-result": element({ hidden: true }),
+      "today-photo-quote": element({ hidden: true }),
+    };
+    const views: string[] = [];
+    let scrolled = 0;
+    els["photo-quote"]!.scrollIntoView = () => {
+      scrolled += 1;
     };
     const pending: ((value: unknown) => void)[] = [];
     const env = {
@@ -196,6 +206,7 @@ describe("HUD quote from photos: stale answers", () => {
       document: { createElement: () => element() },
       location: { pathname: "/hud" },
       fetch: () => new Promise((resolve) => pending.push(resolve)),
+      activateNamedView: (name: string) => views.push(name),
     };
     const api = new Function(
       ...Object.keys(env),
@@ -203,8 +214,16 @@ describe("HUD quote from photos: stale answers", () => {
     )(...Object.values(env)) as { draftPhotoQuote(): Promise<void> };
     const answer = () =>
       pending.shift()!({ ok: true, status: 200, json: async () => ({ data: draft }) });
-    return { els, api, pending, answer };
+    return { els, api, pending, answer, views, scrolled: () => scrolled };
   }
+
+  it("the Today button opens Operations at the photo panel", () => {
+    const { els, views, scrolled } = harness();
+    assert.equal(els["today-photo-quote"]!.hidden, false);
+    els["today-photo-quote"]!.listeners.click!({});
+    assert.deepEqual(views, ["operations"]);
+    assert.equal(scrolled(), 1);
+  });
 
   it("ignores an answer for photos that were swapped while it was being drafted", async () => {
     const { els, api, pending, answer } = harness();

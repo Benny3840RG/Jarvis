@@ -160,5 +160,11 @@
           if (input) input.addEventListener("change", photoQuoteSelectionChanged);
           const form = byId("photo-quote-form");
           if (form) form.addEventListener("submit", (event) => { event.preventDefault(); void draftPhotoQuote(); });
+          // The phone opens on Today with the side menu hidden: one tap from there to the panel.
+          const shortcut = byId("today-photo-quote");
+          if (shortcut) {
+            shortcut.hidden = false;
+            shortcut.addEventListener("click", () => { activateNamedView("operations"); panel.scrollIntoView({ block: "start" }); });
+          }
           renderPhotoQuotePicked();
         }

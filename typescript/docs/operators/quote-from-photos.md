@@ -27,7 +27,9 @@ It doesn't measure anything.
 ## On the HUD
 
 Operations → **Quote from photos** (browser HUD at `/hud` only, including the
-iPhone Home Screen icon; hidden inside ChatGPT). Pick up to 4 photos, from the
+iPhone Home Screen icon; hidden inside ChatGPT). On a phone, tap **📷 Quote
+from photos** on the Today screen to jump straight to it; on a phone the
+controls are full width with large tap targets. Pick up to 4 photos, from the
 camera or the library, add notes if you like, then tap **DRAFT SCOPE**. The
 HUD shrinks each photo on the phone to a JPEG of at most 1280 px on the long
 edge, smaller if needed to fit the limit, then shows:
