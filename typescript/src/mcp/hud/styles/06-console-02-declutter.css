@@ -49,8 +49,14 @@
           grid-template-areas:
             "snapshot snapshot inbox timeline"
             "projects scheduled enquiries errands"
-            "quotes invoices maintenance inspector";
+            "quotes invoices maintenance inspector"
+            "photos photos newquote newquote";
+          grid-template-rows: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
         }
+        /* Quote from photos and New quote share the last row and scroll inside
+           their own boxes, so a long form never squeezes the other panels. */
+        .operations-view > .photo-quote { grid-area: photos; overflow-y: auto; }
+        .operations-view > .quote-create { grid-area: newquote; overflow-y: auto; }
         .operations-view > .panel:first-child { grid-area: snapshot; overflow-y: auto; }
         .operations-view > :has(#inbox-item-list) { grid-area: inbox; }
         .operations-view > :has(#activity-timeline-list) { grid-area: timeline; }

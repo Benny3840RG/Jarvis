@@ -35,6 +35,7 @@ import {
   HTTP_QUOTE_REPOSITORY,
   HTTP_QUOTE_STORE,
 } from "./tokens.js";
+import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
 
 function invalid(detail: string): JarvisProblem {
   return new JarvisProblem(
@@ -88,6 +89,10 @@ export class ClientController {
     @Inject(HTTP_QUOTE_REPOSITORY) private readonly quoteRepository: QuoteRepository | null,
   ) {}
 
+  // The browser HUD's create-quote form picks a client here and adds a new one
+  // below, without a token on a loopback bind (owner request, 7 Dec 2026, #949).
+  // Edits and deletes stay token-only.
+  @LocalLoopbackRoute()
   @Get()
   async list() {
     try {
@@ -98,6 +103,7 @@ export class ClientController {
     }
   }
 
+  @LocalLoopbackRoute()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() body: unknown) {

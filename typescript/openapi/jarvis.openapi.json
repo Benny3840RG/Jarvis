@@ -159,7 +159,7 @@
         "summary": "List the voice command catalogue",
         "description": "Returns the bounded voice command catalogue (profiles and commands) for the browser voice interface to render. Read-only and static. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Voice"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -204,7 +204,7 @@
         "summary": "Open a voice session",
         "description": "Opens a server-authoritative voice session for one profile. The server owns the confirmation lifecycle so a client cannot forge or replay confirmations. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Voice"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -267,7 +267,7 @@
         "summary": "End a voice session",
         "description": "Ends a voice session and clears its state, including any pending confirmation. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Voice"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -320,7 +320,7 @@
         "summary": "Dispatch a voice utterance",
         "description": "Submits a recognised utterance to the session and returns the authoritative dispatch decision. Final-only dispatch and whole-utterance matching apply. Wake-authorised natural-language inference fails closed on compound requests even when only one action is recognised, conflicting or negated recogniser alternatives, explicit out-of-profile targets including possessive or plural forms, and non-request actuator reports or questions. An inferred command with any effect requires single-use spoken confirmation before dispatch, while an inferred read-only question is answered at once; a whole small-talk phrase such as \"thanks mate\" gets a fixed conversation reply; a propose decision never approves a governed action, and safe-write staging remains on the governed tool-actions path. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Voice"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -386,7 +386,7 @@
         "summary": "Switch a voice session profile",
         "description": "Switches the session's active profile. Any pending confirmation is invalidated. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Voice"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -613,7 +613,7 @@
     "/api/v1/settings/general": {
       "get": {
         "operationId": "getOperatorGeneralSettings",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -895,7 +895,7 @@
     "/api/v1/hud/speech": {
       "post": {
         "operationId": "synthesizeHudSpeech",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1090,7 +1090,7 @@
     "/api/v1/settings/persistence": {
       "get": {
         "operationId": "getPersistenceSettings",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1242,7 +1242,7 @@
     "/api/v1/tasks": {
       "get": {
         "operationId": "listTasks",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1290,7 +1290,7 @@
       },
       "post": {
         "operationId": "createTask",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1490,7 +1490,7 @@
       },
       "delete": {
         "operationId": "deleteTask",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1551,7 +1551,7 @@
       ],
       "post": {
         "operationId": "completeTask",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1607,7 +1607,7 @@
     "/api/v1/reminders": {
       "get": {
         "operationId": "listReminders",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1655,7 +1655,7 @@
       },
       "post": {
         "operationId": "createReminder",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -1855,7 +1855,7 @@
       },
       "delete": {
         "operationId": "deleteReminder",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -3127,8 +3127,13 @@
       "get": {
         "operationId": "listClients",
         "summary": "List business clients",
-        "description": "Returns the authoritative client list from the configured client store.",
+        "description": "Returns the authoritative client list from the configured client store. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Clients"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {
@@ -3168,8 +3173,13 @@
       "post": {
         "operationId": "createClient",
         "summary": "Create a business client",
-        "description": "Creates one client after explicit user intent.",
+        "description": "Creates one client after explicit user intent. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Clients"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {
@@ -3980,8 +3990,13 @@
       "post": {
         "operationId": "createQuote",
         "summary": "Create a quote and its first revision",
-        "description": "Creates one quote aggregate and its draft revision 1; totals are derived server-side from the line items. Requires the Convex persistence provider.",
+        "description": "Creates one quote aggregate and its draft revision 1; totals are derived server-side from the line items. Requires the Convex persistence provider. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": true,
           "annotations": {
@@ -4039,8 +4054,13 @@
       "post": {
         "operationId": "draftQuoteFromPhotos",
         "summary": "Draft quote scope from job-site photos",
-        "description": "Reads 1-4 job-site photos with the configured vision provider and returns scope observations, each tied to the photo it came from, plus the fixed checklist of measurements to take on site. Read-only: no photo is stored and no quote is created. It never returns lengths, areas, quantities or prices; measured values go into createQuote. 503 when the vision provider is not configured or its output is refused or invalid.",
+        "description": "Reads 1-4 job-site photos with the configured vision provider and returns scope observations, each tied to the photo it came from, plus the fixed checklist of measurements to take on site. Read-only: no photo is stored and no quote is created. It never returns lengths, areas, quantities or prices; measured values go into createQuote. 503 when the vision provider is not configured or its output is refused or invalid. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
         "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
         "x-mcp-tool": {
           "exposed": false,
           "annotations": {
@@ -4105,7 +4125,7 @@
       ],
       "get": {
         "operationId": "getQuote",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -4588,7 +4608,7 @@
         "summary": "Record that a quote was sent outside Jarvis",
         "description": "Marks the current finalized, open revision as sent outside Jarvis (by hand, from Outlook, on paper) so quote follow-up counts from that time. It sends nothing. Recording again replaces the earlier record. The HUD quote inspector writes it without a token on a loopback bind (same-origin only).",
         "tags": ["Quotes"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -4645,7 +4665,7 @@
         "summary": "Remove a hand-recorded quote send",
         "description": "Removes the hand-recorded send from the current revision (a correction). A no-op when there is none. Jarvis delivery receipts are never touched.",
         "tags": ["Quotes"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -4688,7 +4708,7 @@
         "summary": "Record a quote's commercial outcome",
         "description": "Records the accepted, declined, or expired outcome against the exact finalized revision, after checking the expected aggregate version. Requires the Convex persistence provider. The HUD quote inspector's Accepted and Declined buttons use it without a token on a loopback bind (same-origin only).",
         "tags": ["Quotes"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -4756,7 +4776,7 @@
         "summary": "Put an accepted or declined quote back to open",
         "description": "Reverses the accepted or declined outcome recorded on the current revision, after checking the expected aggregate version (a correction, or NOLAN's undo). An expired quote stays expired. Requires the Convex persistence provider. Usable without a token on a loopback bind (same-origin only).",
         "tags": ["Quotes"],
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -4936,7 +4956,7 @@
       },
       "post": {
         "operationId": "createErrand",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -5002,7 +5022,7 @@
       ],
       "post": {
         "operationId": "completeErrand",
-        "security": [{ "serviceToken": [] }, {}],
+        "security": [{ "serviceToken": [] }],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
           "anonymousScope": "local-serve-loopback-only"
@@ -8144,8 +8164,7 @@
         "security": [
           {
             "serviceToken": []
-          },
-          {}
+          }
         ],
         "x-jarvis-auth": {
           "mode": "service-token-or-local-loopback",
@@ -9653,7 +9672,8 @@
                     }
                   },
                   "required": ["id"]
-                }
+                },
+                "capture": {}
               }
             }
           },
@@ -9664,7 +9684,13 @@
             },
             "then": {
               "required": ["reason"],
-              "not": { "anyOf": [{ "required": ["command"] }, { "required": ["capture"] }] }
+              "properties": { "reason": {} },
+              "not": {
+                "anyOf": [
+                  { "properties": { "command": {} }, "required": ["command"] },
+                  { "properties": { "capture": {} }, "required": ["capture"] }
+                ]
+              }
             }
           },
           {
@@ -9674,7 +9700,9 @@
                 "required": ["decision"]
               }
             },
-            "then": { "not": { "required": ["undoExpiresAt"] } }
+            "then": {
+              "not": { "properties": { "undoExpiresAt": {} }, "required": ["undoExpiresAt"] }
+            }
           },
           {
             "if": {

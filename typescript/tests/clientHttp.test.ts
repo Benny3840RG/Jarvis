@@ -75,7 +75,13 @@ afterEach(async () => {
 describe("client HTTP boundary", () => {
   it("requires authentication", async () => {
     const app = await makeApp();
-    assert.equal((await inject(app, "GET", "/api/v1/clients")).statusCode, 401);
+    // List and create are open to the same-origin HUD on loopback
+    // (tests/hudCreateQuoteHttp.test.ts); another website still needs the token.
+    const crossSite = { "sec-fetch-site": "cross-site" };
+    assert.equal(
+      (await inject(app, "GET", "/api/v1/clients", { headers: crossSite })).statusCode,
+      401,
+    );
   });
 
   it("creates, lists, gets, updates, and deletes a client", async () => {

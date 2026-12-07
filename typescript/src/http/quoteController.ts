@@ -249,6 +249,9 @@ export class QuoteController {
     return this.pdfArtifacts;
   }
 
+  // The browser HUD's create-quote form saves a draft here without a token on a
+  // loopback bind (owner request, 7 Dec 2026, #949). A draft sends nothing.
+  @LocalLoopbackRoute()
   @Post()
   @HttpCode(201)
   async create(@Body() body: unknown) {

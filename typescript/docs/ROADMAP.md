@@ -1,5 +1,50 @@
 # Jarvis TypeScript Roadmap
 
+## Contract: no anonymous security; zero OpenAPI warnings enforced (2026-12-07)
+
+Owner decision (option A), from the Jarvis review of #951. All 27 operations
+with `x-jarvis-auth` now declare `security: [{ "serviceToken": [] }]` only; the
+`{}` anonymous alternative is gone, so generic tools read them as
+token-protected. Behaviour is unchanged: the guard enforces the loopback
+exception. See `docs/architecture/loopback-route-contract.md`. The 5
+long-standing `no-required-schema-properties-undefined` warnings in
+`VoiceDispatch` are fixed with empty property entries (no change to what
+validates: 512 sample payloads give identical results before and after), and
+`openapi:lint` now runs `recommended-strict`, so any warning fails CI.
+
+## New quote form on the HUD (#949, 2026-12-07)
+
+Operations → **New quote** (`src/mcp/hud/scripts/07-create-quote.js`): pick
+or add a client, quote number, lines of description / measured quantity /
+unit price ex GST, GST 10% toggle, terms, valid-until, notes. Live totals use
+the same rounding as `computeQuoteTotals` (parity-tested). The request is
+checked against `parseCreateQuoteRevision` in tests. A photo draft's
+**START A QUOTE FROM THIS** copies its suggested scope in as lines with
+quantity and price blank. `GET`/`POST /api/v1/clients` and `POST
+/api/v1/quotes` are now loopback same-origin callable (contract first);
+client edits and deletes stay token-only. Also fixed: the photo-draft route
+was not loopback-callable, so the HUD's DRAFT SCOPE got 401. Checked in
+Chromium at iPhone 13 size against a local Jarvis (no Convex, so the real
+save answered 503; the success path was stubbed). Tests:
+`tests/hudCreateQuote.test.ts`, `tests/hudCreateQuoteHttp.test.ts`.
+
+Next: Benny's check on the Lenovo with Convex; the accuracy check on past
+measured jobs; editing a saved draft from the HUD.
+
+## Quote from photos on the HUD (#949, 2026-12-07)
+
+Operations → **Quote from photos** on the browser HUD
+(`src/mcp/hud/scripts/06-quote-from-photos.js`, markup in the template,
+styles in `09-today.css`). The phone shrinks up to 4 photos to JPEG (1280 px
+long edge, stepping down to fit 240,000 base64 characters each), posts them,
+and shows the on-site checklist first (tick boxes, not saved), then
+photo-cited findings, scope, client questions and gaps. Model text is
+rendered with text nodes only. Checked in Chromium at desktop and iPhone 13
+sizes with two 4032×3024 photos (≈390 KB request). Tests:
+`tests/hudQuoteFromPhotos.test.ts`.
+
+Next: done in the New quote entry above.
+
 ## Quote from photos, API slice (#949, 2026-12-07)
 
 Owner direction: build "quote from photos" for NOLAN, "most straightforward to

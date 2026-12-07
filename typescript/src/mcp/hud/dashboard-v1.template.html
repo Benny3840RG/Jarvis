@@ -187,6 +187,7 @@
                   </header>
                   <a class="today-approvals" id="today-approvals" href="/settings/approvals" hidden></a>
                   <button type="button" class="today-approvals today-quotes" id="today-quotes" hidden></button>
+                  <button type="button" class="today-approvals today-photo-quote" id="today-photo-quote" hidden>📷 Quote from photos</button>
                   <form class="today-add" id="today-add" autocomplete="off">
                     <label class="today-sr" for="today-add-title">Add something</label>
                     <input id="today-add-title" name="title" maxlength="200" placeholder="Add a task, reminder or errand…" required />
@@ -553,6 +554,33 @@
                       <div class="quote-detail-actions"><button class="ghost" id="quote-detail-retry" type="button" hidden>RETRY</button></div>
                       <span hidden>LOADING QUOTE</span><span hidden>QUOTE NOT FOUND</span>
                     </div>
+                  </article>
+                  <article class="panel green full-width-panel photo-quote" id="photo-quote" hidden>
+                    <div class="panel-header"><h2>Quote from photos</h2><span>SCOPE ONLY · MEASURE ON SITE</span></div>
+                    <form class="photo-quote-form" id="photo-quote-form" autocomplete="off">
+                      <label>Photos <input id="photo-quote-files" type="file" accept="image/*" multiple /></label>
+                      <label>Notes <textarea id="photo-quote-notes" maxlength="2000" rows="2" placeholder="Client, what they want, anything the photos miss"></textarea></label>
+                      <button class="ghost" type="submit" id="photo-quote-submit" disabled>DRAFT SCOPE</button>
+                    </form>
+                    <p class="photo-quote-status" id="photo-quote-status" role="status" aria-live="polite"></p>
+                    <div class="photo-quote-result" id="photo-quote-result" hidden></div>
+                  </article>
+                  <article class="panel green full-width-panel quote-create" id="quote-create" hidden>
+                    <div class="panel-header"><h2>New quote</h2><span>YOUR MEASUREMENTS · YOUR PRICES · SAVED AS DRAFT</span></div>
+                    <form class="quote-create-form" id="quote-create-form" autocomplete="off" novalidate>
+                      <label>Client <select id="quote-create-client"><option value="">Loading clients…</option></select></label>
+                      <label id="quote-create-new-client-wrap" hidden>New client's name <input id="quote-create-new-client" maxlength="200" /></label>
+                      <label>Quote number <input id="quote-create-number" maxlength="100" placeholder="e.g. BT-2026-1207-A" /></label>
+                      <ol class="quote-create-lines" id="quote-create-lines"></ol>
+                      <button class="ghost" type="button" id="quote-create-add-line">+ ADD LINE</button>
+                      <label class="quote-create-check"><input type="checkbox" id="quote-create-gst" checked /> Add GST (10%)</label>
+                      <label class="quote-create-check"><input type="checkbox" id="quote-create-terms" checked /> Include terms and conditions</label>
+                      <label>Valid until (optional) <input type="date" id="quote-create-valid-until" /></label>
+                      <label>Notes (optional) <textarea id="quote-create-notes" maxlength="2000" rows="2"></textarea></label>
+                      <output class="quote-create-total" id="quote-create-total" aria-live="polite"></output>
+                      <button class="ghost" type="submit" id="quote-create-submit">SAVE DRAFT QUOTE</button>
+                    </form>
+                    <p class="quote-create-status" id="quote-create-status" role="status" aria-live="polite"></p>
                   </article>
                   <article class="panel list-panel violet full-width-panel">
                     <div class="panel-header"><h2>Operations inbox</h2><span id="inbox-summary">AWAITING INBOX</span></div>

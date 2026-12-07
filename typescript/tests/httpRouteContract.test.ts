@@ -54,6 +54,12 @@ const PUBLIC_OPERATIONS = new Set([
   "DELETE /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
   // NOLAN's ElevenLabs voice for the HUD: loopback same-origin only, like the HUD buttons.
   "POST /api/v1/hud/speech",
+  // The HUD's quote-from-photos DRAFT SCOPE button (owner request, 7 Dec 2026, #949): loopback same-origin only.
+  "POST /api/v1/quotes/photo-drafts",
+  // The HUD's create-quote form (owner request, 7 Dec 2026, #949): loopback same-origin only.
+  "GET /api/v1/clients",
+  "POST /api/v1/clients",
+  "POST /api/v1/quotes",
   // Owner decision queue (#801): the page shell and the read-only queue are
   // loopback-public like the HUD snapshot. Recording a decision is not.
   "GET /settings/owner-decisions",
@@ -248,15 +254,42 @@ describe("HTTP route contract", () => {
       ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "delete"],
       ["/api/v1/quotes/{quoteId}/commercial-outcome", "post"],
       ["/api/v1/quotes/{quoteId}/commercial-outcome/reopen", "post"],
+      // The browser HUD's quote-from-photos DRAFT SCOPE button (owner request, 7 Dec 2026, #949).
+      ["/api/v1/quotes/photo-drafts", "post"],
+      // The browser HUD's create-quote form (owner request, 7 Dec 2026, #949).
+      ["/api/v1/clients", "get"],
+      ["/api/v1/clients", "post"],
+      ["/api/v1/quotes", "post"],
     ] as const) {
       const operation = document.paths[path]?.[method];
       assert.ok(operation, `${method.toUpperCase()} ${path} must exist`);
-      assert.deepEqual(operation.security, [{ serviceToken: [] }, {}]);
+      // The loopback exception lives only in x-jarvis-auth: standard tools and
+      // gateways must read these operations as token-protected (owner decision,
+      // 7 Dec 2026, option A).
+      assert.deepEqual(operation.security, [{ serviceToken: [] }]);
       assert.deepEqual(operation["x-jarvis-auth"], {
         mode: "service-token-or-local-loopback",
         anonymousScope: "local-serve-loopback-only",
       });
     }
+  });
+
+  it("never declares anonymous security alongside the service token", () => {
+    const raw = readFileSync(new URL("../openapi/jarvis.openapi.json", import.meta.url), "utf8");
+    const document = JSON.parse(raw) as {
+      paths: Record<string, Record<string, { security?: Array<Record<string, string[]>> }>>;
+    };
+    const anonymousAlternatives: string[] = [];
+    for (const [path, item] of Object.entries(document.paths)) {
+      for (const [method, operation] of Object.entries(item)) {
+        const security = operation.security;
+        if (!security || security.length < 2) continue;
+        if (security.some((requirement) => Object.keys(requirement).length === 0)) {
+          anonymousAlternatives.push(`${method.toUpperCase()} ${path}`);
+        }
+      }
+    }
+    assert.deepEqual(anonymousAlternatives, []);
   });
 
   it("guards every served operation except liveness and the loopback settings pages", async () => {
