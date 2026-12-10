@@ -860,8 +860,10 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     acceptTextWidth,
     9.5,
   );
-  const acceptHeight = 39 + acceptText.length * 13.5 + 4;
-  /** A box with an orange top rule and a label, shared by both boxes so they line up. */
+  // Fits its text: 39pt to the first line, then 14pt below the last (owner feedback,
+  // 10 Dec 2026: no empty gap).
+  const acceptHeight = 39 + (acceptText.length - 1) * 13.5 + 14;
+  /** A box with an orange top rule and a label, shared by both boxes so their tops line up. */
   const labelledBox = (x: number, top: number, width: number, height: number, label: string) => {
     strokeRect(page, x, top - height, width, height, RULE, 0.5);
     fillRect(page, x, top - 2, width, 2, ORANGE);
@@ -904,9 +906,10 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   {
     const top = y;
     const height = boxRowHeight;
-    drawAccept(top, height);
+    // Tops line up; each box is as tall as its own content.
+    drawAccept(top, acceptHeight);
     if (input.payment) {
-      labelledBox(rightX, top, rightWidth, height, "BANK TRANSFER DETAILS");
+      labelledBox(rightX, top, rightWidth, bankHeight, "BANK TRANSFER DETAILS");
       let rowY = top - 39;
       bankRows.forEach((row, index) => {
         const lines = bankLines[index]!;

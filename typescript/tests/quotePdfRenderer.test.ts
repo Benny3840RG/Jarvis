@@ -569,6 +569,25 @@ describe("renderFinalizedQuotePdf", () => {
       return Number(match[1]);
     };
     assert.equal(yOf("ACCEPTING THIS QUOTE"), yOf("BANK TRANSFER DETAILS"));
+    // Owner feedback, 10 Dec 2026: the acceptance box fits its text, with no empty gap.
+    const boxes = [
+      ...pdf.matchAll(/0\.860 0\.860 0\.860 RG 0\.50 w ([\d.]+) ([\d.]+) [\d.]+ ([\d.]+) re S/g),
+    ].map((match) => ({ x: Number(match[1]), bottom: Number(match[2]), height: Number(match[3]) }));
+    const accept = boxes.find(
+      (box) =>
+        box.x === 48 && Math.abs(box.bottom + box.height - 19 - yOf("ACCEPTING THIS QUOTE")) < 0.01,
+    )!;
+    assert.ok(accept, "Acceptance box not found.");
+    const placed = [...pdf.matchAll(/ ([\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const lastLineY = Math.min(
+      ...placed
+        .filter((item) => item.y > accept.bottom && item.y < accept.bottom + accept.height)
+        .map((item) => item.y),
+    );
+    assert.ok(lastLineY - accept.bottom <= 16, `Gap of ${lastLineY - accept.bottom}pt below text.`);
     assert.ok(yOf("BANK TRANSFER DETAILS") < yOf("TOTAL (INC GST)"));
   });
 

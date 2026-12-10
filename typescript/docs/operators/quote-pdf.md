@@ -40,7 +40,7 @@ and poorly written".
     removed (owner feedback, 10 Dec 2026).
 
   - **Accepting this quote** and **Bank transfer details**, side by side in
-    matching boxes with aligned tops and bottoms (owner feedback, 10 Dec 2026).
+    matching boxes with aligned tops; each box is as tall as its own content, so the acceptance box has no empty gap (owner feedback, 10 Dec 2026).
     The acceptance box has a thank-you, then "Paying the deposit of $… confirms
     your acceptance of this quote" (owner idea, 10 Dec 2026). Without bank
     details it adds "For the payment details, just reply to this email (or
