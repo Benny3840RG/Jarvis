@@ -171,6 +171,26 @@ describe("renderFinalizedQuotePdf", () => {
     }
   });
 
+  it("continues very long notes onto new pages instead of drawing into the footer", () => {
+    const notes = Array.from({ length: 220 }, (_, index) => `N${index + 1}`).join("\n");
+    assert.ok(notes.length <= 2_000);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input({ notes })).bytes).toString("latin1");
+    const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const footerY = Math.max(
+      ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+    );
+    const noteYs = placed.filter((item) => /^N\d+$/.test(item.text)).map((item) => item.y);
+    assert.equal(noteYs.length, 220);
+    assert.ok(Math.min(...noteYs) > footerY + 12, `Note drawn at y=${Math.min(...noteYs)}.`);
+    assert.ok(Number(/\/Count (\d+)/.exec(pdf)?.[1] ?? "0") >= 3);
+    const joined = drawnText(pdf).join("\n");
+    assert.match(joined, /PAYMENT TERMS/);
+    assert.match(joined, /HOW TO ACCEPT/);
+  });
+
   it("keeps row separators clear of following text ascenders", () => {
     const artifact = renderFinalizedQuotePdf(input());
     const pdf = Buffer.from(artifact.bytes).toString("latin1");

@@ -719,8 +719,11 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     ? 34 + bankLines.reduce((sum, lines) => sum + lines.length * 11 + 10, 0) + 4
     : 0;
   const rightHeight = totalsHeight + (input.payment ? 16 + bankHeight : 0);
-  ensure(Math.max(leftHeight, rightHeight));
+  // Start the block on a new page only if it would fit there; a left column taller than a
+  // page (very long notes) continues line by line onto continuation pages below.
+  ensure(Math.max(rightHeight, Math.min(leftHeight, y - contentBottom + 1)));
   const blockTop = y;
+  const blockPage = page;
 
   // Totals.
   strokeRect(page, rightX, blockTop - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
@@ -774,19 +777,29 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     });
   }
 
-  // Left column.
+  // Left column. Each line checks the space left; a label never ends a page on its own.
   let leftY = blockTop - 6;
+  const roomFor = (height: number): void => {
+    if (leftY - height >= contentBottom) return;
+    startPage();
+    leftY = y - 6;
+  };
   for (const section of sections) {
+    roomFor(20 + 12);
     drawLabel(page, section.label, LEFT, leftY);
     leftY -= 20;
     for (const bullet of section.bullets) {
-      fillRect(page, LEFT + 1, leftY + 2.5, 3, 3, INK);
-      bullet.forEach((line, index) => drawText(page, line, LEFT + 12, leftY - index * 12, 9));
-      leftY -= bullet.length * 12 + 4;
+      bullet.forEach((line, index) => {
+        roomFor(12);
+        if (index === 0) fillRect(page, LEFT + 1, leftY + 2.5, 3, 3, INK);
+        drawText(page, line, LEFT + 12, leftY, 9);
+        leftY -= 12;
+      });
+      leftY -= 4;
     }
     leftY -= 12;
   }
-  y = blockTop - Math.max(leftHeight, rightHeight) - 20;
+  y = page === blockPage ? Math.min(leftY + 6, blockTop - rightHeight) - 20 : leftY + 6 - 20;
 
   // How to accept: one instruction, the validity date, and signature lines.
   const acceptText = wrap(
