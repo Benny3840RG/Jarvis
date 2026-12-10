@@ -59,6 +59,8 @@ export type QuotePdfRenderInput = {
   generatedAt: string;
   /** Omitted: the quote says payment details are sent when the client accepts. */
   payment?: QuotePdfPaymentDetails;
+  /** A short line under the business name in the header, e.g. a slogan. */
+  tagline?: string;
 };
 
 export type QuotePdfArtifact = {
@@ -76,7 +78,8 @@ export class QuotePdfError extends Error {
   }
 }
 
-type FontName = "F1" | "F2";
+/** F1 Helvetica, F2 Helvetica-Bold, F3 Helvetica-Oblique (the tagline). */
+type FontName = "F1" | "F2" | "F3";
 type Page = { commands: string[] };
 
 function fail(code: string): never {
@@ -161,6 +164,22 @@ export function quotePaymentDetailsFromEnv(
   if (!accountName && !bsb && !accountNumber && !payId) return undefined;
   if (!accountName || !bsb || !accountNumber) fail("quote-pdf-payment-config-incomplete");
   return { accountName, bsb, accountNumber, ...(payId ? { payId } : {}) };
+}
+
+/** The header tagline from `JARVIS_QUOTE_TAGLINE`; unset or blank means none. */
+export function quoteTaglineFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const value = env.JARVIS_QUOTE_TAGLINE?.trim();
+  if (!value) return undefined;
+  validateTagline(value);
+  return value;
+}
+
+function validateTagline(value: string): void {
+  if (value.trim() === "" || value.length > 100 || !printable(value)) {
+    fail("quote-pdf-tagline-invalid");
+  }
 }
 
 /** 4 to 19 digits; single spaces may separate digit groups but not start or end it. */
@@ -315,6 +334,7 @@ function rgb(colour: Rgb): string {
 
 /** Width in points, including any letter spacing (`tracking`, in points per character). */
 function textWidth(value: string, size: number, font: FontName = "F1", tracking = 0): number {
+  // Helvetica-Oblique has the same widths as Helvetica.
   const widths = font === "F2" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
   let total = 0;
   let count = 0;
@@ -446,6 +466,17 @@ function drawLabel(page: Page, value: string, x: number, y: number, colour: Rgb 
 }
 
 /** `2026-08-28` → `28 August 2026`; any other text is shown as written. */
+/** Whole days from one YYYY-MM-DD date to another, or undefined if either is malformed. */
+function daysBetween(from: string, to: string): number | undefined {
+  const parse = (value: string): number | undefined => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+    return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : undefined;
+  };
+  const start = parse(from);
+  const end = parse(to);
+  return start === undefined || end === undefined ? undefined : (end - start) / 86_400_000;
+}
+
 function longDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
   if (!match) return value;
@@ -507,14 +538,22 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
 
   const fullHeader = (): void => {
     const nameLines = wrap(issuer.name.toUpperCase(), 290, 19, "F2");
+    const taglineLines = input.tagline ? wrap(input.tagline, 290, 10, "F3") : [];
+    const issueDate = new Date(revision.finalizedAt ?? revision.updatedAt)
+      .toISOString()
+      .slice(0, 10);
+    // Validity as a number of days (owner feedback, 10 Dec 2026); a date that is not
+    // after the issue date is shown as the date itself.
+    const validDays = revision.validUntil ? daysBetween(issueDate, revision.validUntil) : undefined;
     const details: [string, string][] = [
       ["Quote No.", aggregate.number],
-      [
-        "Issue date",
-        longDate(new Date(revision.finalizedAt ?? revision.updatedAt).toISOString().slice(0, 10)),
-      ],
+      ["Issue date", longDate(issueDate)],
       ...(revision.validUntil
-        ? ([["Valid until", longDate(revision.validUntil)]] as [string, string][])
+        ? ([
+            validDays !== undefined && validDays > 0
+              ? ["Valid for", `${validDays} ${validDays === 1 ? "day" : "days"}`]
+              : ["Valid until", longDate(revision.validUntil)],
+          ] as [string, string][])
         : []),
       ...(revision.revision > 1
         ? ([["Revision", String(revision.revision)]] as [string, string][])
@@ -528,12 +567,23 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       detailsY -= 13 * lines.length;
       return row;
     });
-    const bottom = Math.min(742, 806 - nameLines.length * 22 - 14, detailsY - 4);
+    // The name, a short orange rule, then the tagline in italics.
+    const nameBottom = 806 - (nameLines.length - 1) * 22;
+    const taglineTop = nameBottom - 24;
+    const brandBottom =
+      taglineLines.length > 0 ? taglineTop - (taglineLines.length - 1) * 13 : nameBottom - 8;
+    const bottom = Math.min(742, brandBottom - 16, detailsY - 4);
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
     fillRect(page, 0, bottom - 3, A4_WIDTH, 3, ORANGE);
     nameLines.forEach((line, index) =>
       drawText(page, line, LEFT, 806 - index * 22, 19, "F2", WHITE, 0.6),
     );
+    if (taglineLines.length > 0) {
+      fillRect(page, LEFT, nameBottom - 11, 34, 2.5, ORANGE);
+      taglineLines.forEach((line, index) =>
+        drawText(page, line, LEFT, taglineTop - index * 13, 10, "F3", HEADER_MUTED),
+      );
+    }
     drawRight(page, "QUOTE", RIGHT, 800, 20, "F2", WHITE, 3);
     for (const row of rows) {
       row.lines.forEach((line, index) => {
@@ -793,16 +843,7 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     acceptTextWidth,
     9.5,
   );
-  const validity = revision.validUntil
-    ? wrap(
-        `This quote is valid until ${longDate(revision.validUntil)}.`,
-        acceptTextWidth,
-        9.5,
-        "F2",
-      )
-    : [];
-  const acceptHeight =
-    39 + acceptText.length * 13.5 + (validity.length ? 6 + validity.length * 13.5 : 0) + 4;
+  const acceptHeight = 39 + acceptText.length * 13.5 + 4;
   /** A box with an orange top rule and a label, shared by both boxes so they line up. */
   const labelledBox = (x: number, top: number, width: number, height: number, label: string) => {
     strokeRect(page, x, top - height, width, height, RULE, 0.5);
@@ -814,11 +855,6 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     let lineY = top - 39;
     for (const line of acceptText) {
       drawText(page, line, LEFT + 14, lineY, 9.5);
-      lineY -= 13.5;
-    }
-    if (validity.length > 0) lineY -= 6;
-    for (const line of validity) {
-      drawText(page, line, LEFT + 14, lineY, 9.5, "F2");
       lineY -= 13.5;
     }
   };
@@ -892,15 +928,17 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
   const fingerprint = input.snapshot.revision.fingerprint!;
   const pageCount = pages.length;
   const objects: string[] = [];
-  const pageObjectIds = pages.map((_, index) => 5 + index * 2);
-  const contentObjectIds = pages.map((_, index) => 6 + index * 2);
-  const infoObjectId = 5 + pages.length * 2;
+  const pageObjectIds = pages.map((_, index) => 6 + index * 2);
+  const contentObjectIds = pages.map((_, index) => 7 + index * 2);
+  const infoObjectId = 6 + pages.length * 2;
 
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
   objects[2] = `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageCount} >>`;
   objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
   objects[4] =
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  objects[5] =
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>";
 
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index]!;
@@ -926,7 +964,7 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
     );
     const stream = `${page.commands.join("\n")}\n`;
     objects[pageObjectIds[index]!] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;
     objects[contentObjectIds[index]!] =
       `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}endstream`;
   }
@@ -965,6 +1003,7 @@ export function renderFinalizedQuotePdf(input: QuotePdfRenderInput): QuotePdfArt
   validateParty(input.issuer);
   validateParty(input.client);
   validatePayment(input.payment);
+  if (input.tagline !== undefined) validateTagline(input.tagline);
   pdfDate(input.generatedAt);
   const pages = buildPages(input);
   const bytes = serializePdf(pages, input);

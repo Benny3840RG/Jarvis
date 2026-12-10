@@ -5,6 +5,7 @@ import {
   QuotePdfError,
   quoteDepositSplit,
   quotePaymentDetailsFromEnv,
+  quoteTaglineFromEnv,
   renderFinalizedQuotePdf,
   type QuotePdfRenderInput,
 } from "../src/quotes/quotePdfRenderer.js";
@@ -276,7 +277,6 @@ describe("renderFinalizedQuotePdf", () => {
       "QUOTE",
       "Q-2026-001",
       "28 July 2026",
-      "28 August 2026",
       "PREPARED FOR",
       "Fiona Dabas",
     ]) {
@@ -323,7 +323,10 @@ describe("renderFinalizedQuotePdf", () => {
     );
     assert.doesNotMatch(joined, /we'll text you/);
     assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
-    assert.match(joined, /This quote is valid until 28 August 2026\./);
+    // Owner feedback, 10 Dec 2026: validity sits in the header as a number of days.
+    assert.doesNotMatch(joined, /valid until|Valid until/);
+    assert.ok(text.includes("Valid for"));
+    assert.ok(text.includes("31 days"));
     // Owner decision, 10 Dec 2026: no signature lines; acceptance is by reply.
     for (const label of ["Name", "Signature", "Date"]) assert.ok(!text.includes(label));
     // Owner feedback, 10 Dec 2026: quote notes come before the pricing table.
@@ -578,6 +581,47 @@ describe("renderFinalizedQuotePdf", () => {
     }
     assert.match(pdf, /0\.937 0\.490 0\.102 rg [\d.]+ [\d.]+ [\d.]+ 36\.00 re f/);
     assert.match(pdf, /0\.067 0\.067 0\.067 RG [\d.]+ w [\d.]+ [\d.]+ [\d.]+ 36\.00 re S/);
+  });
+
+  it("states validity in days from the issue date", () => {
+    const days = (validUntil: string): string[] =>
+      drawnText(
+        Buffer.from(renderFinalizedQuotePdf(input({ validUntil })).bytes).toString("latin1"),
+      );
+    assert.ok(days("2026-08-27").includes("30 days"));
+    assert.ok(days("2026-07-29").includes("1 day"));
+    // A date on or before the issue date is shown as a date, never as 0 or negative days.
+    const same = days("2026-07-28");
+    assert.ok(same.includes("Valid until"));
+    assert.ok(same.includes("28 July 2026"));
+  });
+
+  it("prints the tagline under the business name in italics", () => {
+    const tagline = "For all those random jobs when you're not sure who to call";
+    const pdf = Buffer.from(renderFinalizedQuotePdf({ ...input(), tagline }).bytes).toString(
+      "latin1",
+    );
+    const hex = Buffer.from(tagline, "latin1").toString("hex").toUpperCase();
+    assert.match(pdf, new RegExp(`/F3 [\\d.]+ Tf[^\\n]*<${hex}> Tj`));
+    assert.match(pdf, /\/BaseFont \/Helvetica-Oblique/);
+    const without = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1"),
+    );
+    assert.ok(!without.includes(tagline));
+  });
+
+  it("reads the tagline from the environment and rejects unprintable or long values", () => {
+    assert.equal(quoteTaglineFromEnv({}), undefined);
+    assert.equal(quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "  " }), undefined);
+    assert.equal(quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: " Hello " }), "Hello");
+    expectCode(
+      () => quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "x".repeat(101) }),
+      "quote-pdf-tagline-invalid",
+    );
+    expectCode(
+      () => quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "bad\u0001" }),
+      "quote-pdf-tagline-invalid",
+    );
   });
 
   it("splits the total into a deposit and a balance that add up exactly", () => {

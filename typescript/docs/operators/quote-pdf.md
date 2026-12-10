@@ -12,9 +12,13 @@ rule, small spaced capital labels with an orange marker, and a plain footer.
 It was redesigned after the owner said the first versions were "cramped messy
 and poorly written".
 
-- **Header:** the business name in capitals, then "QUOTE" with the quote number,
-  issue date (the date finalized), valid-until date, and the revision number
-  (shown only from revision 2).
+- **Header:** the business name in capitals; under it, when a tagline is set
+  (see "Tagline" below), a short orange rule and the tagline in italics. On the
+  right, "QUOTE" with the quote number, the issue date (the date finalized),
+  "Valid for N days" (days from the issue date to `validUntil`; owner feedback,
+  10 Dec 2026), and the revision number (shown only from revision 2). If
+  `validUntil` is not after the issue date, the date itself is shown as "Valid
+  until …".
 - **Prepared for / Address:** a light panel with the client's name, email and
   phone on the left, and the client's address on the right.
 - **Quote notes** (owner feedback, 10 Dec 2026: before the pricing): one
@@ -42,8 +46,8 @@ and poorly written".
     details it adds "For the payment details, just reply to this email (or
     text the issuer's phone) and we'll send them through." It ends with "Once
     it's received, we'll text you to confirm and give you an approximate start
-    date", or "we'll be in touch" when the client has no phone number, then the
-    valid-until date. There are no signature lines. Nothing in Jarvis sends
+    date", or "we'll be in touch" when the client has no phone number. Validity is in
+    the header, not here. There are no signature lines. Nothing in Jarvis sends
     that text yet: the owner sends it. The bank box is shown only when the
     server has bank details set (see below); without them the acceptance box
     spans the page. The bank box lists account name, BSB, account number, PayID
@@ -85,14 +89,28 @@ The details are printed only into the stored PDF bytes. No separate record of
 them is stored or backed up. Changing them affects quotes finalized afterwards,
 not stored PDFs.
 
+## Tagline (server setting)
+
+The line under the business name is an environment variable on the Convex
+deployment, like the bank details:
+
+```sh
+npx convex env set JARVIS_QUOTE_TAGLINE "<tagline>"
+```
+
+- **Unset or blank:** no tagline and no orange rule under the name.
+- **More than 100 characters, or characters the PDF font cannot print:**
+  finalize fails with `quote-pdf-tagline-invalid`.
+
+Changing it affects quotes finalized afterwards, not stored PDFs.
+
 ## Not yet done
 
 - **Logo.** There is no logo slot yet, because the owner's logo is still being
   designed. Once it is final, embed it as an image in the header, left of the
   business name.
-- **Validity.** "Valid 30 days" is not filled in automatically. Set
-  `validUntil` on the revision before finalizing, or the quote shows no
-  valid-until date.
+- **Validity.** 30 days is not filled in automatically. Set `validUntil` on
+  the revision before finalizing, or the header shows no validity.
 - **Date.** The date is taken from the finalize time in UTC. A quote finalized
   before 10 or 11 am in Victoria shows the previous day.
 
