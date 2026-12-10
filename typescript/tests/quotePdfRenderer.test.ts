@@ -429,6 +429,8 @@ describe("renderFinalizedQuotePdf", () => {
       { accountName: "Example", bsb: "123-456", accountNumber: "1   " },
       { accountName: "Example", bsb: "123-456", accountNumber: "12 3" },
       { accountName: "Example", bsb: "123-456", accountNumber: "1234 " },
+      { accountName: "Exa\u0001mple", bsb: "123-456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "98765432", payId: "0400\u2603" },
     ]) {
       expectCode(
         () => renderFinalizedQuotePdf({ ...input(), payment }),

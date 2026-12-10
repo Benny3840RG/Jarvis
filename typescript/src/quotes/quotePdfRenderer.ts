@@ -178,8 +178,23 @@ function validatePayment(payment: QuotePdfPaymentDetails | undefined): void {
     isAccountNumber(payment.accountNumber) &&
     (payment.payId === undefined || (payment.payId.trim() !== "" && payment.payId.length <= 80));
   if (!valid) fail("quote-pdf-payment-invalid");
-  windows1252Bytes(payment.accountName);
-  if (payment.payId !== undefined) windows1252Bytes(payment.payId);
+  if (
+    !printable(payment.accountName) ||
+    (payment.payId !== undefined && !printable(payment.payId))
+  ) {
+    fail("quote-pdf-payment-invalid");
+  }
+}
+
+/** Bank values report their own error code, not the generic content one. */
+function printable(value: string): boolean {
+  try {
+    windows1252Bytes(value);
+    return true;
+  } catch (error) {
+    if (error instanceof QuotePdfError) return false;
+    throw error;
+  }
 }
 
 /** Owner decision, 7 Dec 2026: a 30% deposit on acceptance, balance on completion. */

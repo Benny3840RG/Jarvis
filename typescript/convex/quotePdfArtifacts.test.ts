@@ -146,6 +146,10 @@ describe("durable quote PDF finalisation", () => {
     const hex = (value: string): string =>
       Buffer.from(value, "latin1").toString("hex").toUpperCase();
 
+    // Empty counts as unset, so inherited values cannot complete the partial set.
+    vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NAME", "");
+    vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NUMBER", "");
+    vi.stubEnv("JARVIS_QUOTE_PAYID", "");
     vi.stubEnv("JARVIS_QUOTE_BANK_BSB", "123-456");
     await expect(
       t.action(api.quoteFinalization.finalizeRevision, await reviewedQuote("BT-2026-BANK-PARTIAL")),
