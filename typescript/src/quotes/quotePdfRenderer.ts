@@ -748,7 +748,7 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   const terms: Section = {
     label: "PAYMENT TERMS",
     bullets: bullets([
-      `A 30% deposit of ${money(deposit)} is due on acceptance.`,
+      `A 30% deposit of ${money(deposit)} is payable to accept this quote.`,
       `The balance of ${money(balance)} is due on completion of the works.`,
       input.payment
         ? `Please use ${reference} as your payment reference.`
@@ -777,8 +777,19 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   // Without bank details the acceptance box spans the page.
   const acceptWidth = input.payment ? leftWidth : WIDTH;
   const acceptTextWidth = acceptWidth - 28;
+  // Paying the deposit is the acceptance (owner idea, 10 Dec 2026). A text is promised
+  // only when there is a client number to send it to.
   const acceptText = wrap(
-    `Thank you for the opportunity to quote on this work. If you'd like to go ahead, please reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and mention ${reference}. ${input.payment ? "The 30% deposit can then be paid using the bank details on this quote." : "We'll then send you the details for paying the deposit."}`,
+    [
+      "Thank you for the opportunity to quote on this work.",
+      `Paying the deposit of ${money(deposit)} confirms your acceptance of this quote.`,
+      ...(input.payment
+        ? []
+        : [
+            `For the payment details, just reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and we'll send them through.`,
+          ]),
+      `Once it's received, ${client.phone ? "we'll text you" : "we'll be in touch"} to confirm and give you an approximate start date.`,
+    ].join(" "),
     acceptTextWidth,
     9.5,
   );

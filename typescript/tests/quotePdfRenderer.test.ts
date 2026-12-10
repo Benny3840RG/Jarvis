@@ -301,18 +301,27 @@ describe("renderFinalizedQuotePdf", () => {
     const joined = text.join(" ");
     // Owner feedback, 7 Dec 2026: clearer acceptance, a detailed deposit, no staged payments.
     assert.match(joined, /PAYMENT TERMS/);
-    assert.match(joined, /A 30% deposit of \$419\.10 is due on acceptance\./);
+    assert.match(joined, /A 30% deposit of \$419\.10 is payable to accept this quote\./);
     assert.match(joined, /The balance of \$977\.90 is due on completion of the works\./);
     assert.match(joined, /Payment details are sent when you accept\./);
     assert.doesNotMatch(joined, /stages/);
-    // Owner feedback, 10 Dec 2026: the acceptance wording read as rude and demanding.
+    // Owner feedback, 10 Dec 2026: polite, and paying the deposit is the acceptance.
     assert.match(joined, /ACCEPTING THIS QUOTE/);
     assert.match(joined, /Thank you for the opportunity to quote on this work\./);
     assert.match(
       joined,
-      /If you'd like to go ahead, please reply to this email or text 0400 000 000 and mention Quote Q-2026-001\./,
+      /Paying the deposit of \$419\.10 confirms your acceptance of this quote\./,
     );
-    assert.match(joined, /We'll then send you the details for paying the deposit\./);
+    assert.match(
+      joined,
+      /For the payment details, just reply to this email or text 0400 000 000 and we'll send them through\./,
+    );
+    // The sample client has no phone number, so no promise of a text.
+    assert.match(
+      joined,
+      /Once it's received, we'll be in touch to confirm and give you an approximate start date\./,
+    );
+    assert.doesNotMatch(joined, /we'll text you/);
     assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
     assert.match(joined, /This quote is valid until 28 August 2026\./);
     // Owner decision, 10 Dec 2026: no signature lines; acceptance is by reply.
@@ -353,13 +362,25 @@ describe("renderFinalizedQuotePdf", () => {
     assert.equal(rightEdges.size, 1, `Amounts end at different x: ${[...rightEdges].join(", ")}`);
   });
 
+  it("promises a confirmation text only when the client has a phone number", () => {
+    const withPhone = input();
+    withPhone.client.phone = "0411 111 111";
+    const joined = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(withPhone).bytes).toString("latin1"),
+    ).join(" ");
+    assert.match(
+      joined,
+      /Once it's received, we'll text you to confirm and give you an approximate start date\./,
+    );
+  });
+
   it("omits the payment and acceptance owner phone line when no phone is known", () => {
     const withoutPhone = input();
     delete withoutPhone.issuer.phone;
     const joined = drawnText(
       Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
     ).join(" ");
-    assert.match(joined, /please reply to this email and mention Quote Q-2026-001\./);
+    assert.match(joined, /just reply to this email and we'll send them through\./);
     assert.doesNotMatch(joined, /or text/);
   });
 
@@ -494,7 +515,11 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    assert.match(joined, /The 30% deposit can then be paid using the bank details on this quote\./);
+    assert.match(
+      joined,
+      /Paying the deposit of \$\d[\d,]*\.\d\d confirms your acceptance of this quote\./,
+    );
+    assert.doesNotMatch(joined, /For the payment details/);
     assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
     assert.doesNotMatch(joined, /Payment details are sent/);
   });

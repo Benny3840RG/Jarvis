@@ -25,7 +25,7 @@ and poorly written".
 - **Below the table:**
   - **Payment terms** on the left, beside the **totals** (subtotal ex GST, GST,
     and **TOTAL (INC GST)** in a black row). The terms are fixed text:
-    - the 30% deposit amount, due on acceptance;
+    - the 30% deposit amount, payable to accept the quote;
     - the balance amount, due on completion;
     - the payment reference, or "Payment details are sent when you accept";
     - work outside the quote priced separately;
@@ -37,10 +37,14 @@ and poorly written".
 
   - **Accepting this quote** and **Bank transfer details**, side by side in
     matching boxes with aligned tops and bottoms (owner feedback, 10 Dec 2026).
-    The acceptance box has a thank-you, then "If you'd like to go ahead, please
-    reply to this email (or text the issuer's phone) and mention Quote …", then
-    how the deposit is paid, then the valid-until date. There are no signature
-    lines: customers accept by replying. The bank box is shown only when the
+    The acceptance box has a thank-you, then "Paying the deposit of $… confirms
+    your acceptance of this quote" (owner idea, 10 Dec 2026). Without bank
+    details it adds "For the payment details, just reply to this email (or
+    text the issuer's phone) and we'll send them through." It ends with "Once
+    it's received, we'll text you to confirm and give you an approximate start
+    date", or "we'll be in touch" when the client has no phone number, then the
+    valid-until date. There are no signature lines. Nothing in Jarvis sends
+    that text yet: the owner sends it. The bank box is shown only when the
     server has bank details set (see below); without them the acceptance box
     spans the page. The bank box lists account name, BSB, account number, PayID
     if set, and the quote number as the highlighted payment reference.
