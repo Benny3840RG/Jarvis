@@ -594,6 +594,13 @@ describe("renderFinalizedQuotePdf", () => {
     const same = days("2026-07-28");
     assert.ok(same.includes("Valid until"));
     assert.ok(same.includes("28 July 2026"));
+    // An impossible date is shown as written, never turned into a day count or a
+    // normalised date (2026-02-31 is not 3 March).
+    const impossible = days("2026-02-31");
+    assert.ok(impossible.includes("Valid until"));
+    assert.ok(impossible.includes("2026-02-31"));
+    assert.ok(!impossible.some((value) => / days?$/.test(value)));
+    assert.ok(!impossible.some((value) => value.includes("February") || value.includes("March")));
   });
 
   it("prints the tagline under the business name in italics", () => {

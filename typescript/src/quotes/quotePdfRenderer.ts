@@ -466,23 +466,40 @@ function drawLabel(page: Page, value: string, x: number, y: number, colour: Rgb 
 }
 
 /** `2026-08-28` → `28 August 2026`; any other text is shown as written. */
-/** Whole days from one YYYY-MM-DD date to another, or undefined if either is malformed. */
-function daysBetween(from: string, to: string): number | undefined {
-  const parse = (value: string): number | undefined => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-    return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : undefined;
-  };
-  const start = parse(from);
-  const end = parse(to);
-  return start === undefined || end === undefined ? undefined : (end - start) / 86_400_000;
+/** A real calendar date in YYYY-MM-DD form as a UTC timestamp; impossible dates are rejected. */
+function calendarDate(
+  value: string,
+): { time: number; year: number; month: number; day: number } | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (!match) return undefined;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const time = Date.UTC(year, month - 1, day);
+  const date = new Date(time);
+  // Date.UTC rolls 2026-02-31 over to 3 March; a real date survives the round trip.
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  return { time, year, month, day };
 }
 
+/** Whole days from one YYYY-MM-DD date to another, or undefined if either is not a real date. */
+function daysBetween(from: string, to: string): number | undefined {
+  const start = calendarDate(from);
+  const end = calendarDate(to);
+  return start === undefined || end === undefined
+    ? undefined
+    : (end.time - start.time) / 86_400_000;
+}
+
+/** "28 July 2026"; anything that is not a real date is shown exactly as written. */
 function longDate(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-  if (!match) return value;
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return value;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  const date = calendarDate(value);
+  if (!date) return value;
+  return `${date.day} ${MONTHS[date.month - 1]!} ${date.year}`;
 }
 
 /** The issuer line in the footer of every page: name, ABN, phone, email and address. */
