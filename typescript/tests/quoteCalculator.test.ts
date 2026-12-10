@@ -35,7 +35,12 @@ describe("renderQuoteText", () => {
     assert.match(text, /\$7,570\.00/);
     assert.match(text, /\$2,271\.00/);
     assert.match(text, /\$5,299\.00/);
-    assert.match(text, /313-140/);
-    assert.match(text, /12553206/);
+  });
+
+  it("prints no bank details, because the repository is public", () => {
+    const text = renderQuoteText(quote176);
+    assert.doesNotMatch(text, /BSB|Account:|PayID/);
+    assert.doesNotMatch(text, /\b\d{3}-\d{3}\b/);
+    assert.match(text, /Payment details are provided on acceptance\./);
   });
 });
