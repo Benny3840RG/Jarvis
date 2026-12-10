@@ -426,11 +426,24 @@ describe("renderFinalizedQuotePdf", () => {
       { accountName: "Example", bsb: "12-3456", accountNumber: "98765432" },
       { accountName: "Example", bsb: "123-456", accountNumber: "98AB" },
       { accountName: "", bsb: "123-456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "1   " },
+      { accountName: "Example", bsb: "123-456", accountNumber: "12 3" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "1234 " },
     ]) {
       expectCode(
         () => renderFinalizedQuotePdf({ ...input(), payment }),
         "quote-pdf-payment-invalid",
       );
+    }
+  });
+
+  it("accepts account numbers with formatting spaces between digits", () => {
+    for (const accountNumber of ["1234", "1255 3206", "12 345 678", "1234567890123456789"]) {
+      const pdf = renderFinalizedQuotePdf({
+        ...input(),
+        payment: { accountName: "Example", bsb: "123-456", accountNumber },
+      });
+      assert.ok(pdf.bytes.length > 0, accountNumber);
     }
   });
 

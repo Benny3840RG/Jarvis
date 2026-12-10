@@ -163,6 +163,11 @@ export function quotePaymentDetailsFromEnv(
   return { accountName, bsb, accountNumber, ...(payId ? { payId } : {}) };
 }
 
+/** 4 to 19 digits; single spaces may separate digit groups but not start or end it. */
+function isAccountNumber(value: string): boolean {
+  return /^\d+(?: \d+)*$/u.test(value) && /^\d{4,19}$/u.test(value.replaceAll(" ", ""));
+}
+
 function validatePayment(payment: QuotePdfPaymentDetails | undefined): void {
   if (payment === undefined) return;
   const valid =
@@ -170,7 +175,7 @@ function validatePayment(payment: QuotePdfPaymentDetails | undefined): void {
     payment.accountName.trim().length > 0 &&
     payment.accountName.length <= 80 &&
     /^\d{3}-?\d{3}$/u.test(payment.bsb) &&
-    /^\d[\d ]{3,18}$/u.test(payment.accountNumber) &&
+    isAccountNumber(payment.accountNumber) &&
     (payment.payId === undefined || (payment.payId.trim() !== "" && payment.payId.length <= 80));
   if (!valid) fail("quote-pdf-payment-invalid");
   windows1252Bytes(payment.accountName);
