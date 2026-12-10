@@ -122,7 +122,7 @@ describe("durable quote PDF finalisation", () => {
     expect(afterCleanup).toEqual({ artifacts: 0, metadata: null });
   });
 
-  it("prints bank details from the deployment environment and refuses a partial set", async () => {
+  it("prints bank details and the tagline from the deployment environment and refuses a partial set", async () => {
     const t = harness();
     async function reviewedQuote(number: string) {
       const created = await t.mutation(api.quotes.create, { ...createInput(), number });
@@ -155,6 +155,7 @@ describe("durable quote PDF finalisation", () => {
       t.action(api.quoteFinalization.finalizeRevision, await reviewedQuote("BT-2026-BANK-PARTIAL")),
     ).rejects.toThrow(/quote-pdf-payment-config-incomplete/);
 
+    vi.stubEnv("JARVIS_QUOTE_TAGLINE", "For all those random jobs");
     vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NAME", "Example Trading");
     vi.stubEnv("JARVIS_QUOTE_BANK_ACCOUNT_NUMBER", "98765432");
     const result = await t.action(
@@ -168,7 +169,13 @@ describe("durable quote PDF finalisation", () => {
       const blob = artifact ? await ctx.storage.get(artifact.storageId) : null;
       return blob ? Buffer.from(await blob.arrayBuffer()).toString("latin1") : "";
     });
-    for (const value of ["BANK TRANSFER DETAILS", "Example Trading", "123-456", "98765432"]) {
+    for (const value of [
+      "BANK TRANSFER DETAILS",
+      "Example Trading",
+      "123-456",
+      "98765432",
+      "For all those random jobs",
+    ]) {
       expect(pdf).toContain(`<${hex(value)}>`);
     }
   });

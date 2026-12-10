@@ -12,40 +12,50 @@ rule, small spaced capital labels with an orange marker, and a plain footer.
 It was redesigned after the owner said the first versions were "cramped messy
 and poorly written".
 
-- **Header:** the business name in capitals, then "QUOTE" with the quote number,
-  issue date (the date finalized), valid-until date, and the revision number
-  (shown only from revision 2).
+- **Header:** the business name in capitals; under it, when a tagline is set
+  (see "Tagline" below), a short orange rule and the tagline in italics. On the
+  right, "QUOTE" with the quote number, the issue date (the date finalized),
+  "Valid for N days" (days from the issue date to `validUntil`; owner feedback,
+  10 Dec 2026), and the revision number (shown only from revision 2). If
+  `validUntil` is not after the issue date, the date itself is shown as "Valid
+  until …".
 - **Prepared for / Address:** a light panel with the client's name, email and
   phone on the left, and the client's address on the right.
+- **Quote notes** (owner feedback, 10 Dec 2026: before the pricing): one
+  full-width bullet per line of the revision's notes. Omitted when there are no
+  notes.
 - **Line items:** a numbered table priced ex GST, with QTY, UNIT PRICE (EX GST)
   and AMOUNT (EX GST) columns.
-- **Below the table, two bands** (owner feedback, 10 Dec 2026: the single
-  crowded band became two):
-  - **Band 1, left: Quote notes.** One bullet per line of the revision's notes.
-  - **Band 1, right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in
-    a black row.
-  - **Band 2, left: Payment terms.** Fixed text:
-    - the 30% deposit amount, due on acceptance;
+- **Below the table:**
+  - **Payment terms** on the left, beside the **totals** (subtotal ex GST, GST,
+    and **TOTAL (INC GST)** in a light orange row with an orange border, like the payment reference). The terms are fixed text:
+    - the 30% deposit amount, payable to accept the quote;
     - the balance amount, due on completion;
     - the payment reference, or "Payment details are sent when you accept";
-    - Australian dollars and GST;
     - work outside the quote priced separately;
     - "Our terms and conditions form part of this quote", when `termsIncluded`.
 
     The deposit and balance always add up to the total exactly. There is no
-    staged-payment line.
+    staged-payment line. The "Prices are in Australian dollars…" line was
+    removed (owner feedback, 10 Dec 2026).
 
-  - **Band 2, right: Bank transfer details.** Shown only when the server has
-    bank details set (see below). It lists account name, BSB, account number,
-    PayID if set, and the quote number as the highlighted payment reference.
+  - **Accepting this quote** and **Bank transfer details**, side by side in
+    matching boxes with aligned tops; each box is as tall as its own content, so the acceptance box has no empty gap (owner feedback, 10 Dec 2026).
+    The acceptance box has a thank-you, then "Paying the deposit of $… confirms
+    your acceptance of this quote" (owner idea, 10 Dec 2026). Without bank
+    details it adds "For the payment details, just reply to this email (or
+    text the issuer's phone) and we'll send them through." It ends with "Once
+    it's received, we'll text you to confirm and give you an approximate start
+    date", or "we'll be in touch" when the client has no phone number. Validity is in
+    the header, not here. There are no signature lines. Nothing in Jarvis sends
+    that text yet: the owner sends it. The bank box is shown only when the
+    server has bank details set (see below); without them the acceptance box
+    spans the page. The bank box lists account name, BSB, account number, PayID
+    if set, and the quote number as the highlighted payment reference.
 
   Notes or terms taller than the space left continue line by line on the next
   page.
 
-- **Accepting this quote:** a thank-you, then "If you'd like to go ahead, please
-  reply to this email (or text the issuer's phone) and mention Quote …", then
-  how the deposit is paid. Then the valid-until date, and Name, Signature and
-  Date lines.
 - **Footer, every page:** the business name, ABN, phone, email and address on
   one line (it wraps if long), the page number, and a short "Ref" made of the
   last 12 characters of the revision fingerprint. The full fingerprint is in
@@ -79,14 +89,28 @@ The details are printed only into the stored PDF bytes. No separate record of
 them is stored or backed up. Changing them affects quotes finalized afterwards,
 not stored PDFs.
 
+## Tagline (server setting)
+
+The line under the business name is an environment variable on the Convex
+deployment, like the bank details:
+
+```sh
+npx convex env set JARVIS_QUOTE_TAGLINE "<tagline>"
+```
+
+- **Unset or blank:** no tagline and no orange rule under the name.
+- **More than 100 characters, or characters the PDF font cannot print:**
+  finalize fails with `quote-pdf-tagline-invalid`.
+
+Changing it affects quotes finalized afterwards, not stored PDFs.
+
 ## Not yet done
 
 - **Logo.** There is no logo slot yet, because the owner's logo is still being
   designed. Once it is final, embed it as an image in the header, left of the
   business name.
-- **Validity.** "Valid 30 days" is not filled in automatically. Set
-  `validUntil` on the revision before finalizing, or the quote shows no
-  valid-until date.
+- **Validity.** 30 days is not filled in automatically. Set `validUntil` on
+  the revision before finalizing, or the header shows no validity.
 - **Date.** The date is taken from the finalize time in UTC. A quote finalized
   before 10 or 11 am in Victoria shows the previous day.
 

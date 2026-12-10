@@ -4,6 +4,7 @@ import { v } from "convex/values";
 
 import {
   quotePaymentDetailsFromEnv,
+  quoteTaglineFromEnv,
   renderFinalizedQuotePdf,
 } from "../src/quotes/quotePdfRenderer.js";
 import { internal } from "./_generated/api.js";
@@ -64,6 +65,9 @@ export const finalizeRevision = action({
       // repository is public). They appear only inside the stored PDF bytes.
       // eslint-disable-next-line @convex-dev/no-process-env -- Same established runtime env read as authHelpers/rateLimits; typed Convex env codegen requires a separately verified migration.
       payment: quotePaymentDetailsFromEnv(process.env),
+      // The header tagline is branding set on the deployment, like the bank details.
+      // eslint-disable-next-line @convex-dev/no-process-env -- Same established runtime env read as authHelpers/rateLimits; typed Convex env codegen requires a separately verified migration.
+      tagline: quoteTaglineFromEnv(process.env),
     });
     const exactBytes = rendered.bytes.slice();
     const storageId = await ctx.storage.store(
