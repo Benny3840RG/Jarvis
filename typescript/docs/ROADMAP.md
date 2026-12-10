@@ -1,5 +1,31 @@
 # Jarvis TypeScript Roadmap
 
+## Branded quote PDF (2026-12-07)
+
+- Completed:
+  - `src/quotes/quotePdfRenderer.ts` now draws finalized quotes in the owner's invoice style. This is the owner's decision, 2026-12-07: "1 most professional looking / 2 30 days / 3 30% or staged / 4 yours is fine".
+  - The layout:
+    - black header and footer with orange accents;
+    - ex-GST lines;
+    - GST, and TOTAL (INC GST) as the headline figure;
+    - 30% deposit and balance rows in the totals box (no staged-payment line; owner, 2026-12-07);
+    - a numbered "To accept this quote" box;
+    - a bank transfer details box beside it, read from Convex environment variables (the repository is public).
+    - the terms line.
+  - Money columns are right-aligned using Helvetica metrics.
+  - Text wraps by width, not by character count.
+  - Operator doc: `docs/operators/quote-pdf.md`.
+- Bug fixed: notes with a line break made the PDF fail with `quote-pdf-content-invalid`, which failed finalize. Line breaks now separate paragraphs. Other control characters are still rejected.
+- Decisions:
+  - No new stored field, so there is no OpenAPI, Convex schema or backup change.
+  - Payment terms are fixed, not per-quote data.
+  - Bank details are deployment settings (`JARVIS_QUOTE_BANK_*`, `JARVIS_QUOTE_PAYID`): all or nothing, and never stored outside the PDF bytes.
+  - `rendererVersion` stays `quote-pdf:v1`. It and the digest describe the stored bytes, which are verified by hash and never re-rendered, so old PDFs stay valid.
+- Next:
+  1. Logo in the header, once the owner's logo is final.
+  2. Default `validUntil` to 30 days when a quote is created.
+  3. Use the operator time zone for the quote date.
+
 ## Contract: no anonymous security; zero OpenAPI warnings enforced (2026-12-07)
 
 Owner decision (option A), from the Jarvis review of #951. All 27 operations

@@ -1,0 +1,94 @@
+# Quote PDF
+
+When a quote revision is finalized, Jarvis renders one PDF for it and stores it.
+`GET /api/v1/quotes/{quoteId}/revisions/{revision}/pdf` returns that stored file.
+Jarvis never sends it: the owner downloads it and sends it from his own email or
+phone.
+
+## Layout (owner decisions, 2026-12-07)
+
+The layout follows the owner's invoice (#187): a black header with an orange
+rule, small spaced capital labels with an orange marker, and a plain footer.
+It was redesigned after the owner said the first versions were "cramped messy
+and poorly written".
+
+- **Header:** the business name in capitals, then "QUOTE" with the quote number,
+  issue date (the date finalized), valid-until date, and the revision number
+  (shown only from revision 2).
+- **Prepared for / Address:** a light panel with the client's name, email and
+  phone on the left, and the client's address on the right.
+- **Line items:** a numbered table priced ex GST, with QTY, UNIT PRICE (EX GST)
+  and AMOUNT (EX GST) columns.
+- **Below the table, two bands** (owner feedback, 10 Dec 2026: the single
+  crowded band became two):
+  - **Band 1, left: Quote notes.** One bullet per line of the revision's notes.
+  - **Band 1, right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in
+    a black row.
+  - **Band 2, left: Payment terms.** Fixed text:
+    - the 30% deposit amount, due on acceptance;
+    - the balance amount, due on completion;
+    - the payment reference, or "Payment details are sent when you accept";
+    - Australian dollars and GST;
+    - work outside the quote priced separately;
+    - "Our terms and conditions form part of this quote", when `termsIncluded`.
+
+    The deposit and balance always add up to the total exactly. There is no
+    staged-payment line.
+
+  - **Band 2, right: Bank transfer details.** Shown only when the server has
+    bank details set (see below). It lists account name, BSB, account number,
+    PayID if set, and the quote number as the highlighted payment reference.
+
+  Notes or terms taller than the space left continue line by line on the next
+  page.
+
+- **Accepting this quote:** a thank-you, then "If you'd like to go ahead, please
+  reply to this email (or text the issuer's phone) and mention Quote …", then
+  how the deposit is paid. Then the valid-until date, and Name, Signature and
+  Date lines.
+- **Footer, every page:** the business name, ABN, phone, email and address on
+  one line (it wraps if long), the page number, and a short "Ref" made of the
+  last 12 characters of the revision fingerprint. The full fingerprint is in
+  the PDF's comments and document ID.
+
+A typical quote with a few lines fits on one page, with or without bank
+details. A test checks this. Long quotes continue on further pages, each with
+a compact header and the table header repeated.
+
+## Bank details (server settings)
+
+The repository is public, so bank details are never in the code. They are
+environment variables on the Convex deployment that renders the PDF:
+
+```sh
+npx convex env set JARVIS_QUOTE_BANK_ACCOUNT_NAME "<account name>"
+npx convex env set JARVIS_QUOTE_BANK_BSB "<123-456>"
+npx convex env set JARVIS_QUOTE_BANK_ACCOUNT_NUMBER "<account number>"
+npx convex env set JARVIS_QUOTE_PAYID "<PayID, optional>"
+```
+
+- **None set:** the quote prints no bank details.
+- **Name, BSB and account number all set:** they are printed.
+- **Only some of them set:** finalize fails with
+  `quote-pdf-payment-config-incomplete`. A half-configured server never prints
+  partial bank details.
+- **Malformed values** fail with `quote-pdf-payment-invalid`. Examples: a BSB
+  that is not six digits, or an account number with letters.
+
+The details are printed only into the stored PDF bytes. No separate record of
+them is stored or backed up. Changing them affects quotes finalized afterwards,
+not stored PDFs.
+
+## Not yet done
+
+- **Logo.** There is no logo slot yet, because the owner's logo is still being
+  designed. Once it is final, embed it as an image in the header, left of the
+  business name.
+- **Validity.** "Valid 30 days" is not filled in automatically. Set
+  `validUntil` on the revision before finalizing, or the quote shows no
+  valid-until date.
+- **Date.** The date is taken from the finalize time in UTC. A quote finalized
+  before 10 or 11 am in Victoria shows the previous day.
+
+PDFs already stored for earlier finalized quotes are kept as they were. Only
+quotes finalized after this change use the new layout.

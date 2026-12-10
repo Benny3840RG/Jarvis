@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   QuotePdfError,
+  quoteDepositSplit,
+  quotePaymentDetailsFromEnv,
   renderFinalizedQuotePdf,
   type QuotePdfRenderInput,
 } from "../src/quotes/quotePdfRenderer.js";
@@ -69,6 +71,17 @@ function input(revisionOverrides: Partial<QuoteSnapshot["revision"]> = {}): Quot
     },
     generatedAt: "2026-07-28T08:00:00.000Z",
   };
+}
+
+/** Decodes every hex text string drawn in the PDF, in drawing order. */
+function drawnText(pdf: string): string[] {
+  return [...pdf.matchAll(/<([0-9A-F]+)> Tj/g)].map((match) =>
+    Buffer.from(match[1]!, "hex").toString("latin1"),
+  );
+}
+
+function separatorCount(pdf: string): number {
+  return (pdf.match(/0\.12 w 48\.00 (\d+\.\d+) m 547\.00 \1 l S/g) ?? []).length;
 }
 
 function expectCode(action: () => unknown, code: string): void {
@@ -158,12 +171,60 @@ describe("renderFinalizedQuotePdf", () => {
     }
   });
 
+  it("continues very long notes onto new pages instead of drawing into the footer", () => {
+    const notes = Array.from({ length: 220 }, (_, index) => `N${index + 1}`).join("\n");
+    assert.ok(notes.length <= 2_000);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input({ notes })).bytes).toString("latin1");
+    const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const footerY = Math.max(
+      ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+    );
+    const noteYs = placed.filter((item) => /^N\d+$/.test(item.text)).map((item) => item.y);
+    assert.equal(noteYs.length, 220);
+    assert.ok(Math.min(...noteYs) > footerY + 12, `Note drawn at y=${Math.min(...noteYs)}.`);
+    assert.ok(Number(/\/Count (\d+)/.exec(pdf)?.[1] ?? "0") >= 3);
+    const joined = drawnText(pdf).join("\n");
+    assert.match(joined, /PAYMENT TERMS/);
+    assert.match(joined, /ACCEPTING THIS QUOTE/);
+  });
+
+  it("continues an oversized client panel onto the next page instead of into the footer", () => {
+    const longInput = input();
+    longInput.client.addressLines = Array.from({ length: 8 }, (_, index) =>
+      `A${index + 1} ${"WWWWWWW ".repeat(19)}`.slice(0, 160),
+    );
+    const pdf = Buffer.from(renderFinalizedQuotePdf(longInput).bytes).toString("latin1");
+    const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const footerY = Math.max(
+      ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+    );
+    const addressYs = placed.filter((item) => /^(A\d+ )?W{7}/.test(item.text)).map((i) => i.y);
+    assert.ok(addressYs.length > 40, `Only ${addressYs.length} address lines drawn.`);
+    assert.ok(
+      Math.min(...addressYs) > footerY + 12,
+      `Address drawn at y=${Math.min(...addressYs)}.`,
+    );
+    for (let index = 1; index <= 8; index += 1) {
+      assert.ok(
+        placed.some((item) => item.text.startsWith(`A${index} `)),
+        `A${index} missing.`,
+      );
+    }
+  });
+
   it("keeps row separators clear of following text ascenders", () => {
     const artifact = renderFinalizedQuotePdf(input());
     const pdf = Buffer.from(artifact.bytes).toString("latin1");
-    const textBaselines = [...pdf.matchAll(/\/F1 9\.00 Tf 1 0 0 1 48\.00 (\d+\.\d+) Tm/g)].map(
+    const textBaselines = [...pdf.matchAll(/\/F1 9\.00 Tf 1 0 0 1 \d+\.\d+ (\d+\.\d+) Tm/g)].map(
       (match) => Number(match[1]),
     );
+    assert.ok(separatorCount(pdf) >= 2, "Expected row separators to be drawn.");
     const separatorHeights = [...pdf.matchAll(/0\.12 w 48\.00 (\d+\.\d+) m 547\.00 \1 l S/g)].map(
       (match) => Number(match[1]),
     );
@@ -175,5 +236,329 @@ describe("renderFinalizedQuotePdf", () => {
         `A row separator intersects text at baseline ${baseline}.`,
       );
     }
+  });
+
+  it("lays the quote out in the owner's branded quote style", () => {
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1");
+    const text = drawnText(pdf);
+
+    // Header: business name, contact details, document title and dates.
+    for (const expected of [
+      "The Beez Treez",
+      "ABN 12 345 678 901",
+      "0400 000 000",
+      "quotes@example.com",
+      "QUOTE",
+      "Q-2026-001",
+      "28 July 2026",
+      "28 August 2026",
+      "PREPARED FOR",
+      "Fiona Dabas",
+    ]) {
+      assert.ok(
+        text.some((value) => value.includes(expected)),
+        `Expected "${expected}" in the PDF text.`,
+      );
+    }
+    // Lines are priced ex GST; the GST-inclusive total is the headline figure.
+    for (const expected of [
+      "UNIT PRICE (EX GST)",
+      "AMOUNT (EX GST)",
+      "Subtotal (ex GST)",
+      "GST (10%)",
+      "TOTAL (INC GST)",
+      "$1,397.00",
+    ]) {
+      assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
+    }
+    // Owner decisions, 7 Dec 2026: 30% deposit with the amounts worked out, no
+    // staged-payment line, numbered acceptance steps, terms line.
+    const joined = text.join(" ");
+    // Owner feedback, 7 Dec 2026: clearer acceptance, a detailed deposit, no staged payments.
+    assert.match(joined, /PAYMENT TERMS/);
+    assert.match(joined, /A 30% deposit of \$419\.10 is due on acceptance\./);
+    assert.match(joined, /The balance of \$977\.90 is due on completion of the works\./);
+    assert.match(joined, /Payment details are sent when you accept\./);
+    assert.doesNotMatch(joined, /stages/);
+    // Owner feedback, 10 Dec 2026: the acceptance wording read as rude and demanding.
+    assert.match(joined, /ACCEPTING THIS QUOTE/);
+    assert.match(joined, /Thank you for the opportunity to quote on this work\./);
+    assert.match(
+      joined,
+      /If you'd like to go ahead, please reply to this email or text 0400 000 000 and mention Quote Q-2026-001\./,
+    );
+    assert.match(joined, /We'll then send you the details for paying the deposit\./);
+    assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
+    assert.match(joined, /This quote is valid until 28 August 2026\./);
+    for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
+    assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
+    assert.match(joined, /Our terms and conditions form part of this quote\./);
+    // The issuer's contact details are in the footer of every page.
+    assert.match(
+      joined,
+      /The Beez Treez Property Solutions \| ABN 12 345 678 901 \| Ph 0400 000 000/,
+    );
+    // Brand colours: black header band and orange accents.
+    assert.match(pdf, /0\.067 0\.067 0\.067 rg/);
+    assert.match(pdf, /0\.937 0\.490 0\.102 rg/);
+    // No bank details are printed on a quote.
+    assert.doesNotMatch(joined, /BSB|Account (number|no)/i);
+  });
+
+  it("right-aligns money columns on a shared right edge", () => {
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1");
+    const rightEdges = new Set<string>();
+    for (const amount of ["$850.00", "$420.00"]) {
+      const hex = Buffer.from(amount, "latin1").toString("hex").toUpperCase();
+      const matches = [
+        ...pdf.matchAll(
+          new RegExp(`/F2 9\\.00 Tf 1 0 0 1 (\\d+\\.\\d+) \\d+\\.\\d+ Tm <${hex}> Tj`, "g"),
+        ),
+      ];
+      assert.equal(matches.length, 1, `Expected one bold amount ${amount}.`);
+      // Helvetica-Bold: "$" and digits are 556/1000 em, "." and "," 278/1000 em.
+      const width = (7 * 556 + 278) * 0.009;
+      rightEdges.add((Number(matches[0]![1]) + width).toFixed(1));
+    }
+    assert.equal(rightEdges.size, 1, `Amounts end at different x: ${[...rightEdges].join(", ")}`);
+  });
+
+  it("omits the payment and acceptance owner phone line when no phone is known", () => {
+    const withoutPhone = input();
+    delete withoutPhone.issuer.phone;
+    const joined = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
+    ).join(" ");
+    assert.match(joined, /please reply to this email and mention Quote Q-2026-001\./);
+    assert.doesNotMatch(joined, /or text/);
+  });
+
+  it("renders multi-line notes as separate lines and still rejects other control characters", () => {
+    const pdf = Buffer.from(
+      renderFinalizedQuotePdf(input({ notes: "Scope: cut back hedge.\r\nExcludes: stumps." }))
+        .bytes,
+    ).toString("latin1");
+    const text = drawnText(pdf);
+    assert.ok(text.includes("Scope: cut back hedge."));
+    assert.ok(text.includes("Excludes: stumps."));
+    expectCode(
+      () => renderFinalizedQuotePdf(input({ notes: "Tab\there" })),
+      "quote-pdf-content-invalid",
+    );
+  });
+
+  it("measures non-ASCII WinAnsi characters conservatively so wrapped lines stay in their column", () => {
+    const description = "\u2014".repeat(60);
+    const pdf = Buffer.from(
+      renderFinalizedQuotePdf(
+        input({
+          lineItems: [{ description, quantity: 1, unitPrice: 100 }],
+          subtotal: 100,
+          taxRate: 0.1,
+          tax: 10,
+          total: 110,
+        }),
+      ).bytes,
+    ).toString("latin1");
+    const dashLines = drawnText(pdf).filter((value) => /^\x97+$/.test(value));
+    assert.equal(dashLines.join("").length, 60);
+    // Helvetica's em dash is 1000/1000 em: at 9 pt the 240 pt column holds 26.
+    for (const line of dashLines) assert.ok(line.length <= 26, `Line of ${line.length} em dashes.`);
+  });
+
+  it("never truncates long issuer, client, contact or quote-number text", () => {
+    const words = (prefix: string, count: number): string =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`).join(" ");
+    const longQuote = input({
+      lineItems: Array.from({ length: 60 }, (_, index) => ({
+        description: `Line ${index + 1}`,
+        quantity: 1,
+        unitPrice: 10,
+      })),
+      subtotal: 600,
+      taxRate: 0.1,
+      tax: 60,
+      total: 660,
+    });
+    longQuote.issuer.name = words("Issuer", 15).slice(0, 120);
+    longQuote.issuer.email = `${"e".repeat(90)}@example.com`;
+    longQuote.client.name = words("Client", 15).slice(0, 120);
+    longQuote.client.addressLines = [words("Street", 22).slice(0, 160)];
+    longQuote.snapshot.aggregate.number = words("N", 30).slice(0, 120);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(longQuote).bytes).toString("latin1");
+    const pageCount = Number(/\/Count (\d+)/.exec(pdf)?.[1] ?? "0");
+    const joined = drawnText(pdf).join(" ");
+    assert.ok(pageCount >= 2);
+
+    const tokens = (value: string): string[] => value.split(" ").filter(Boolean);
+    for (const token of tokens(longQuote.issuer.name)) {
+      const count = joined.split(" ").filter((word) => word === token).length;
+      assert.ok(
+        count >= pageCount,
+        `Issuer token ${token} drawn ${count} times on ${pageCount} pages.`,
+      );
+    }
+    const joinedWords = new Set(joined.split(" "));
+    for (const token of [
+      ...tokens(longQuote.client.name),
+      ...tokens(longQuote.client.addressLines[0]!),
+      ...tokens(longQuote.snapshot.aggregate.number),
+    ]) {
+      assert.ok(joinedWords.has(token), `Expected ${token} in the PDF text.`);
+    }
+    assert.ok(joined.replace(/ /g, "").includes(longQuote.issuer.email.replace(/ /g, "")));
+  });
+
+  it("keeps every drawn line on the page when issuer contact details are at their limits", () => {
+    const words = (prefix: string, count: number): string =>
+      Array.from({ length: count }, (_, index) => `${prefix}${index}`).join(" ");
+    const crowded = input();
+    crowded.issuer.addressLines = Array.from({ length: 8 }, (_, line) =>
+      words(`A${line}w`, 40).slice(0, 160),
+    );
+    crowded.issuer.email = `${"m".repeat(300)}@example.com`;
+    crowded.issuer.name = "W".repeat(120);
+    const pdf = Buffer.from(renderFinalizedQuotePdf(crowded).bytes).toString("latin1");
+    const baselines = [...pdf.matchAll(/Tf 1 0 0 1 (-?\d+\.\d+) (-?\d+\.\d+) Tm/g)].map(
+      (match) => ({
+        x: Number(match[1]),
+        y: Number(match[2]),
+      }),
+    );
+    for (const { x, y } of baselines) {
+      assert.ok(y >= 8 && y <= 834, `Text drawn off the page at y=${y}.`);
+      assert.ok(x >= 0 && x <= 595, `Text drawn off the page at x=${x}.`);
+    }
+    const joined = new Set(drawnText(pdf).join(" ").split(" "));
+    for (const address of crowded.issuer.addressLines) {
+      for (const token of address.split(" ").filter(Boolean)) {
+        assert.ok(joined.has(token), `Expected issuer address token ${token}.`);
+      }
+    }
+    assert.match(drawnText(pdf).join(" "), /TOTAL \(INC GST\)/);
+  });
+
+  it("prints bank transfer details with the quote number as the payment reference", () => {
+    const withBank = {
+      ...input(),
+      payment: {
+        accountName: "Example Trading",
+        bsb: "123-456",
+        accountNumber: "98765432",
+        payId: "0400 000 000",
+      },
+    };
+    const text = drawnText(Buffer.from(renderFinalizedQuotePdf(withBank).bytes).toString("latin1"));
+    const joined = text.join(" ");
+    for (const expected of [
+      "BANK TRANSFER DETAILS",
+      "Account name",
+      "Example Trading",
+      "BSB",
+      "123-456",
+      "Account number",
+      "98765432",
+      "PayID",
+      "Payment reference",
+      "Quote Q-2026-001",
+    ]) {
+      assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
+    }
+    assert.match(joined, /The 30% deposit can then be paid using the bank details above\./);
+    assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
+    assert.doesNotMatch(joined, /Payment details are sent/);
+  });
+
+  it("rejects malformed bank details instead of printing them", () => {
+    for (const payment of [
+      { accountName: "Example", bsb: "12-3456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "98AB" },
+      { accountName: "", bsb: "123-456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "1   " },
+      { accountName: "Example", bsb: "123-456", accountNumber: "12 3" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "1234 " },
+      { accountName: "Exa\u0001mple", bsb: "123-456", accountNumber: "98765432" },
+      { accountName: "Example", bsb: "123-456", accountNumber: "98765432", payId: "0400\u2603" },
+    ]) {
+      expectCode(
+        () => renderFinalizedQuotePdf({ ...input(), payment }),
+        "quote-pdf-payment-invalid",
+      );
+    }
+  });
+
+  it("accepts account numbers with formatting spaces between digits", () => {
+    for (const accountNumber of ["1234", "1255 3206", "12 345 678", "1234567890123456789"]) {
+      const pdf = renderFinalizedQuotePdf({
+        ...input(),
+        payment: { accountName: "Example", bsb: "123-456", accountNumber },
+      });
+      assert.ok(pdf.bytes.length > 0, accountNumber);
+    }
+  });
+
+  it("splits the total into a deposit and a balance that add up exactly", () => {
+    assert.deepEqual(quoteDepositSplit(1_397), { deposit: 419.1, balance: 977.9 });
+    assert.deepEqual(quoteDepositSplit(882), { deposit: 264.6, balance: 617.4 });
+    for (const total of [0, 0.01, 0.05, 99.99, 1_234.57, 33_333.33]) {
+      const { deposit, balance } = quoteDepositSplit(total);
+      assert.equal(
+        Math.round((deposit + balance) * 100),
+        Math.round(total * 100),
+        `total ${total}`,
+      );
+    }
+  });
+
+  it("reads bank details from server settings, all or nothing", () => {
+    assert.equal(quotePaymentDetailsFromEnv({}), undefined);
+    assert.deepEqual(
+      quotePaymentDetailsFromEnv({
+        JARVIS_QUOTE_BANK_ACCOUNT_NAME: " Example Trading ",
+        JARVIS_QUOTE_BANK_BSB: "123-456",
+        JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "98765432",
+      }),
+      { accountName: "Example Trading", bsb: "123-456", accountNumber: "98765432" },
+    );
+    assert.deepEqual(
+      quotePaymentDetailsFromEnv({
+        JARVIS_QUOTE_BANK_ACCOUNT_NAME: "Example Trading",
+        JARVIS_QUOTE_BANK_BSB: "123-456",
+        JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "98765432",
+        JARVIS_QUOTE_PAYID: "0400 000 000",
+      })?.payId,
+      "0400 000 000",
+    );
+    for (const partial of [
+      { JARVIS_QUOTE_BANK_BSB: "123-456" },
+      { JARVIS_QUOTE_PAYID: "0400 000 000" },
+      { JARVIS_QUOTE_BANK_ACCOUNT_NAME: "Example", JARVIS_QUOTE_BANK_ACCOUNT_NUMBER: "1234" },
+    ]) {
+      expectCode(() => quotePaymentDetailsFromEnv(partial), "quote-pdf-payment-config-incomplete");
+    }
+  });
+
+  it("fits a typical two-line quote on one page, with or without bank details", () => {
+    const pageCount = (value: QuotePdfRenderInput): number =>
+      Number(
+        /\/Count (\d+)/.exec(
+          Buffer.from(renderFinalizedQuotePdf(value).bytes).toString("latin1"),
+        )?.[1],
+      );
+    const notes =
+      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove all green waste.\nExcludes: stump and root removal.";
+    assert.equal(pageCount(input({ notes })), 1);
+    assert.equal(
+      pageCount({
+        ...input({ notes }),
+        payment: {
+          accountName: "Example",
+          bsb: "123-456",
+          accountNumber: "98765432",
+          payId: "0400 000 000",
+        },
+      }),
+      1,
+    );
   });
 });
