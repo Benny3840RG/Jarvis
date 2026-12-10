@@ -17,14 +17,13 @@ and poorly written".
   (shown only from revision 2).
 - **Prepared for / Address:** a light panel with the client's name, email and
   phone on the left, and the client's address on the right.
+- **Quote notes** (owner feedback, 10 Dec 2026: before the pricing): one
+  full-width bullet per line of the revision's notes. Omitted when there are no
+  notes.
 - **Line items:** a numbered table priced ex GST, with QTY, UNIT PRICE (EX GST)
   and AMOUNT (EX GST) columns.
-- **Below the table, two bands** (owner feedback, 10 Dec 2026: the single
-  crowded band became two):
-  - **Band 1, left: Quote notes.** One bullet per line of the revision's notes.
-  - **Band 1, right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in
-    a black row.
-  - **Band 2, left: Payment terms.** Fixed text:
+- **Below the table, two columns:**
+  - **Left: Payment terms.** Fixed text:
     - the 30% deposit amount, due on acceptance;
     - the balance amount, due on completion;
     - the payment reference, or "Payment details are sent when you accept";
@@ -35,17 +34,21 @@ and poorly written".
     The deposit and balance always add up to the total exactly. There is no
     staged-payment line.
 
-  - **Band 2, right: Bank transfer details.** Shown only when the server has
-    bank details set (see below). It lists account name, BSB, account number,
-    PayID if set, and the quote number as the highlighted payment reference.
+  - **Left, below the terms: Accepting this quote.** A thank-you, then "If
+    you'd like to go ahead, please reply to this email (or text the issuer's
+    phone) and mention Quote …", then how the deposit is paid, then the
+    valid-until date. There are no signature lines (owner decision, 10 Dec
+    2026): customers accept by replying.
+  - **Right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in a black
+    row.
+  - **Right, below the totals: Bank transfer details.** Shown only when the
+    server has bank details set (see below). It lists account name, BSB,
+    account number, PayID if set, and the quote number as the highlighted
+    payment reference.
 
   Notes or terms taller than the space left continue line by line on the next
   page.
 
-- **Accepting this quote:** a thank-you, then "If you'd like to go ahead, please
-  reply to this email (or text the issuer's phone) and mention Quote …", then
-  how the deposit is paid. Then the valid-until date, and Name, Signature and
-  Date lines.
 - **Footer, every page:** the business name, ABN, phone, email and address on
   one line (it wraps if long), the page number, and a short "Ref" made of the
   last 12 characters of the revision fingerprint. The full fingerprint is in

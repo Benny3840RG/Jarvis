@@ -290,7 +290,11 @@ describe("renderFinalizedQuotePdf", () => {
     assert.match(joined, /We'll then send you the details for paying the deposit\./);
     assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
     assert.match(joined, /This quote is valid until 28 August 2026\./);
-    for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
+    // Owner decision, 10 Dec 2026: no signature lines; acceptance is by reply.
+    for (const label of ["Name", "Signature", "Date"]) assert.ok(!text.includes(label));
+    // Owner feedback, 10 Dec 2026: quote notes come before the pricing table.
+    assert.ok(text.indexOf("QUOTE NOTES") < text.indexOf("DESCRIPTION"));
+    assert.ok(text.indexOf("PAYMENT TERMS") < text.indexOf("ACCEPTING THIS QUOTE"));
     assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
     assert.match(joined, /Our terms and conditions form part of this quote\./);
     // The issuer's contact details are in the footer of every page.
@@ -464,7 +468,7 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    assert.match(joined, /The 30% deposit can then be paid using the bank details above\./);
+    assert.match(joined, /The 30% deposit can then be paid using the bank details on this quote\./);
     assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
     assert.doesNotMatch(joined, /Payment details are sent/);
   });
@@ -546,7 +550,7 @@ describe("renderFinalizedQuotePdf", () => {
         )?.[1],
       );
     const notes =
-      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove all green waste.\nExcludes: stump and root removal.";
+      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove overhanging branches; remove all green waste; leave the area clean.\nExcludes: stump and root removal, and pruning of other vegetation.";
     assert.equal(pageCount(input({ notes })), 1);
     assert.equal(
       pageCount({
