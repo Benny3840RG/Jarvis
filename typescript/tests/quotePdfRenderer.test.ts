@@ -188,7 +188,7 @@ describe("renderFinalizedQuotePdf", () => {
     assert.ok(Number(/\/Count (\d+)/.exec(pdf)?.[1] ?? "0") >= 3);
     const joined = drawnText(pdf).join("\n");
     assert.match(joined, /PAYMENT TERMS/);
-    assert.match(joined, /HOW TO ACCEPT/);
+    assert.match(joined, /ACCEPTING THIS QUOTE/);
   });
 
   it("keeps row separators clear of following text ascenders", () => {
@@ -253,11 +253,15 @@ describe("renderFinalizedQuotePdf", () => {
     assert.match(joined, /The balance of \$977\.90 is due on completion of the works\./);
     assert.match(joined, /Payment details are sent when you accept\./);
     assert.doesNotMatch(joined, /stages/);
-    assert.match(joined, /HOW TO ACCEPT/);
+    // Owner feedback, 10 Dec 2026: the acceptance wording read as rude and demanding.
+    assert.match(joined, /ACCEPTING THIS QUOTE/);
+    assert.match(joined, /Thank you for the opportunity to quote on this work\./);
     assert.match(
       joined,
-      /Reply to this email or text 0400 000 000 with "I accept Quote Q-2026-001", then pay the deposit\./,
+      /If you'd like to go ahead, please reply to this email or text 0400 000 000 and mention Quote Q-2026-001\./,
     );
+    assert.match(joined, /We'll then send you the details for paying the deposit\./);
+    assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
     assert.match(joined, /This quote is valid until 28 August 2026\./);
     for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
     assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
@@ -298,10 +302,7 @@ describe("renderFinalizedQuotePdf", () => {
     const joined = drawnText(
       Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
     ).join(" ");
-    assert.match(
-      joined,
-      /Reply to this email with "I accept Quote Q-2026-001", then pay the deposit\./,
-    );
+    assert.match(joined, /please reply to this email and mention Quote Q-2026-001\./);
     assert.doesNotMatch(joined, /or text/);
   });
 
@@ -436,7 +437,7 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    assert.match(joined, /then pay the deposit using the bank details above\./);
+    assert.match(joined, /The 30% deposit can then be paid using the bank details above\./);
     assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
     assert.doesNotMatch(joined, /Payment details are sent/);
   });

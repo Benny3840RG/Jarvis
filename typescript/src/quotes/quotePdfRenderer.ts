@@ -664,28 +664,98 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     y -= rowHeight;
     drawLine(page, LEFT, y, RIGHT, y);
   });
-  y -= 24;
+  y -= 28;
 
-  // Two columns: notes and payment terms on the left; totals and bank details on the right.
+  // Below the table, two bands with room to breathe (owner feedback, 10 Dec 2026):
+  // quote notes beside the totals, then payment terms beside the bank details.
   const leftWidth = 258;
   const rightX = LEFT + leftWidth + 22;
   const rightWidth = RIGHT - rightX;
+  const BULLET_LINE = 13;
+  const BAND_GAP = 24;
   type Section = { label: string; bullets: string[][] };
-  const sections: Section[] = [];
+  const bullets = (lines: string[]): string[][] =>
+    lines.map((line) => wrap(line, leftWidth - 12, 9));
+  const sectionHeight = (section: Section): number =>
+    22 + section.bullets.reduce((sum, bullet) => sum + bullet.length * BULLET_LINE + 5, 0);
+
+  /**
+   * Draws one band: a fixed-height box on the right, and on the left sections that
+   * continue line by line onto new pages when they are taller than the space left.
+   */
+  const band = (
+    sections: Section[],
+    rightHeight: number,
+    drawRightColumn: (top: number) => void,
+  ): void => {
+    const leftHeight = sections.reduce(
+      (sum, section, index) => sum + sectionHeight(section) + (index > 0 ? 18 : 0),
+      0,
+    );
+    // Start on a new page only if the band would fit there.
+    ensure(Math.max(rightHeight, Math.min(leftHeight, y - contentBottom + 1)));
+    const top = y;
+    const bandPage = page;
+    drawRightColumn(top);
+    let leftY = top - 6;
+    const roomFor = (height: number): void => {
+      if (leftY - height >= contentBottom) return;
+      startPage();
+      leftY = y - 6;
+    };
+    sections.forEach((section, sectionIndex) => {
+      if (sectionIndex > 0) leftY -= 18;
+      // A label never ends a page on its own.
+      roomFor(22 + BULLET_LINE);
+      drawLabel(page, section.label, LEFT, leftY);
+      leftY -= 22;
+      for (const bullet of section.bullets) {
+        bullet.forEach((line, index) => {
+          roomFor(BULLET_LINE);
+          if (index === 0) fillRect(page, LEFT + 1, leftY + 2.5, 3, 3, INK);
+          drawText(page, line, LEFT + 12, leftY, 9);
+          leftY -= BULLET_LINE;
+        });
+        leftY -= 5;
+      }
+    });
+    const leftBottom = leftY + 6;
+    y = (page === bandPage ? Math.min(leftBottom, top - rightHeight) : leftBottom) - BAND_GAP;
+  };
+
+  // Band 1: quote notes and totals.
   const noteLines = (revision.notes ?? "")
     .split(/\r?\n/u)
     .map((line) => line.trim().replace(/^[-•*]\s*/u, ""))
     .filter(Boolean);
-  if (noteLines.length > 0) {
-    sections.push({
-      label: "QUOTE NOTES",
-      bullets: noteLines.map((line) => wrap(line, leftWidth - 12, 9)),
-    });
-  }
+  const totalsHeight = 26 * 2 + 36;
+  band(
+    noteLines.length > 0 ? [{ label: "QUOTE NOTES", bullets: bullets(noteLines) }] : [],
+    totalsHeight,
+    (top) => {
+      strokeRect(page, rightX, top - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
+      [
+        ["Subtotal (ex GST)", money(revision.subtotal)],
+        [`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax)],
+      ].forEach(([label, value], index) => {
+        const rowY = top - 17 - index * 26;
+        drawText(page, label!, rightX + 14, rowY, 9, "F1", MUTED);
+        drawRight(page, value!, RIGHT - 14, rowY, 9, "F2");
+        if (index === 0) drawLine(page, rightX, top - 26, RIGHT, top - 26);
+      });
+      const totalTop = top - 52;
+      fillRect(page, rightX, totalTop - 36, rightWidth, 36, INK);
+      fillRect(page, rightX, totalTop - 36, 3, 36, ORANGE);
+      drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", WHITE, 1.1);
+      drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", WHITE);
+    },
+  );
+
+  // Band 2: payment terms and bank transfer details.
   // Owner decisions, 7 Dec 2026: 30% deposit, balance on completion, no staged payments.
-  sections.push({
+  const terms: Section = {
     label: "PAYMENT TERMS",
-    bullets: [
+    bullets: bullets([
       `A 30% deposit of ${money(deposit)} is due on acceptance.`,
       `The balance of ${money(balance)} is due on completion of the works.`,
       input.payment
@@ -694,14 +764,8 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       "Prices are in Australian dollars and include GST where shown.",
       "Any work outside this quote is priced separately before it starts.",
       ...(revision.termsIncluded ? ["Our terms and conditions form part of this quote."] : []),
-    ].map((line) => wrap(line, leftWidth - 12, 9)),
-  });
-  const leftHeight = sections.reduce(
-    (sum, section) =>
-      sum + 20 + section.bullets.reduce((lines, bullet) => lines + bullet.length * 12 + 4, 0) + 12,
-    0,
-  );
-
+    ]),
+  };
   type Row = { label: string; value: string };
   const bankRows: Row[] = input.payment
     ? [
@@ -714,41 +778,15 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     : [];
   const valueWidth = (row: Row): number => rightWidth - 28 - textWidth(row.label, 8, "F2") - 12;
   const bankLines = bankRows.map((row) => wrap(row.value, valueWidth(row), 9, "F2"));
-  const totalsHeight = 24 * 2 + 32;
   const bankHeight = input.payment
-    ? 34 + bankLines.reduce((sum, lines) => sum + lines.length * 11 + 10, 0) + 4
+    ? 34 + bankLines.reduce((sum, lines) => sum + lines.length * 11 + 9, 0) + 4
     : 0;
-  const rightHeight = totalsHeight + (input.payment ? 16 + bankHeight : 0);
-  // Start the block on a new page only if it would fit there; a left column taller than a
-  // page (very long notes) continues line by line onto continuation pages below.
-  ensure(Math.max(rightHeight, Math.min(leftHeight, y - contentBottom + 1)));
-  const blockTop = y;
-  const blockPage = page;
-
-  // Totals.
-  strokeRect(page, rightX, blockTop - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
-  [
-    ["Subtotal (ex GST)", money(revision.subtotal)],
-    [`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax)],
-  ].forEach(([label, value], index) => {
-    const rowY = blockTop - 16 - index * 24;
-    drawText(page, label!, rightX + 14, rowY, 9, "F1", MUTED);
-    drawRight(page, value!, RIGHT - 14, rowY, 9, "F2");
-    if (index === 0) drawLine(page, rightX, blockTop - 24, RIGHT, blockTop - 24);
-  });
-  const totalTop = blockTop - 48;
-  fillRect(page, rightX, totalTop - 32, rightWidth, 32, INK);
-  fillRect(page, rightX, totalTop - 32, 3, 32, ORANGE);
-  drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 20, 8.5, "F2", WHITE, 1.1);
-  drawRight(page, money(revision.total), RIGHT - 14, totalTop - 21, 15, "F2", WHITE);
-
-  // Bank transfer details.
-  if (input.payment) {
-    const top = totalTop - 32 - 16;
+  band([terms], bankHeight, (top) => {
+    if (!input.payment) return;
     strokeRect(page, rightX, top - bankHeight, rightWidth, bankHeight, RULE, 0.5);
     fillRect(page, rightX, top - 2, rightWidth, 2, ORANGE);
     drawLabel(page, "BANK TRANSFER DETAILS", rightX + 14, top - 19);
-    let rowY = top - 40;
+    let rowY = top - 39;
     bankRows.forEach((row, index) => {
       const lines = bankLines[index]!;
       const isReference = index === bankRows.length - 1;
@@ -773,64 +811,40 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       lines.forEach((line, lineIndex) =>
         drawRight(page, line, valueRight, rowY - lineIndex * 11, 9, "F2"),
       );
-      rowY -= lines.length * 11 + 10;
+      rowY -= lines.length * 11 + 9;
     });
-  }
+  });
 
-  // Left column. Each line checks the space left; a label never ends a page on its own.
-  let leftY = blockTop - 6;
-  const roomFor = (height: number): void => {
-    if (leftY - height >= contentBottom) return;
-    startPage();
-    leftY = y - 6;
-  };
-  for (const section of sections) {
-    roomFor(20 + 12);
-    drawLabel(page, section.label, LEFT, leftY);
-    leftY -= 20;
-    for (const bullet of section.bullets) {
-      bullet.forEach((line, index) => {
-        roomFor(12);
-        if (index === 0) fillRect(page, LEFT + 1, leftY + 2.5, 3, 3, INK);
-        drawText(page, line, LEFT + 12, leftY, 9);
-        leftY -= 12;
-      });
-      leftY -= 4;
-    }
-    leftY -= 12;
-  }
-  y = page === blockPage ? Math.min(leftY + 6, blockTop - rightHeight) - 20 : leftY + 6 - 20;
-
-  // How to accept: one instruction, the validity date, and signature lines.
+  // Accepting the quote: an invitation, not an order (owner feedback, 10 Dec 2026).
   const acceptText = wrap(
-    `Reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} with "I accept ${reference}", then pay the deposit${input.payment ? " using the bank details above" : ""}.`,
-    WIDTH - 34,
+    `Thank you for the opportunity to quote on this work. If you'd like to go ahead, please reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and mention ${reference}. ${input.payment ? "The 30% deposit can then be paid using the bank details above." : "We'll then send you the details for paying the deposit."}`,
+    WIDTH - 40,
     9.5,
   );
   const validity = revision.validUntil
-    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, WIDTH - 34, 9.5, "F2")
+    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, WIDTH - 40, 9.5, "F2")
     : [];
   const acceptHeight =
-    40 + acceptText.length * 13 + validity.length * 13 + (validity.length ? 4 : 0) + 50;
+    38 + acceptText.length * 14 + (validity.length ? 6 + validity.length * 14 : 0) + 42;
   ensure(acceptHeight + 4);
   const acceptTop = y;
   fillRect(page, LEFT, acceptTop - acceptHeight, WIDTH, acceptHeight, PANEL);
   fillRect(page, LEFT, acceptTop - acceptHeight, 3, acceptHeight, ORANGE);
-  drawLabel(page, "HOW TO ACCEPT", LEFT + 17, acceptTop - 20);
-  let acceptY = acceptTop - 40;
+  drawLabel(page, "ACCEPTING THIS QUOTE", LEFT + 20, acceptTop - 19);
+  let acceptY = acceptTop - 38;
   for (const line of acceptText) {
-    drawText(page, line, LEFT + 17, acceptY, 9.5);
-    acceptY -= 13;
+    drawText(page, line, LEFT + 20, acceptY, 9.5);
+    acceptY -= 14;
   }
-  if (validity.length > 0) acceptY -= 4;
+  if (validity.length > 0) acceptY -= 6;
   for (const line of validity) {
-    drawText(page, line, LEFT + 17, acceptY, 9.5, "F2");
-    acceptY -= 13;
+    drawText(page, line, LEFT + 20, acceptY, 9.5, "F2");
+    acceptY -= 14;
   }
-  const signY = acceptTop - acceptHeight + 24;
-  const column = (WIDTH - 34 - 32) / 3;
+  const signY = acceptTop - acceptHeight + 20;
+  const column = (WIDTH - 40 - 32) / 3;
   ["Name", "Signature", "Date"].forEach((label, index) => {
-    const x = LEFT + 17 + index * (column + 16);
+    const x = LEFT + 20 + index * (column + 16);
     drawLine(page, x, signY, x + column, signY, MUTED);
     drawText(page, label, x, signY - 11, 7.5, "F1", MUTED);
   });
