@@ -24,7 +24,7 @@ and poorly written".
   and AMOUNT (EX GST) columns.
 - **Below the table:**
   - **Payment terms** on the left, beside the **totals** (subtotal ex GST, GST,
-    and **TOTAL (INC GST)** in a black row). The terms are fixed text:
+    and **TOTAL (INC GST)** in an orange row with a black border). The terms are fixed text:
     - the 30% deposit amount, payable to accept the quote;
     - the balance amount, due on completion;
     - the payment reference, or "Payment details are sent when you accept";

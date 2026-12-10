@@ -835,10 +835,12 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       if (index === 0) drawLine(page, rightX, top - 26, RIGHT, top - 26);
     });
     const totalTop = top - 52;
-    fillRect(page, rightX, totalTop - 36, rightWidth, 36, INK);
-    fillRect(page, rightX, totalTop - 36, 3, 36, ORANGE);
-    drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", WHITE, 1.1);
-    drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", WHITE);
+    // Orange with a black border, in the page's accent colours (owner feedback, 10 Dec
+    // 2026). Black text: it reads better on orange than white does.
+    fillRect(page, rightX, totalTop - 36, rightWidth, 36, ORANGE);
+    strokeRect(page, rightX, totalTop - 36, rightWidth, 36, INK, 1);
+    drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", INK, 1.1);
+    drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", INK);
   };
   band([terms], totalsHeight, drawTotals);
 

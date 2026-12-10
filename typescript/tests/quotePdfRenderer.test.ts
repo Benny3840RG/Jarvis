@@ -569,6 +569,17 @@ describe("renderFinalizedQuotePdf", () => {
     assert.ok(yOf("BANK TRANSFER DETAILS") < yOf("TOTAL (INC GST)"));
   });
 
+  it("draws the total row in orange with a black border and black text", () => {
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1");
+    const hex = (text: string): string => Buffer.from(text, "latin1").toString("hex").toUpperCase();
+    // Owner feedback, 10 Dec 2026: the black total row did not flow with the page.
+    for (const text of ["TOTAL (INC GST)", "$1,397.00"]) {
+      assert.match(pdf, new RegExp(`BT 0\\.067 0\\.067 0\\.067 rg [^\\n]*<${hex(text)}> Tj`));
+    }
+    assert.match(pdf, /0\.937 0\.490 0\.102 rg [\d.]+ [\d.]+ [\d.]+ 36\.00 re f/);
+    assert.match(pdf, /0\.067 0\.067 0\.067 RG [\d.]+ w [\d.]+ [\d.]+ [\d.]+ 36\.00 re S/);
+  });
+
   it("splits the total into a deposit and a balance that add up exactly", () => {
     assert.deepEqual(quoteDepositSplit(1_397), { deposit: 419.1, balance: 977.9 });
     assert.deepEqual(quoteDepositSplit(882), { deposit: 264.6, balance: 617.4 });
