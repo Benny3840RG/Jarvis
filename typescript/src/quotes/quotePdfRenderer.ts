@@ -602,32 +602,44 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   ];
   const addressLines = (client.addressLines ?? []).flatMap((line) => wrap(line, half, 10, "F2"));
   const panelRows = Math.max(forLines.length, addressLines.length);
-  const panelHeight = 34 + panelRows * 13 + 6;
-  ensure(panelHeight);
-  const panelTop = y + 6;
-  fillRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, PANEL);
-  strokeRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, RULE, 0.5);
-  drawLabel(page, "PREPARED FOR", LEFT + 14, panelTop - 18);
-  forLines.forEach((line, index) =>
-    drawText(
-      page,
-      line.text,
-      LEFT + 14,
-      panelTop - 36 - index * 13,
-      line.size,
-      line.font,
-      line.font === "F2" ? INK : MUTED,
-    ),
-  );
-  if (addressLines.length > 0) {
-    const x = LEFT + 14 + half + 20;
-    drawLine(page, x - 10, panelTop - 12, x - 10, panelTop - panelHeight + 12, RULE);
-    drawLabel(page, "ADDRESS", x, panelTop - 18);
-    addressLines.forEach((line, index) =>
-      drawText(page, line, x, panelTop - 36 - index * 13, 10, "F2"),
-    );
+  // Draw as many rows as fit, then continue in a new panel on the next page: a very
+  // long name or address can be taller than a page.
+  let fromRow = 0;
+  let panelTop = y;
+  let panelHeight = 0;
+  while (fromRow < panelRows) {
+    const fit = (): number => Math.floor((y + 6 - 40 - contentBottom) / 13);
+    if (fit() < Math.min(panelRows - fromRow, 3)) startPage();
+    const rows = Math.min(panelRows - fromRow, Math.max(1, fit()));
+    panelHeight = 34 + rows * 13 + 6;
+    panelTop = y + 6;
+    fillRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, PANEL);
+    strokeRect(page, LEFT, panelTop - panelHeight, WIDTH, panelHeight, RULE, 0.5);
+    drawLabel(page, "PREPARED FOR", LEFT + 14, panelTop - 18);
+    forLines
+      .slice(fromRow, fromRow + rows)
+      .forEach((line, index) =>
+        drawText(
+          page,
+          line.text,
+          LEFT + 14,
+          panelTop - 36 - index * 13,
+          line.size,
+          line.font,
+          line.font === "F2" ? INK : MUTED,
+        ),
+      );
+    if (addressLines.length > 0) {
+      const x = LEFT + 14 + half + 20;
+      drawLine(page, x - 10, panelTop - 12, x - 10, panelTop - panelHeight + 12, RULE);
+      drawLabel(page, "ADDRESS", x, panelTop - 18);
+      addressLines
+        .slice(fromRow, fromRow + rows)
+        .forEach((line, index) => drawText(page, line, x, panelTop - 36 - index * 13, 10, "F2"));
+    }
+    fromRow += rows;
+    y = panelTop - panelHeight - 24;
   }
-  y = panelTop - panelHeight - 24;
 
   // Line items, priced ex GST.
   const tableHeader = (): void => {

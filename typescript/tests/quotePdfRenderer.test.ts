@@ -191,6 +191,33 @@ describe("renderFinalizedQuotePdf", () => {
     assert.match(joined, /ACCEPTING THIS QUOTE/);
   });
 
+  it("continues an oversized client panel onto the next page instead of into the footer", () => {
+    const longInput = input();
+    longInput.client.addressLines = Array.from({ length: 8 }, (_, index) =>
+      `A${index + 1} ${"WWWWWWW ".repeat(19)}`.slice(0, 160),
+    );
+    const pdf = Buffer.from(renderFinalizedQuotePdf(longInput).bytes).toString("latin1");
+    const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const footerY = Math.max(
+      ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+    );
+    const addressYs = placed.filter((item) => /^(A\d+ )?W{7}/.test(item.text)).map((i) => i.y);
+    assert.ok(addressYs.length > 40, `Only ${addressYs.length} address lines drawn.`);
+    assert.ok(
+      Math.min(...addressYs) > footerY + 12,
+      `Address drawn at y=${Math.min(...addressYs)}.`,
+    );
+    for (let index = 1; index <= 8; index += 1) {
+      assert.ok(
+        placed.some((item) => item.text.startsWith(`A${index} `)),
+        `A${index} missing.`,
+      );
+    }
+  });
+
   it("keeps row separators clear of following text ascenders", () => {
     const artifact = renderFinalizedQuotePdf(input());
     const pdf = Buffer.from(artifact.bytes).toString("latin1");
