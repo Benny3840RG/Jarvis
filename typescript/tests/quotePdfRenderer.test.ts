@@ -320,7 +320,8 @@ describe("renderFinalizedQuotePdf", () => {
     // Owner feedback, 10 Dec 2026: quote notes come before the pricing table.
     assert.ok(text.indexOf("QUOTE NOTES") < text.indexOf("DESCRIPTION"));
     assert.ok(text.indexOf("PAYMENT TERMS") < text.indexOf("ACCEPTING THIS QUOTE"));
-    assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
+    // Owner feedback, 10 Dec 2026: removed so the terms sit neatly beside the totals.
+    assert.doesNotMatch(joined, /Prices are in Australian dollars/);
     assert.match(joined, /Our terms and conditions form part of this quote\./);
     // The issuer's contact details are in the footer of every page.
     assert.match(
@@ -524,6 +525,23 @@ describe("renderFinalizedQuotePdf", () => {
       });
       assert.ok(pdf.bytes.length > 0, accountNumber);
     }
+  });
+
+  it("lines up the acceptance and bank transfer boxes side by side", () => {
+    const pdf = Buffer.from(
+      renderFinalizedQuotePdf({
+        ...input(),
+        payment: { accountName: "Example", bsb: "123-456", accountNumber: "98765432" },
+      }).bytes,
+    ).toString("latin1");
+    const yOf = (text: string): number => {
+      const hex = Buffer.from(text, "latin1").toString("hex").toUpperCase();
+      const match = new RegExp(` (-?[\\d.]+) Tm <${hex}> Tj`).exec(pdf);
+      assert.ok(match, `${text} not drawn`);
+      return Number(match[1]);
+    };
+    assert.equal(yOf("ACCEPTING THIS QUOTE"), yOf("BANK TRANSFER DETAILS"));
+    assert.ok(yOf("BANK TRANSFER DETAILS") < yOf("TOTAL (INC GST)"));
   });
 
   it("splits the total into a deposit and a balance that add up exactly", () => {

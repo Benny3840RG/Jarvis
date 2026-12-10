@@ -22,29 +22,28 @@ and poorly written".
   notes.
 - **Line items:** a numbered table priced ex GST, with QTY, UNIT PRICE (EX GST)
   and AMOUNT (EX GST) columns.
-- **Below the table, two columns:**
-  - **Left: Payment terms.** Fixed text:
+- **Below the table:**
+  - **Payment terms** on the left, beside the **totals** (subtotal ex GST, GST,
+    and **TOTAL (INC GST)** in a black row). The terms are fixed text:
     - the 30% deposit amount, due on acceptance;
     - the balance amount, due on completion;
     - the payment reference, or "Payment details are sent when you accept";
-    - Australian dollars and GST;
     - work outside the quote priced separately;
     - "Our terms and conditions form part of this quote", when `termsIncluded`.
 
     The deposit and balance always add up to the total exactly. There is no
-    staged-payment line.
+    staged-payment line. The "Prices are in Australian dollars…" line was
+    removed (owner feedback, 10 Dec 2026).
 
-  - **Left, below the terms: Accepting this quote.** A thank-you, then "If
-    you'd like to go ahead, please reply to this email (or text the issuer's
-    phone) and mention Quote …", then how the deposit is paid, then the
-    valid-until date. There are no signature lines (owner decision, 10 Dec
-    2026): customers accept by replying.
-  - **Right: Totals.** Subtotal ex GST, GST, and **TOTAL (INC GST)** in a black
-    row.
-  - **Right, below the totals: Bank transfer details.** Shown only when the
-    server has bank details set (see below). It lists account name, BSB,
-    account number, PayID if set, and the quote number as the highlighted
-    payment reference.
+  - **Accepting this quote** and **Bank transfer details**, side by side in
+    matching boxes with aligned tops and bottoms (owner feedback, 10 Dec 2026).
+    The acceptance box has a thank-you, then "If you'd like to go ahead, please
+    reply to this email (or text the issuer's phone) and mention Quote …", then
+    how the deposit is paid, then the valid-until date. There are no signature
+    lines: customers accept by replying. The bank box is shown only when the
+    server has bank details set (see below); without them the acceptance box
+    spans the page. The bank box lists account name, BSB, account number, PayID
+    if set, and the quote number as the highlighted payment reference.
 
   Notes or terms taller than the space left continue line by line on the next
   page.

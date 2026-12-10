@@ -661,13 +661,11 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     sections: Section[],
     rightHeight: number,
     drawRightColumn: (top: number) => void,
-    leftPanel?: { height: number; draw: (top: number) => void },
   ): void => {
-    const leftHeight =
-      sections.reduce(
-        (sum, section, index) => sum + sectionHeight(section) + (index > 0 ? 18 : 0),
-        0,
-      ) + (leftPanel ? 18 + leftPanel.height : 0);
+    const leftHeight = sections.reduce(
+      (sum, section, index) => sum + sectionHeight(section) + (index > 0 ? 18 : 0),
+      0,
+    );
     // Start on a new page only if the band would fit there.
     ensure(Math.max(rightHeight, Math.min(leftHeight, y - contentBottom + 1)));
     const top = y;
@@ -695,16 +693,6 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
         leftY -= 5;
       }
     });
-    if (leftPanel) {
-      // A panel below the sections, kept whole.
-      let panelTop = leftY + 6 - 18;
-      if (panelTop - leftPanel.height < contentBottom) {
-        startPage();
-        panelTop = y;
-      }
-      leftPanel.draw(panelTop);
-      leftY = panelTop - leftPanel.height - 6;
-    }
     const leftBottom = leftY + 6;
     y = (page === bandPage ? Math.min(leftBottom, top - rightHeight) : leftBottom) - BAND_GAP;
   };
@@ -765,7 +753,6 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       input.payment
         ? `Please use ${reference} as your payment reference.`
         : "Payment details are sent when you accept.",
-      "Prices are in Australian dollars and include GST where shown.",
       "Any work outside this quote is priced separately before it starts.",
       ...(revision.termsIncluded ? ["Our terms and conditions form part of this quote."] : []),
     ]),
@@ -787,7 +774,9 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     : 0;
   // Accepting the quote: an invitation, not an order, beside the payment details
   // (owner feedback, 10 Dec 2026). No signature lines: acceptance is by reply.
-  const acceptTextWidth = leftWidth - 34;
+  // Without bank details the acceptance box spans the page.
+  const acceptWidth = input.payment ? leftWidth : WIDTH;
+  const acceptTextWidth = acceptWidth - 28;
   const acceptText = wrap(
     `Thank you for the opportunity to quote on this work. If you'd like to go ahead, please reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and mention ${reference}. ${input.payment ? "The 30% deposit can then be paid using the bank details on this quote." : "We'll then send you the details for paying the deposit."}`,
     acceptTextWidth,
@@ -801,24 +790,26 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
         "F2",
       )
     : [];
-  const acceptPanel = {
-    height: 38 + acceptText.length * 13.5 + (validity.length ? 6 + validity.length * 13.5 : 0) + 10,
-    draw: (top: number): void => {
-      const height = acceptPanel.height;
-      fillRect(page, LEFT, top - height, leftWidth, height, PANEL);
-      fillRect(page, LEFT, top - height, 3, height, ORANGE);
-      drawLabel(page, "ACCEPTING THIS QUOTE", LEFT + 17, top - 19);
-      let lineY = top - 38;
-      for (const line of acceptText) {
-        drawText(page, line, LEFT + 17, lineY, 9.5);
-        lineY -= 13.5;
-      }
-      if (validity.length > 0) lineY -= 6;
-      for (const line of validity) {
-        drawText(page, line, LEFT + 17, lineY, 9.5, "F2");
-        lineY -= 13.5;
-      }
-    },
+  const acceptHeight =
+    39 + acceptText.length * 13.5 + (validity.length ? 6 + validity.length * 13.5 : 0) + 4;
+  /** A box with an orange top rule and a label, shared by both boxes so they line up. */
+  const labelledBox = (x: number, top: number, width: number, height: number, label: string) => {
+    strokeRect(page, x, top - height, width, height, RULE, 0.5);
+    fillRect(page, x, top - 2, width, 2, ORANGE);
+    drawLabel(page, label, x + 14, top - 19);
+  };
+  const drawAccept = (top: number, height: number): void => {
+    labelledBox(LEFT, top, acceptWidth, height, "ACCEPTING THIS QUOTE");
+    let lineY = top - 39;
+    for (const line of acceptText) {
+      drawText(page, line, LEFT + 14, lineY, 9.5);
+      lineY -= 13.5;
+    }
+    if (validity.length > 0) lineY -= 6;
+    for (const line of validity) {
+      drawText(page, line, LEFT + 14, lineY, 9.5, "F2");
+      lineY -= 13.5;
+    }
   };
   const totalsHeight = 26 * 2 + 36;
   const drawTotals = (top: number): void => {
@@ -838,16 +829,18 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", WHITE, 1.1);
     drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", WHITE);
   };
-  band(
-    [terms],
-    totalsHeight + (input.payment ? 18 + bankHeight : 0),
-    (totalsTop) => {
-      drawTotals(totalsTop);
-      if (!input.payment) return;
-      const top = totalsTop - totalsHeight - 18;
-      strokeRect(page, rightX, top - bankHeight, rightWidth, bankHeight, RULE, 0.5);
-      fillRect(page, rightX, top - 2, rightWidth, 2, ORANGE);
-      drawLabel(page, "BANK TRANSFER DETAILS", rightX + 14, top - 19);
+  band([terms], totalsHeight, drawTotals);
+
+  // Acceptance and bank transfer details: one row, tops and bottoms aligned
+  // (owner feedback, 10 Dec 2026).
+  const boxRowHeight = Math.max(acceptHeight, bankHeight);
+  ensure(boxRowHeight + 4);
+  {
+    const top = y;
+    const height = boxRowHeight;
+    drawAccept(top, height);
+    if (input.payment) {
+      labelledBox(rightX, top, rightWidth, height, "BANK TRANSFER DETAILS");
       let rowY = top - 39;
       bankRows.forEach((row, index) => {
         const lines = bankLines[index]!;
@@ -875,9 +868,9 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
         );
         rowY -= lines.length * 11 + 9;
       });
-    },
-    acceptPanel,
-  );
+    }
+    y = top - height - 16;
+  }
 
   return pages;
 }
