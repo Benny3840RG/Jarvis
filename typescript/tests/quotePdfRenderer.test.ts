@@ -218,6 +218,31 @@ describe("renderFinalizedQuotePdf", () => {
     }
   });
 
+  it("keeps quote notes out of the footer wherever the client panel ends", () => {
+    for (let lines = 1; lines <= 8; lines += 1) {
+      for (let words = 1; words <= 20; words += 1) {
+        const value = input({ notes: "NOTE-ONE\nNOTE-TWO" });
+        value.client.addressLines = Array.from({ length: lines }, () =>
+          "WWWWWWW ".repeat(words).trim(),
+        );
+        const pdf = Buffer.from(renderFinalizedQuotePdf(value).bytes).toString("latin1");
+        const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+          y: Number(match[1]),
+          text: Buffer.from(match[2]!, "hex").toString("latin1"),
+        }));
+        const footerY = Math.max(
+          ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+        );
+        const noteYs = placed.filter((item) => /^NOTE-/.test(item.text)).map((item) => item.y);
+        assert.equal(noteYs.length, 2, `${lines} lines x ${words} words`);
+        assert.ok(
+          Math.min(...noteYs) > footerY + 12,
+          `${lines} lines x ${words} words: note at y=${Math.min(...noteYs)}.`,
+        );
+      }
+    }
+  });
+
   it("keeps row separators clear of following text ascenders", () => {
     const artifact = renderFinalizedQuotePdf(input());
     const pdf = Buffer.from(artifact.bytes).toString("latin1");
