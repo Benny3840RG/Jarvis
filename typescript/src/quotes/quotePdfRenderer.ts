@@ -605,8 +605,8 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   // Draw as many rows as fit, then continue in a new panel on the next page: a very
   // long name or address can be taller than a page.
   let fromRow = 0;
-  let panelTop = y;
-  let panelHeight = 0;
+  let panelTop: number;
+  let panelHeight: number;
   while (fromRow < panelRows) {
     const fit = (): number => Math.floor((y + 6 - 40 - contentBottom) / 13);
     if (fit() < Math.min(panelRows - fromRow, 3)) startPage();
