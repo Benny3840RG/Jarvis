@@ -899,8 +899,8 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   };
   band([terms], totalsHeight, drawTotals);
 
-  // Acceptance and bank transfer details: one row, tops and bottoms aligned
-  // (owner feedback, 10 Dec 2026).
+  // Acceptance and bank transfer details: one row with the tops aligned. Each
+  // box fits its own content, so the bottoms differ (owner feedback, 10 Dec 2026).
   const boxRowHeight = Math.max(acceptHeight, bankHeight);
   ensure(boxRowHeight + 4);
   {

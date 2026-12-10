@@ -578,6 +578,13 @@ describe("renderFinalizedQuotePdf", () => {
         box.x === 48 && Math.abs(box.bottom + box.height - 19 - yOf("ACCEPTING THIS QUOTE")) < 0.01,
     )!;
     assert.ok(accept, "Acceptance box not found.");
+    const bank = boxes.find(
+      (box) =>
+        box.x > 48 && Math.abs(box.bottom + box.height - 19 - yOf("BANK TRANSFER DETAILS")) < 0.01,
+    )!;
+    assert.ok(bank, "Bank transfer box not found.");
+    // Tops align; bottoms are free to differ because each box fits its content.
+    assert.ok(Math.abs(accept.bottom + accept.height - (bank.bottom + bank.height)) < 0.01);
     const placed = [...pdf.matchAll(/ ([\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
       y: Number(match[1]),
       text: Buffer.from(match[2]!, "hex").toString("latin1"),
