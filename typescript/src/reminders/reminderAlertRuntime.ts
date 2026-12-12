@@ -60,6 +60,8 @@ export type ReminderAlertTickResult = Readonly<{
 export class ReminderAlertRuntime {
   private alerted = new Set<string>();
   private attempts = new Map<string, number>();
+  /** Sinks (by position) that already took an alert being retried; a retry skips them. */
+  private sentTo = new Map<string, Set<number>>();
   private running = false;
   private timer: unknown;
   private ticking: Promise<ReminderAlertTickResult> | undefined;
@@ -126,6 +128,7 @@ export class ReminderAlertRuntime {
     this.alerted = retainLiveAlertKeys(this.alerted, reminders);
     const retrying = retainLiveAlertKeys(new Set(this.attempts.keys()), reminders);
     for (const key of [...this.attempts.keys()]) if (!retrying.has(key)) this.attempts.delete(key);
+    for (const key of [...this.sentTo.keys()]) if (!retrying.has(key)) this.sentTo.delete(key);
     const due = selectDueReminderAlerts({
       reminders,
       now,
@@ -144,9 +147,12 @@ export class ReminderAlertRuntime {
         message: formatReminderAlert(reminder, this.options.timezone),
       };
       let ok = true;
-      for (const sink of this.options.sinks) {
+      const sentTo = this.sentTo.get(key) ?? new Set<number>();
+      for (const [index, sink] of this.options.sinks.entries()) {
+        if (sentTo.has(index)) continue;
         try {
           await sink.deliver(message, this.abort.signal);
+          sentTo.add(index);
         } catch (error: unknown) {
           ok = false;
           this.options.onError?.(error);
@@ -155,6 +161,7 @@ export class ReminderAlertRuntime {
       if (ok) {
         this.alerted.add(key);
         this.attempts.delete(key);
+        this.sentTo.delete(key);
         delivered.push(key);
         continue;
       }
@@ -162,7 +169,9 @@ export class ReminderAlertRuntime {
       if (tries >= MAX_ALERT_ATTEMPTS) {
         this.alerted.add(key);
         this.attempts.delete(key);
+        this.sentTo.delete(key);
       } else {
+        this.sentTo.set(key, sentTo);
         this.attempts.set(key, tries);
       }
       failed.push(key);

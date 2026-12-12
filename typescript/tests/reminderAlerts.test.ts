@@ -150,6 +150,24 @@ describe("ReminderAlertRuntime", () => {
     assert.deepEqual(await stuck.tick(), { delivered: [], failed: [] });
   });
 
+  it("retries only the sink that failed, so a working sink gets each reminder once", async () => {
+    const phone = new RecordingSink();
+    const flaky = new RecordingSink();
+    flaky.failuresLeft = 1;
+    const alerts = new ReminderAlertRuntime({
+      listReminders: async () => [reminder("call", NOW - MINUTE)],
+      sinks: [phone, flaky],
+      timezone: "Australia/Melbourne",
+      now: () => NOW,
+      onError: () => undefined,
+    });
+    assert.equal((await alerts.tick()).failed.length, 1);
+    assert.equal((await alerts.tick()).delivered.length, 1);
+    assert.deepEqual((await alerts.tick()).delivered, []);
+    assert.equal(phone.sent.length, 1);
+    assert.equal(flaky.sent.length, 1);
+  });
+
   it("starts and stops idempotently and runs its first check straight away", async () => {
     const sink = new RecordingSink();
     const timers: Array<{ callback: () => void; ms: number }> = [];
