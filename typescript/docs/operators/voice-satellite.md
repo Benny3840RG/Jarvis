@@ -41,7 +41,8 @@ These are installs on the machine itself, so they are the owner's call.
    arecord -l
    ```
 
-   Note the card name, for example `plughw:CARD=Speak2,DEV=0`. Skip this to
+   Note the card name it shows (written below as `<card>`); the device is then
+   `plughw:CARD=<card>,DEV=0`. Skip this to
    use the default microphone (the laptop's own mic works for a first try).
 
 2. Install the audio tools (Ubuntu or Debian):
@@ -62,7 +63,7 @@ These are installs on the machine itself, so they are the owner's call.
 
    ```sh
    JARVIS_SATELLITE_WHISPER_URL=http://127.0.0.1:8178/inference \
-   JARVIS_SATELLITE_MIC_DEVICE=plughw:CARD=Speak2,DEV=0 \
+   JARVIS_SATELLITE_MIC_DEVICE=plughw:CARD=<card>,DEV=0 \
    npm run voice:satellite
    ```
 
@@ -90,6 +91,28 @@ These are installs on the machine itself, so they are the owner's call.
 Any USB microphone that Linux sees works. A speakerphone with built-in echo
 cancellation is best, because NOLAN's own voice comes out of the same unit.
 The laptop's built-in microphone is enough to try it before buying anything.
+
+### Jabra Speak2 40 (owner's choice, 2026-12-12)
+
+The Speak2 40 is a USB speakerphone with acoustic echo cancellation. Its cable
+has both USB-A and USB-C plugs, so it goes straight into the Lenovo's USB-A
+port. Jabra lists Mac and PC support but does not mention Linux, so treat the
+first plug-in as a check:
+
+1. Plug it in, then run `arecord -l` and `aplay -l`. It should appear in both
+   lists as a USB audio card. If it does not, stop here: the Lenovo is not
+   seeing it.
+2. Make it the default sound output (Ubuntu: Settings → Sound → Output), so
+   NOLAN's replies come out of the Jabra. Its echo cancelling only works when
+   the sound plays through the same unit that is listening.
+3. Point the satellite at its microphone with
+   `JARVIS_SATELLITE_MIC_DEVICE=plughw:CARD=<card>,DEV=0`, using the card name
+   from `arecord -l`.
+4. Start with the default `JARVIS_SATELLITE_MARGIN_DB=12`. If NOLAN misses
+   commands from across the workshop, lower it a step at a time; if it wakes on
+   background noise, raise it.
+5. Leave it a metre or more from the chainsaw bench or compressor if they run
+   while you talk to NOLAN.
 
 ## Checks before relying on it
 
