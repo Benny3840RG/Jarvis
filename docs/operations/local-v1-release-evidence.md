@@ -113,9 +113,9 @@ dogfood pass itself.
 
 ### Before freezing the next candidate
 
-- **Item 2:** CI on `main` currently fails the npm audit step on
-  GHSA-wpxp-gqx6-4p5w (`convex-helpers` below 0.1.132). Draft #957 clears it.
-  A candidate frozen before that fix lands fails item 2.
+- **Item 2:** freeze on `main` at or after `e48e2d56` (#957). Before it, the
+  npm audit step failed on GHSA-wpxp-gqx6-4p5w (`convex-helpers` below
+  0.1.132), so an older candidate fails item 2.
 - **Item 1 (blocker B1 again):** `typescript/convex/` changed since
   `1058a439` (#937 caller time, quote, task, tool-action and rate-limit
   functions). Convex dev has to be redeployed from the new candidate, as on

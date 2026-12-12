@@ -5,9 +5,20 @@
 - Completed: `docs/operations/local-v1-release-evidence.md` gains "Resuming the dogfood pass". It records that both reasons for the 24 Nov pause have merged fixes (#889 voice replies; #890, #910 HUD controls), and lists, item by item, what changed since candidate `1058a439` and has to be re-proven on the next one.
 - Decisions: docs only. No evidence is claimed; the owner decides in the dogfood pass whether the fixes are enough.
 - Next:
-  1. Land the `convex-helpers` advisory fix (#957), so a new candidate passes item 2.
-  2. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
-  3. Independent review (item 14) on that candidate, starting with the areas the ledger names.
+  1. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
+  2. Independent review (item 14) on that candidate, starting with the areas the ledger names.
+
+## Parked option: native iOS builds with xtool (2026-12-12)
+
+- Not scheduled. The owner flagged [xtool](https://github.com/xtool-org/xtool) on 2026-12-12 as likely to come in handy.
+- What it is, per its README and releases page on that date: an MIT-licensed replacement for Xcode that builds SwiftPM packages into iOS apps and signs and installs them from Linux, WSL or macOS. Stable was v1.24.0; 2.0 was in beta with "no stability guarantees".
+- Limits that matter here:
+  - On Linux/WSL it did not yet support asset catalogs, App Intents (Siri/Shortcuts) or storyboards.
+  - Apple ID sign-in has needed breaking re-login fixes several times.
+  - The README does not say whether a paid Apple Developer account is required. Unverified.
+  - Installing to a device needs the iPhone connected to a real machine, so it can't be done or tested from a cloud session.
+- Why it is parked: Jarvis has no Swift code. The phone experience is the web HUD (Home Screen icon, photo quoting, voice). A native app would mean a second codebase.
+- Revisit when the web HUD hits a limit only a native app removes, such as reliable background notifications or capture from the Share sheet. Before that, test HEIC photo quoting on a real iPhone (`docs/operators/quote-from-photos.md` says it hasn't been). Re-check xtool's current state before relying on these notes.
 
 ## Branded quote PDF (2026-12-07)
 
