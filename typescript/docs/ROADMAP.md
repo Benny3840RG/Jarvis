@@ -1,5 +1,23 @@
 # Jarvis TypeScript Roadmap
 
+## Hands-free NOLAN: voice satellite (2026-12-12)
+
+- Completed:
+  - `npm run voice:satellite` listens on the Lenovo's microphone and answers to `Nolan` without a tap on **Talk**. Owner asked for this on 2026-12-12 ("Ok proceed with your suggestions").
+  - Pipeline: `arecord` → level-based phrase detector with an adaptive noise floor → local whisper.cpp server → wake-phrase gate → the existing `client` voice session API → reply spoken through `/api/v1/hud/speech` (`mpg123`), falling back to `espeak-ng`.
+  - The microphone is ignored while NOLAN speaks and for 400 ms after, so it never answers itself.
+  - Operator doc: `docs/operators/voice-satellite.md`.
+- Decisions:
+  - No new npm dependencies. Audio in and out uses system tools run without a shell; transcription uses a local whisper.cpp server, so no audio leaves the machine and nothing is paid per use.
+  - The satellite gates the wake word itself and sends the full heard phrase, so the server's own wake check still applies. A test asserts the two agree.
+  - Room talk is dropped without being sent or logged; logs carry event types, never transcripts.
+  - The whisper prompt is just `Nolan.`, so a hallucinated prompt can never be a command.
+  - Spoken replies reuse the HUD's wording; voice routes and their safety checks are unchanged.
+- Next:
+  1. Owner's spoken check on the Lenovo with the chosen microphone (required before merge).
+  2. A systemd user unit so the satellite starts with the Jarvis server.
+  3. Tune `JARVIS_SATELLITE_MARGIN_DB` for the workshop once the mic is in place.
+
 ## Branded quote PDF (2026-12-07)
 
 - Completed:
