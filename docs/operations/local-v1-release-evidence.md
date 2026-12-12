@@ -90,6 +90,78 @@ boxes in the issue body are older than this ledger.
   production operations (#307) and durable orchestration (#324) come after
   Local V1. TypeScript 7 (#561) is blocked upstream.
 
+## Resuming the dogfood pass (reconciled 12 Dec 2026)
+
+Reconciled against `main` at `e601f75d` (10 Dec), 60 commits after candidate
+`1058a439`. This section is a reading of merged code and PRs. It is not
+evidence for any item, and none of it has been checked by the owner on the
+host.
+
+### The two reasons for the 24 Nov pause
+
+- **"The voice read everything back."** #889 (merged 24 Nov, after the
+  freeze) saves personal voice writes at once with a short spoken reply and
+  "Nolan undo", instead of a read-back and confirm. Later voice PRs (#897,
+  #899, #927, #930) added replies in the same short style.
+- **"Most of the browser HUD did nothing."** #890 made the task and reminder
+  buttons work on `/hud`. #910 fixed the remaining dead controls it found and
+  added `tests/hudBrowserBridge.test.ts`, which fails CI when a HUD control has
+  no `/hud` route. #911 and #941 added Delete, Dismiss and Approvals.
+
+Both have merged fixes. Whether they are enough is the owner's call during the
+dogfood pass itself.
+
+### Before freezing the next candidate
+
+- **Item 2:** CI on `main` currently fails the npm audit step on
+  GHSA-wpxp-gqx6-4p5w (`convex-helpers` below 0.1.132). Draft #957 clears it.
+  A candidate frozen before that fix lands fails item 2.
+- **Item 1 (blocker B1 again):** `typescript/convex/` changed since
+  `1058a439` (#937 caller time, quote, task, tool-action and rate-limit
+  functions). Convex dev has to be redeployed from the new candidate, as on
+  24 Nov.
+
+### What changed since `1058a439`, by item
+
+- **Item 3 (HUD and MCP):** most of the 60 commits change the HUD. Re-prove.
+- **Item 4 (voice commissioning):** voice behaviour changed (#889, #897,
+  #899, #926, #927, #930). Stage 10 asks for a voice regression on the
+  candidate.
+- **Item 7 (Outlook):** #888 scoped the reconciliation smoke's claim to its own
+  record, and the quote lifecycle that send and reconciliation write to changed
+  (#925, #929, #931, #932). #929 adds a separate "Mark as sent" path for quotes
+  sent outside Jarvis. The ledger says to re-prove only if the send or
+  reconciliation path changed; whether these count is for the review to decide.
+- **Item 8 (golden workflow):** the quote PDF (#954, #955) and quote lifecycle
+  changed. The workflow path changed, so the "optional" re-run applies. It sends
+  once to the owner's own mailbox, so it needs the owner's approval.
+- **Item 9 (home records):** task and reminder code changed (#889, #911, #942).
+  The Google Home announcement code did not change, so no new announcement is
+  needed.
+- **Item 10 (workshop):** no workshop code changed. The dogfood re-read still
+  applies.
+- **Item 11 (recovery):** the backup verify code changed (#937: the S4, S5 and
+  S6 checks take the caller's time). The ledger says to re-run only if archive
+  or restore code changed; this is verify code, so the review should decide.
+- **Item 12 (restart, fail closed):** re-run on the candidate, as on 24 Nov.
+
+### Where the independent review (item 14) should look
+
+- Loopback same-origin routes: 2 at `1058a439`, 23 on `main`. They now include
+  writes: tasks, reminders, errands, clients, quotes, quote sent and outcome
+  records, photo quote drafts and `POST /api/v1/hud/speech` (which spends
+  ElevenLabs characters).
+- #935 requires a Tailscale login for proxied requests. Phone access arrives
+  through Tailscale Serve on loopback, so this is what keeps the loopback routes
+  owner-only from the phone. Any tailnet login passes unless
+  `JARVIS_TAILNET_OWNER_LOGINS` is set; check it is set on the host.
+- #882 security halt reconciliation.
+- #950 sends job-site photos to Anthropic when
+  `JARVIS_PHOTO_QUOTE_PROVIDER=anthropic`.
+- Not a finding: an earlier audit asked whether
+  `quoteFinalization.finalizeRevision` checks the service token. Its internal
+  `prepareFinalization` step calls `requireOwner` first.
+
 ## Dogfood log (item 13)
 
 Record each time Jarvis had to be bypassed during the dogfood pass (runbook
