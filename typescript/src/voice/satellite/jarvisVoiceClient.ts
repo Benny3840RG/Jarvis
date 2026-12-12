@@ -9,6 +9,7 @@
  * so the server alone decides whether it was wake-authorised.
  */
 
+import { isLoopbackHost } from "./satelliteConfig.js";
 import type { SatelliteDispatch } from "./spokenReply.js";
 
 export type SatelliteFetchResponse = Readonly<{
@@ -81,6 +82,9 @@ export class JarvisVoiceClient {
     }
     this.#baseUrl = trimSlash(parsed.origin + parsed.pathname);
     this.#token = options.token && options.token.length > 0 ? options.token : undefined;
+    if (this.#token && parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+      throw new Error("The Jarvis URL must be https to send the service token off this machine.");
+    }
     this.#profile = options.profile ?? "client";
     this.#fetch = options.fetch ?? (globalThis.fetch as unknown as SatelliteFetch);
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

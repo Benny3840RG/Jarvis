@@ -83,10 +83,16 @@ function httpUrl(raw: string, name: string): URL {
   return parsed;
 }
 
-/** True for 127.0.0.0/8, ::1 and localhost. */
+/** True for 127.0.0.0/8 (each part 0 to 255), ::1 and localhost. */
 export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+  if (host === "localhost" || host === "::1") return true;
+  const parts = host.split(".");
+  return (
+    parts.length === 4 &&
+    parts[0] === "127" &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+  );
 }
 
 export function readSatelliteConfig(env: Env): SatelliteConfig {
@@ -99,6 +105,11 @@ export function readSatelliteConfig(env: Env): SatelliteConfig {
       "JARVIS_SATELLITE_TOKEN is required when JARVIS_SATELLITE_JARVIS_URL is not on this machine.",
     );
   }
+  if (!isLoopbackHost(jarvis.hostname) && jarvis.protocol !== "https:") {
+    throw new Error(
+      "JARVIS_SATELLITE_JARVIS_URL must be https when it is not on this machine, so the token is not sent in the clear.",
+    );
+  }
 
   const whisperUrl = value(env, "JARVIS_SATELLITE_WHISPER_URL");
   if (whisperUrl === undefined) {
@@ -106,7 +117,12 @@ export function readSatelliteConfig(env: Env): SatelliteConfig {
       "JARVIS_SATELLITE_WHISPER_URL is required, for example http://127.0.0.1:8178/inference.",
     );
   }
-  httpUrl(whisperUrl, "JARVIS_SATELLITE_WHISPER_URL");
+  // Raw microphone audio goes here, so it must stay on this machine.
+  if (!isLoopbackHost(httpUrl(whisperUrl, "JARVIS_SATELLITE_WHISPER_URL").hostname)) {
+    throw new Error(
+      "JARVIS_SATELLITE_WHISPER_URL must be on this machine (127.0.0.1, localhost or ::1), because it receives raw microphone audio.",
+    );
+  }
 
   const aliases = (value(env, "JARVIS_SATELLITE_WAKE_ALIASES") ?? "")
     .split(",")

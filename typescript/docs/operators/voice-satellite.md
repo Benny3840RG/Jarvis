@@ -14,11 +14,16 @@ Merging this code enables nothing. The satellite only runs when you start it.
 1. `arecord` streams the microphone as 16 kHz mono audio.
 2. A level-based detector cuts the stream into phrases. It learns the room's
    background noise and ignores anything quieter than speech.
-3. Each phrase goes to a **local** whisper.cpp server on the same machine. No
-   audio leaves the Lenovo.
+3. Each phrase goes to a **local** whisper.cpp server on the same machine. The
+   satellite refuses to start if `JARVIS_SATELLITE_WHISPER_URL` is not
+   `127.0.0.1`, `localhost` or `::1`, so microphone audio never leaves the
+   Lenovo.
 4. A phrase is only acted on when it starts with `Nolan` (or the legacy
-   `Jarvis`), optionally after one filler such as `hey` or `okay`. Everything
-   else is dropped without being sent anywhere or logged.
+   `Jarvis`), optionally after one filler such as `hey` or `okay`. Every
+   phrase is transcribed by that local whisper.cpp server first; anything
+   without the wake word is then dropped, never sent to Jarvis and never
+   logged by the satellite. What whisper.cpp itself prints or keeps depends on
+   how it is started, so check its own output if that matters.
 5. The command goes to `POST /api/v1/voice/sessions/:id/utterances` on a
    `client` voice session, with the full heard phrase so the server checks the
    wake word again.
@@ -73,8 +78,8 @@ These are installs on the machine itself, so they are the owner's call.
 
 | Variable                           | Default                                      | Meaning                                                                                 |
 | ---------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `JARVIS_SATELLITE_WHISPER_URL`     | required                                     | whisper.cpp server `/inference` URL.                                                    |
-| `JARVIS_SATELLITE_JARVIS_URL`      | `http://127.0.0.1:${JARVIS_HTTP_PORT:-3000}` | Jarvis server. Loopback needs no token.                                                 |
+| `JARVIS_SATELLITE_WHISPER_URL`     | required                                     | whisper.cpp server `/inference` URL. Must be on this machine.                           |
+| `JARVIS_SATELLITE_JARVIS_URL`      | `http://127.0.0.1:${JARVIS_HTTP_PORT:-3000}` | Jarvis server. Loopback needs no token; another machine needs https and a token.        |
 | `JARVIS_SATELLITE_TOKEN`           | none                                         | Service token. Required when the Jarvis URL is not loopback.                            |
 | `JARVIS_SATELLITE_MIC_DEVICE`      | default device                               | ALSA capture device passed to `arecord -D`.                                             |
 | `JARVIS_SATELLITE_CAPTURE_COMMAND` | `arecord` raw 16 kHz mono                    | JSON array, for another capture tool. It must write raw S16_LE 16 kHz mono to stdout.   |

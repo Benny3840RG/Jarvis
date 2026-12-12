@@ -678,10 +678,43 @@ describe("voice satellite — settings", () => {
   it("requires a token for a Jarvis server on another machine", () => {
     const env = {
       JARVIS_SATELLITE_WHISPER_URL: "http://127.0.0.1:8178/inference",
-      JARVIS_SATELLITE_JARVIS_URL: "http://192.168.1.20:3000",
+      JARVIS_SATELLITE_JARVIS_URL: "https://jarvis.example.ts.net",
     };
     assert.throws(() => readSatelliteConfig(env), /JARVIS_SATELLITE_TOKEN is required/);
     assert.equal(readSatelliteConfig({ ...env, JARVIS_SATELLITE_TOKEN: "t" }).token, "t");
+  });
+
+  it("refuses plain http to a Jarvis server on another machine", () => {
+    assert.throws(
+      () =>
+        readSatelliteConfig({
+          JARVIS_SATELLITE_WHISPER_URL: "http://127.0.0.1:8178/inference",
+          JARVIS_SATELLITE_JARVIS_URL: "http://192.168.1.20:3000",
+          JARVIS_SATELLITE_TOKEN: "t",
+        }),
+      /must be https/,
+    );
+    assert.throws(
+      () => new JarvisVoiceClient({ baseUrl: "http://192.168.1.20:3000", token: "t" }),
+      /must be https/,
+    );
+    assert.doesNotThrow(
+      () => new JarvisVoiceClient({ baseUrl: "http://127.0.0.1:3000", token: "t" }),
+    );
+  });
+
+  it("keeps microphone audio on this machine", () => {
+    for (const url of [
+      "http://192.168.1.30:8178/inference",
+      "https://whisper.example.com/inference",
+    ])
+      assert.throws(
+        () => readSatelliteConfig({ JARVIS_SATELLITE_WHISPER_URL: url }),
+        /must be on this machine/,
+        url,
+      );
+    for (const url of ["http://localhost:8178/inference", "http://[::1]:8178/inference"])
+      assert.doesNotThrow(() => readSatelliteConfig({ JARVIS_SATELLITE_WHISPER_URL: url }), url);
   });
 
   it("parses the microphone, commands, aliases and tuning strictly", () => {
@@ -711,7 +744,14 @@ describe("voice satellite — settings", () => {
   it("recognises loopback hosts", () => {
     for (const host of ["127.0.0.1", "127.1.2.3", "localhost", "[::1]", "::1"])
       assert.equal(isLoopbackHost(host), true, host);
-    for (const host of ["192.168.1.20", "jarvis.local", "127.0.0.1.example.com"])
+    for (const host of [
+      "192.168.1.20",
+      "jarvis.local",
+      "127.0.0.1.example.com",
+      "127.999.999.999",
+      "127.0.0",
+      "127.0.0.01x",
+    ])
       assert.equal(isLoopbackHost(host), false, host);
   });
 });
