@@ -78,7 +78,7 @@ export class CommandSpeaker implements SatelliteSpeaker {
   async say(text: string): Promise<void> {
     const line = text.trim();
     if (!line) return;
-    let audio: Buffer | null = null;
+    let audio: Buffer | null;
     try {
       audio = await this.#fetchAudio(line);
     } catch {
