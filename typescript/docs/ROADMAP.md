@@ -1,5 +1,14 @@
 # Jarvis TypeScript Roadmap
 
+## Local V1: what resuming the dogfood pass needs (#697, 2026-12-12)
+
+- Completed: `docs/operations/local-v1-release-evidence.md` gains "Resuming the dogfood pass". It records that both reasons for the 24 Nov pause have merged fixes (#889 voice replies; #890, #910 HUD controls), and lists, item by item, what changed since candidate `1058a439` and has to be re-proven on the next one.
+- Decisions: docs only. No evidence is claimed; the owner decides in the dogfood pass whether the fixes are enough.
+- Next:
+  1. Land the `convex-helpers` advisory fix (#957), so a new candidate passes item 2.
+  2. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
+  3. Independent review (item 14) on that candidate, starting with the areas the ledger names.
+
 ## Branded quote PDF (2026-12-07)
 
 - Completed:
