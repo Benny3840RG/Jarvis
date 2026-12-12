@@ -312,6 +312,7 @@ describe("HUD reminder alerts", () => {
     now: number,
     alerted: Set<string>,
     windowMs: number,
+    since: number,
   ) => Array<{ id: string }>;
 
   it("announces only reminders that fell due in the last two minutes and not yet announced", () => {
@@ -326,10 +327,23 @@ describe("HUD reminder alerts", () => {
       NOW,
       new Set([`done@${NOW - 20_000}`]),
       2 * MINUTE,
+      NOW - 5 * MINUTE,
     );
     assert.deepEqual(
       due.map((item) => item.id),
       ["now"],
+    );
+  });
+
+  it("never replays a reminder that fell due before the page opened", () => {
+    const reminders = [
+      { id: "before", dueAt: NOW - 30_000 },
+      { id: "after", dueAt: NOW - 10_000 },
+    ];
+    const due = dueHudReminderAlerts(reminders, NOW, new Set(), 2 * MINUTE, NOW - 20_000);
+    assert.deepEqual(
+      due.map((item) => item.id),
+      ["after"],
     );
   });
 

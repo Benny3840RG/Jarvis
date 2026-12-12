@@ -61,7 +61,8 @@ Rules:
 ## 2. HUD speaks the reminder (when the HUD is open)
 
 While `/hud` is open, it checks its reminder list every 5 seconds. A reminder
-that fell due in the last 2 minutes is announced once:
+that fell due since the page opened, and within the last 2 minutes, is
+announced once:
 
 - a "Reminder: …" toast,
 - a "Reminder due" line in the activity panel,
@@ -69,9 +70,8 @@ that fell due in the last 2 minutes is announced once:
   or the browser voice as fallback).
 
 If NOLAN is mid-reply, the reminder waits up to a minute for the reply to
-finish, then cuts in. Announced reminders are remembered for the open page
-only (the HUD keeps browser storage for display preferences), so reloading the
-HUD within 2 minutes of a reminder can announce it again. A browser may block
+finish, then cuts in. A reminder that fell due before the page was opened or
+reloaded is not announced there; the phone push, when set up, covers it. A browser may block
 sound until the page has been tapped once after loading.
 
 This part needs no settings. It runs on the HUD's normal snapshot refresh, so
