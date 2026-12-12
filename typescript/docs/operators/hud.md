@@ -131,6 +131,13 @@ review and finalise as usual. The status line shows the total Jarvis saved.
 - If adding a new client works but the quote save fails, the client stays and
   is selected, so retrying doesn't add it twice.
 
+## Reminder alerts
+
+A reminder that falls due while `/hud` is open is toasted, logged in the
+activity panel and spoken once by NOLAN ("Reminder. <title>"). See
+`docs/operators/reminder-alerts.md`, which also covers phone pushes that work
+with the HUD closed.
+
 ## Owner decision queue
 
 The Approvals panel in Systems links to `/settings/owner-decisions`, the
