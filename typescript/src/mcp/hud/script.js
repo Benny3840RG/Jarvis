@@ -774,6 +774,7 @@
         /*hud:include scripts/05-quote-mark-sent.js*/
         /*hud:include scripts/06-quote-from-photos.js*/
         /*hud:include scripts/07-create-quote.js*/
+        /*hud:include scripts/08-reminder-alerts.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -1361,6 +1362,7 @@
               if (generation === speechGeneration) { speechInFlight = false; speechStatus("Browser speech failed. Text remains available."); }
             }
           }
+          hudVoice = { speak: speak, busy: function () { return speechInFlight; } };
           var testOutputBtn = document.getElementById("voice-test-output");
           if (testOutputBtn) testOutputBtn.addEventListener("click", function () { speak("Speech output test."); });
           function renderPending(pending) {
@@ -1960,6 +1962,6 @@
         bridgeReady.then(async () => { try { update(await request("tools/call", { name: "get_general_settings", arguments: {} }, 10000)); } catch { state.generalSettings = null; renderGeneral(); } }).catch(() => {});
         bridgeReady.catch(() => { activity("HUD bridge failed","ChatGPT Apps bridge did not initialise"); toast("The ChatGPT app bridge did not initialise.",true); });
         document.addEventListener("visibilitychange",() => { if (document.visibilityState !== "visible") return; void checkConnectionHealth(true); });
-        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkConnectionHealth,15000); window.setInterval(sampleLatency,15000); void sampleLatency();
+        seedHudPanels(); setCaptureMode("task"); render(); startHudBackdrop(); setupVoiceConsole(); clock(); window.setInterval(clock,1000); window.setInterval(checkReminderAlerts,5000); window.setInterval(checkConnectionHealth,15000); window.setInterval(sampleLatency,15000); void sampleLatency();
       })();
     

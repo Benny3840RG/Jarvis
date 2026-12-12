@@ -1,5 +1,20 @@
 # Jarvis TypeScript Roadmap
 
+## Reminder alerts when due (2026-12-12)
+
+- Completed:
+  - `src/reminders/reminderAlerts.ts`: pure selection of reminders that have just fallen due, keyed by id and due time, with a 30-minute catch-up window.
+  - `src/reminders/reminderAlertRuntime.ts`: a read-only loop in the HTTP service that pushes each due reminder once to an ntfy topic. Off unless `JARVIS_REMINDER_ALERT_NTFY_URL` is set. Owned by the security-halt supervisor like reconciliation.
+  - HUD (`src/mcp/hud/script.js`): a reminder that falls due while `/hud` is open is toasted, logged and spoken once through NOLAN's voice.
+  - Operator doc: `docs/operators/reminder-alerts.md`.
+- Decisions:
+  - No new stored field and no HTTP route, so there is no OpenAPI, Convex schema or backup change.
+  - Sent-alert memory is in process only; a restart inside the catch-up window can repeat one alert. Accepted over a new state file for the first slice.
+  - ntfy over web push: web push needs VAPID keys, a service worker and an installed home-screen app on iOS; ntfy needs one setting and the ntfy app.
+- Next:
+  1. Persist sent-alert keys if repeats after a restart turn out to matter.
+  2. Show reminder-alert health in system status.
+
 ## Branded quote PDF (2026-12-07)
 
 - Completed:
