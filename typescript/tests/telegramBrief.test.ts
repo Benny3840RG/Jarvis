@@ -325,6 +325,6 @@ describe("runTelegramBrief", () => {
       });
     };
     await assert.rejects(runTelegramBrief({ env, fetchImpl }));
-    assert.ok(calls.every((url) => !url.includes("api.telegram.org")));
+    assert.ok(calls.every((url) => new URL(url).hostname !== "api.telegram.org"));
   });
 });
