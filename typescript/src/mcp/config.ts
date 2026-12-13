@@ -195,10 +195,19 @@ export function resolveJarvisMcpConfig(env: NodeJS.ProcessEnv = process.env): Ja
     port: parsePort(env.JARVIS_MCP_PORT),
     allowedOrigins: parseAllowedOrigins(env.JARVIS_MCP_ALLOWED_ORIGINS),
     capabilities: parseCapabilities(env.JARVIS_MCP_CAPABILITIES),
-    api: {
-      baseUrl: resolveApiBaseUrl(env),
-      serviceToken: requiredSecret(env.JARVIS_SERVICE_TOKEN, "JARVIS_SERVICE_TOKEN"),
-      backendDeadlineMs: parseBackendDeadline(env.JARVIS_MCP_BACKEND_DEADLINE_MS),
-    },
+    api: resolveJarvisApiConfig(env),
+  };
+}
+
+/**
+ * The loopback Jarvis HTTP API connection used by the MCP adapter and by local
+ * one-shot runners (for example `npm run telegram:brief`). Same rules either way:
+ * loopback only, no embedded credentials, service token required.
+ */
+export function resolveJarvisApiConfig(env: NodeJS.ProcessEnv = process.env): JarvisApiConfig {
+  return {
+    baseUrl: resolveApiBaseUrl(env),
+    serviceToken: requiredSecret(env.JARVIS_SERVICE_TOKEN, "JARVIS_SERVICE_TOKEN"),
+    backendDeadlineMs: parseBackendDeadline(env.JARVIS_MCP_BACKEND_DEADLINE_MS),
   };
 }
