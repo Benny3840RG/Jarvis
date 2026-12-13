@@ -244,6 +244,16 @@ describe("sendTelegramMessage", () => {
     );
   });
 
+  it("refuses a reply that is JSON but not an object", async () => {
+    for (const body of ["null", "42", '"ok"']) {
+      const fetchImpl = async () => new Response(body, { status: 200 });
+      await assert.rejects(
+        sendTelegramMessage({ botToken: TOKEN, ownerChatId: CHAT }, "hi", { fetchImpl }),
+        TelegramSendError,
+      );
+    }
+  });
+
   it("refuses an oversized reply", async () => {
     const fetchImpl = async () => new Response("x".repeat(70_000), { status: 200 });
     await assert.rejects(

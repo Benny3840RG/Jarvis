@@ -66,6 +66,9 @@ export async function sendTelegramMessage(
   } catch {
     throw new TelegramSendError(`Telegram replied ${status} with a body that is not JSON.`);
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new TelegramSendError(`Telegram replied ${status} with a body that is not an object.`);
+  }
   const reply = parsed as {
     ok?: unknown;
     description?: unknown;
