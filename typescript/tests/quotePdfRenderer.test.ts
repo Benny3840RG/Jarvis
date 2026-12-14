@@ -5,6 +5,7 @@ import {
   QuotePdfError,
   quoteDepositSplit,
   quotePaymentDetailsFromEnv,
+  quoteTaglineFromEnv,
   renderFinalizedQuotePdf,
   type QuotePdfRenderInput,
 } from "../src/quotes/quotePdfRenderer.js";
@@ -218,6 +219,31 @@ describe("renderFinalizedQuotePdf", () => {
     }
   });
 
+  it("keeps quote notes out of the footer wherever the client panel ends", () => {
+    for (let lines = 1; lines <= 8; lines += 1) {
+      for (let words = 1; words <= 20; words += 1) {
+        const value = input({ notes: "NOTE-ONE\nNOTE-TWO" });
+        value.client.addressLines = Array.from({ length: lines }, () =>
+          "WWWWWWW ".repeat(words).trim(),
+        );
+        const pdf = Buffer.from(renderFinalizedQuotePdf(value).bytes).toString("latin1");
+        const placed = [...pdf.matchAll(/ (-?[\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+          y: Number(match[1]),
+          text: Buffer.from(match[2]!, "hex").toString("latin1"),
+        }));
+        const footerY = Math.max(
+          ...placed.filter((item) => /^Page \d+ of \d+$/.test(item.text)).map((item) => item.y),
+        );
+        const noteYs = placed.filter((item) => /^NOTE-/.test(item.text)).map((item) => item.y);
+        assert.equal(noteYs.length, 2, `${lines} lines x ${words} words`);
+        assert.ok(
+          Math.min(...noteYs) > footerY + 12,
+          `${lines} lines x ${words} words: note at y=${Math.min(...noteYs)}.`,
+        );
+      }
+    }
+  });
+
   it("keeps row separators clear of following text ascenders", () => {
     const artifact = renderFinalizedQuotePdf(input());
     const pdf = Buffer.from(artifact.bytes).toString("latin1");
@@ -251,7 +277,6 @@ describe("renderFinalizedQuotePdf", () => {
       "QUOTE",
       "Q-2026-001",
       "28 July 2026",
-      "28 August 2026",
       "PREPARED FOR",
       "Fiona Dabas",
     ]) {
@@ -276,22 +301,39 @@ describe("renderFinalizedQuotePdf", () => {
     const joined = text.join(" ");
     // Owner feedback, 7 Dec 2026: clearer acceptance, a detailed deposit, no staged payments.
     assert.match(joined, /PAYMENT TERMS/);
-    assert.match(joined, /A 30% deposit of \$419\.10 is due on acceptance\./);
+    assert.match(joined, /A 30% deposit of \$419\.10 is payable to accept this quote\./);
     assert.match(joined, /The balance of \$977\.90 is due on completion of the works\./);
     assert.match(joined, /Payment details are sent when you accept\./);
     assert.doesNotMatch(joined, /stages/);
-    // Owner feedback, 10 Dec 2026: the acceptance wording read as rude and demanding.
+    // Owner feedback, 10 Dec 2026: polite, and paying the deposit is the acceptance.
     assert.match(joined, /ACCEPTING THIS QUOTE/);
     assert.match(joined, /Thank you for the opportunity to quote on this work\./);
     assert.match(
       joined,
-      /If you'd like to go ahead, please reply to this email or text 0400 000 000 and mention Quote Q-2026-001\./,
+      /Paying the deposit of \$419\.10 confirms your acceptance of this quote\./,
     );
-    assert.match(joined, /We'll then send you the details for paying the deposit\./);
+    assert.match(
+      joined,
+      /For the payment details, just reply to this email or text 0400 000 000 and we'll send them through\./,
+    );
+    // The sample client has no phone number, so no promise of a text.
+    assert.match(
+      joined,
+      /Once it's received, we'll be in touch to confirm and give you an approximate start date\./,
+    );
+    assert.doesNotMatch(joined, /we'll text you/);
     assert.doesNotMatch(joined, /HOW TO ACCEPT|I accept/);
-    assert.match(joined, /This quote is valid until 28 August 2026\./);
-    for (const label of ["Name", "Signature", "Date"]) assert.ok(text.includes(label));
-    assert.match(joined, /Prices are in Australian dollars and include GST where shown\./);
+    // Owner feedback, 10 Dec 2026: validity sits in the header as a number of days.
+    assert.doesNotMatch(joined, /valid until|Valid until/);
+    assert.ok(text.includes("Valid for"));
+    assert.ok(text.includes("31 days"));
+    // Owner decision, 10 Dec 2026: no signature lines; acceptance is by reply.
+    for (const label of ["Name", "Signature", "Date"]) assert.ok(!text.includes(label));
+    // Owner feedback, 10 Dec 2026: quote notes come before the pricing table.
+    assert.ok(text.indexOf("QUOTE NOTES") < text.indexOf("DESCRIPTION"));
+    assert.ok(text.indexOf("PAYMENT TERMS") < text.indexOf("ACCEPTING THIS QUOTE"));
+    // Owner feedback, 10 Dec 2026: removed so the terms sit neatly beside the totals.
+    assert.doesNotMatch(joined, /Prices are in Australian dollars/);
     assert.match(joined, /Our terms and conditions form part of this quote\./);
     // The issuer's contact details are in the footer of every page.
     assert.match(
@@ -323,13 +365,25 @@ describe("renderFinalizedQuotePdf", () => {
     assert.equal(rightEdges.size, 1, `Amounts end at different x: ${[...rightEdges].join(", ")}`);
   });
 
+  it("promises a confirmation text only when the client has a phone number", () => {
+    const withPhone = input();
+    withPhone.client.phone = "0411 111 111";
+    const joined = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(withPhone).bytes).toString("latin1"),
+    ).join(" ");
+    assert.match(
+      joined,
+      /Once it's received, we'll text you to confirm and give you an approximate start date\./,
+    );
+  });
+
   it("omits the payment and acceptance owner phone line when no phone is known", () => {
     const withoutPhone = input();
     delete withoutPhone.issuer.phone;
     const joined = drawnText(
       Buffer.from(renderFinalizedQuotePdf(withoutPhone).bytes).toString("latin1"),
     ).join(" ");
-    assert.match(joined, /please reply to this email and mention Quote Q-2026-001\./);
+    assert.match(joined, /just reply to this email and we'll send them through\./);
     assert.doesNotMatch(joined, /or text/);
   });
 
@@ -464,7 +518,11 @@ describe("renderFinalizedQuotePdf", () => {
     ]) {
       assert.ok(text.includes(expected), `Expected "${expected}" in the PDF text.`);
     }
-    assert.match(joined, /The 30% deposit can then be paid using the bank details above\./);
+    assert.match(
+      joined,
+      /Paying the deposit of \$\d[\d,]*\.\d\d confirms your acceptance of this quote\./,
+    );
+    assert.doesNotMatch(joined, /For the payment details/);
     assert.match(joined, /Please use Quote Q-2026-001 as your payment reference\./);
     assert.doesNotMatch(joined, /Payment details are sent/);
   });
@@ -495,6 +553,108 @@ describe("renderFinalizedQuotePdf", () => {
       });
       assert.ok(pdf.bytes.length > 0, accountNumber);
     }
+  });
+
+  it("lines up the acceptance and bank transfer boxes side by side", () => {
+    const pdf = Buffer.from(
+      renderFinalizedQuotePdf({
+        ...input(),
+        payment: { accountName: "Example", bsb: "123-456", accountNumber: "98765432" },
+      }).bytes,
+    ).toString("latin1");
+    const yOf = (text: string): number => {
+      const hex = Buffer.from(text, "latin1").toString("hex").toUpperCase();
+      const match = new RegExp(` (-?[\\d.]+) Tm <${hex}> Tj`).exec(pdf);
+      assert.ok(match, `${text} not drawn`);
+      return Number(match[1]);
+    };
+    assert.equal(yOf("ACCEPTING THIS QUOTE"), yOf("BANK TRANSFER DETAILS"));
+    // Owner feedback, 10 Dec 2026: the acceptance box fits its text, with no empty gap.
+    const boxes = [
+      ...pdf.matchAll(/0\.860 0\.860 0\.860 RG 0\.50 w ([\d.]+) ([\d.]+) [\d.]+ ([\d.]+) re S/g),
+    ].map((match) => ({ x: Number(match[1]), bottom: Number(match[2]), height: Number(match[3]) }));
+    const accept = boxes.find(
+      (box) =>
+        box.x === 48 && Math.abs(box.bottom + box.height - 19 - yOf("ACCEPTING THIS QUOTE")) < 0.01,
+    )!;
+    assert.ok(accept, "Acceptance box not found.");
+    const bank = boxes.find(
+      (box) =>
+        box.x > 48 && Math.abs(box.bottom + box.height - 19 - yOf("BANK TRANSFER DETAILS")) < 0.01,
+    )!;
+    assert.ok(bank, "Bank transfer box not found.");
+    // Tops align; bottoms are free to differ because each box fits its content.
+    assert.ok(Math.abs(accept.bottom + accept.height - (bank.bottom + bank.height)) < 0.01);
+    const placed = [...pdf.matchAll(/ ([\d.]+) Tm <([0-9A-F]+)> Tj/g)].map((match) => ({
+      y: Number(match[1]),
+      text: Buffer.from(match[2]!, "hex").toString("latin1"),
+    }));
+    const lastLineY = Math.min(
+      ...placed
+        .filter((item) => item.y > accept.bottom && item.y < accept.bottom + accept.height)
+        .map((item) => item.y),
+    );
+    assert.ok(lastLineY - accept.bottom <= 16, `Gap of ${lastLineY - accept.bottom}pt below text.`);
+    assert.ok(yOf("BANK TRANSFER DETAILS") < yOf("TOTAL (INC GST)"));
+  });
+
+  it("draws the total row like the payment reference: light orange, orange border", () => {
+    const pdf = Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1");
+    const hex = (text: string): string => Buffer.from(text, "latin1").toString("hex").toUpperCase();
+    // Owner feedback, 10 Dec 2026: match the highlighted "Quote ..." reference block.
+    for (const text of ["TOTAL (INC GST)", "$1,397.00"]) {
+      assert.match(pdf, new RegExp(`BT 0\\.067 0\\.067 0\\.067 rg [^\\n]*<${hex(text)}> Tj`));
+    }
+    assert.match(pdf, /0\.996 0\.937 0\.886 rg [\d.]+ [\d.]+ [\d.]+ 36\.00 re f/);
+    assert.match(pdf, /0\.937 0\.490 0\.102 RG [\d.]+ w [\d.]+ [\d.]+ [\d.]+ 36\.00 re S/);
+  });
+
+  it("states validity in days from the issue date", () => {
+    const days = (validUntil: string): string[] =>
+      drawnText(
+        Buffer.from(renderFinalizedQuotePdf(input({ validUntil })).bytes).toString("latin1"),
+      );
+    assert.ok(days("2026-08-27").includes("30 days"));
+    assert.ok(days("2026-07-29").includes("1 day"));
+    // A date on or before the issue date is shown as a date, never as 0 or negative days.
+    const same = days("2026-07-28");
+    assert.ok(same.includes("Valid until"));
+    assert.ok(same.includes("28 July 2026"));
+    // An impossible date is shown as written, never turned into a day count or a
+    // normalised date (2026-02-31 is not 3 March).
+    const impossible = days("2026-02-31");
+    assert.ok(impossible.includes("Valid until"));
+    assert.ok(impossible.includes("2026-02-31"));
+    assert.ok(!impossible.some((value) => / days?$/.test(value)));
+    assert.ok(!impossible.some((value) => value.includes("February") || value.includes("March")));
+  });
+
+  it("prints the tagline under the business name in italics", () => {
+    const tagline = "For all those random jobs when you're not sure who to call";
+    const pdf = Buffer.from(renderFinalizedQuotePdf({ ...input(), tagline }).bytes).toString(
+      "latin1",
+    );
+    const hex = Buffer.from(tagline, "latin1").toString("hex").toUpperCase();
+    assert.match(pdf, new RegExp(`/F3 [\\d.]+ Tf[^\\n]*<${hex}> Tj`));
+    assert.match(pdf, /\/BaseFont \/Helvetica-Oblique/);
+    const without = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(input()).bytes).toString("latin1"),
+    );
+    assert.ok(!without.includes(tagline));
+  });
+
+  it("reads the tagline from the environment and rejects unprintable or long values", () => {
+    assert.equal(quoteTaglineFromEnv({}), undefined);
+    assert.equal(quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "  " }), undefined);
+    assert.equal(quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: " Hello " }), "Hello");
+    expectCode(
+      () => quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "x".repeat(101) }),
+      "quote-pdf-tagline-invalid",
+    );
+    expectCode(
+      () => quoteTaglineFromEnv({ JARVIS_QUOTE_TAGLINE: "bad\u0001" }),
+      "quote-pdf-tagline-invalid",
+    );
   });
 
   it("splits the total into a deposit and a balance that add up exactly", () => {
@@ -546,7 +706,7 @@ describe("renderFinalizedQuotePdf", () => {
         )?.[1],
       );
     const notes =
-      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove all green waste.\nExcludes: stump and root removal.";
+      "Scope: cut back hedge growth beyond the roofline; trim and reshape the hedge face; remove overhanging branches; remove all green waste; leave the area clean.\nExcludes: stump and root removal, and pruning of other vegetation.";
     assert.equal(pageCount(input({ notes })), 1);
     assert.equal(
       pageCount({

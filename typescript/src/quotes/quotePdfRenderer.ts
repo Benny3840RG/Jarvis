@@ -59,6 +59,8 @@ export type QuotePdfRenderInput = {
   generatedAt: string;
   /** Omitted: the quote says payment details are sent when the client accepts. */
   payment?: QuotePdfPaymentDetails;
+  /** A short line under the business name in the header, e.g. a slogan. */
+  tagline?: string;
 };
 
 export type QuotePdfArtifact = {
@@ -76,7 +78,8 @@ export class QuotePdfError extends Error {
   }
 }
 
-type FontName = "F1" | "F2";
+/** F1 Helvetica, F2 Helvetica-Bold, F3 Helvetica-Oblique (the tagline). */
+type FontName = "F1" | "F2" | "F3";
 type Page = { commands: string[] };
 
 function fail(code: string): never {
@@ -161,6 +164,22 @@ export function quotePaymentDetailsFromEnv(
   if (!accountName && !bsb && !accountNumber && !payId) return undefined;
   if (!accountName || !bsb || !accountNumber) fail("quote-pdf-payment-config-incomplete");
   return { accountName, bsb, accountNumber, ...(payId ? { payId } : {}) };
+}
+
+/** The header tagline from `JARVIS_QUOTE_TAGLINE`; unset or blank means none. */
+export function quoteTaglineFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const value = env.JARVIS_QUOTE_TAGLINE?.trim();
+  if (!value) return undefined;
+  validateTagline(value);
+  return value;
+}
+
+function validateTagline(value: string): void {
+  if (value.trim() === "" || value.length > 100 || !printable(value)) {
+    fail("quote-pdf-tagline-invalid");
+  }
 }
 
 /** 4 to 19 digits; single spaces may separate digit groups but not start or end it. */
@@ -315,6 +334,7 @@ function rgb(colour: Rgb): string {
 
 /** Width in points, including any letter spacing (`tracking`, in points per character). */
 function textWidth(value: string, size: number, font: FontName = "F1", tracking = 0): number {
+  // Helvetica-Oblique has the same widths as Helvetica.
   const widths = font === "F2" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
   let total = 0;
   let count = 0;
@@ -446,12 +466,40 @@ function drawLabel(page: Page, value: string, x: number, y: number, colour: Rgb 
 }
 
 /** `2026-08-28` → `28 August 2026`; any other text is shown as written. */
-function longDate(value: string): string {
+/** A real calendar date in YYYY-MM-DD form as a UTC timestamp; impossible dates are rejected. */
+function calendarDate(
+  value: string,
+): { time: number; year: number; month: number; day: number } | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-  if (!match) return value;
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return value;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  if (!match) return undefined;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const time = Date.UTC(year, month - 1, day);
+  const date = new Date(time);
+  // Date.UTC rolls 2026-02-31 over to 3 March; a real date survives the round trip.
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  return { time, year, month, day };
+}
+
+/** Whole days from one YYYY-MM-DD date to another, or undefined if either is not a real date. */
+function daysBetween(from: string, to: string): number | undefined {
+  const start = calendarDate(from);
+  const end = calendarDate(to);
+  return start === undefined || end === undefined
+    ? undefined
+    : (end.time - start.time) / 86_400_000;
+}
+
+/** "28 July 2026"; anything that is not a real date is shown exactly as written. */
+function longDate(value: string): string {
+  const date = calendarDate(value);
+  if (!date) return value;
+  return `${date.day} ${MONTHS[date.month - 1]!} ${date.year}`;
 }
 
 /** The issuer line in the footer of every page: name, ABN, phone, email and address. */
@@ -507,14 +555,22 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
 
   const fullHeader = (): void => {
     const nameLines = wrap(issuer.name.toUpperCase(), 290, 19, "F2");
+    const taglineLines = input.tagline ? wrap(input.tagline, 290, 10, "F3") : [];
+    const issueDate = new Date(revision.finalizedAt ?? revision.updatedAt)
+      .toISOString()
+      .slice(0, 10);
+    // Validity as a number of days (owner feedback, 10 Dec 2026); a date that is not
+    // after the issue date is shown as the date itself.
+    const validDays = revision.validUntil ? daysBetween(issueDate, revision.validUntil) : undefined;
     const details: [string, string][] = [
       ["Quote No.", aggregate.number],
-      [
-        "Issue date",
-        longDate(new Date(revision.finalizedAt ?? revision.updatedAt).toISOString().slice(0, 10)),
-      ],
+      ["Issue date", longDate(issueDate)],
       ...(revision.validUntil
-        ? ([["Valid until", longDate(revision.validUntil)]] as [string, string][])
+        ? ([
+            validDays !== undefined && validDays > 0
+              ? ["Valid for", `${validDays} ${validDays === 1 ? "day" : "days"}`]
+              : ["Valid until", longDate(revision.validUntil)],
+          ] as [string, string][])
         : []),
       ...(revision.revision > 1
         ? ([["Revision", String(revision.revision)]] as [string, string][])
@@ -528,12 +584,23 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
       detailsY -= 13 * lines.length;
       return row;
     });
-    const bottom = Math.min(742, 806 - nameLines.length * 22 - 14, detailsY - 4);
+    // The name, a short orange rule, then the tagline in italics.
+    const nameBottom = 806 - (nameLines.length - 1) * 22;
+    const taglineTop = nameBottom - 24;
+    const brandBottom =
+      taglineLines.length > 0 ? taglineTop - (taglineLines.length - 1) * 13 : nameBottom - 8;
+    const bottom = Math.min(742, brandBottom - 16, detailsY - 4);
     fillRect(page, 0, bottom, A4_WIDTH, A4_HEIGHT - bottom, INK);
     fillRect(page, 0, bottom - 3, A4_WIDTH, 3, ORANGE);
     nameLines.forEach((line, index) =>
       drawText(page, line, LEFT, 806 - index * 22, 19, "F2", WHITE, 0.6),
     );
+    if (taglineLines.length > 0) {
+      fillRect(page, LEFT, nameBottom - 11, 34, 2.5, ORANGE);
+      taglineLines.forEach((line, index) =>
+        drawText(page, line, LEFT, taglineTop - index * 13, 10, "F3", HEADER_MUTED),
+      );
+    }
     drawRight(page, "QUOTE", RIGHT, 800, 20, "F2", WHITE, 3);
     for (const row of rows) {
       row.lines.forEach((line, index) => {
@@ -641,53 +708,15 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     y = panelTop - panelHeight - 24;
   }
 
-  // Line items, priced ex GST.
-  const tableHeader = (): void => {
-    fillRect(page, LEFT, y - 22, WIDTH, 22, TABLE_HEAD);
-    fillRect(page, LEFT, y - 1, WIDTH, 1, INK);
-    drawText(page, "#", LEFT + 8, y - 14, 7.5, "F2", INK, 1);
-    drawText(page, "DESCRIPTION", LEFT + 34, y - 14, 7.5, "F2", INK, 1);
-    drawRight(page, "QTY", 330, y - 14, 7.5, "F2", INK, 1);
-    drawRight(page, "UNIT PRICE (EX GST)", 440, y - 14, 7.5, "F2", INK, 1);
-    drawRight(page, "AMOUNT (EX GST)", RIGHT - 8, y - 14, 7.5, "F2", INK, 1);
-    y -= 22;
-  };
-  ensure(70);
-  tableHeader();
-  revision.lineItems.forEach((item, index) => {
-    const descriptionLines = wrap(item.description, 222, 9.5, "F2");
-    const rowHeight = descriptionLines.length * 12 + 16;
-    if (ensure(rowHeight)) tableHeader();
-    const baseline = y - 17;
-    drawText(page, String(index + 1).padStart(2, "0"), LEFT + 8, baseline, 9, "F1", MUTED);
-    descriptionLines.forEach((line, lineIndex) =>
-      drawText(page, line, LEFT + 34, baseline - lineIndex * 12, 9.5, "F2"),
-    );
-    drawRight(page, String(item.quantity), 330, baseline, 9);
-    drawRight(page, money(item.unitPrice), 440, baseline, 9);
-    drawRight(
-      page,
-      money(roundMoney(item.quantity * item.unitPrice)),
-      RIGHT - 8,
-      baseline,
-      9,
-      "F2",
-    );
-    y -= rowHeight;
-    drawLine(page, LEFT, y, RIGHT, y);
-  });
-  y -= 28;
-
-  // Below the table, two bands with room to breathe (owner feedback, 10 Dec 2026):
-  // quote notes beside the totals, then payment terms beside the bank details.
+  // Bulleted sections and bands (a left column beside a fixed box on the right).
   const leftWidth = 258;
   const rightX = LEFT + leftWidth + 22;
   const rightWidth = RIGHT - rightX;
   const BULLET_LINE = 13;
   const BAND_GAP = 24;
   type Section = { label: string; bullets: string[][] };
-  const bullets = (lines: string[]): string[][] =>
-    lines.map((line) => wrap(line, leftWidth - 12, 9));
+  const bullets = (lines: string[], width = leftWidth): string[][] =>
+    lines.map((line) => wrap(line, width - 12, 9));
   const sectionHeight = (section: Section): number =>
     22 + section.bullets.reduce((sum, bullet) => sum + bullet.length * BULLET_LINE + 5, 0);
 
@@ -735,45 +764,62 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
     y = (page === bandPage ? Math.min(leftBottom, top - rightHeight) : leftBottom) - BAND_GAP;
   };
 
-  // Band 1: quote notes and totals.
+  // Quote notes, full width above the line items (owner feedback, 10 Dec 2026).
   const noteLines = (revision.notes ?? "")
     .split(/\r?\n/u)
     .map((line) => line.trim().replace(/^[-•*]\s*/u, ""))
     .filter(Boolean);
-  const totalsHeight = 26 * 2 + 36;
-  band(
-    noteLines.length > 0 ? [{ label: "QUOTE NOTES", bullets: bullets(noteLines) }] : [],
-    totalsHeight,
-    (top) => {
-      strokeRect(page, rightX, top - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
-      [
-        ["Subtotal (ex GST)", money(revision.subtotal)],
-        [`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax)],
-      ].forEach(([label, value], index) => {
-        const rowY = top - 17 - index * 26;
-        drawText(page, label!, rightX + 14, rowY, 9, "F1", MUTED);
-        drawRight(page, value!, RIGHT - 14, rowY, 9, "F2");
-        if (index === 0) drawLine(page, rightX, top - 26, RIGHT, top - 26);
-      });
-      const totalTop = top - 52;
-      fillRect(page, rightX, totalTop - 36, rightWidth, 36, INK);
-      fillRect(page, rightX, totalTop - 36, 3, 36, ORANGE);
-      drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", WHITE, 1.1);
-      drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", WHITE);
-    },
-  );
+  if (noteLines.length > 0) {
+    band([{ label: "QUOTE NOTES", bullets: bullets(noteLines, WIDTH) }], 0, () => undefined);
+  }
 
-  // Band 2: payment terms and bank transfer details.
+  // Line items, priced ex GST.
+  const tableHeader = (): void => {
+    fillRect(page, LEFT, y - 22, WIDTH, 22, TABLE_HEAD);
+    fillRect(page, LEFT, y - 1, WIDTH, 1, INK);
+    drawText(page, "#", LEFT + 8, y - 14, 7.5, "F2", INK, 1);
+    drawText(page, "DESCRIPTION", LEFT + 34, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "QTY", 330, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "UNIT PRICE (EX GST)", 440, y - 14, 7.5, "F2", INK, 1);
+    drawRight(page, "AMOUNT (EX GST)", RIGHT - 8, y - 14, 7.5, "F2", INK, 1);
+    y -= 22;
+  };
+  ensure(70);
+  tableHeader();
+  revision.lineItems.forEach((item, index) => {
+    const descriptionLines = wrap(item.description, 222, 9.5, "F2");
+    const rowHeight = descriptionLines.length * 12 + 16;
+    if (ensure(rowHeight)) tableHeader();
+    const baseline = y - 17;
+    drawText(page, String(index + 1).padStart(2, "0"), LEFT + 8, baseline, 9, "F1", MUTED);
+    descriptionLines.forEach((line, lineIndex) =>
+      drawText(page, line, LEFT + 34, baseline - lineIndex * 12, 9.5, "F2"),
+    );
+    drawRight(page, String(item.quantity), 330, baseline, 9);
+    drawRight(page, money(item.unitPrice), 440, baseline, 9);
+    drawRight(
+      page,
+      money(roundMoney(item.quantity * item.unitPrice)),
+      RIGHT - 8,
+      baseline,
+      9,
+      "F2",
+    );
+    y -= rowHeight;
+    drawLine(page, LEFT, y, RIGHT, y);
+  });
+  y -= 28;
+
+  // Payment terms on the left; totals and, below them, bank transfer details on the right.
   // Owner decisions, 7 Dec 2026: 30% deposit, balance on completion, no staged payments.
   const terms: Section = {
     label: "PAYMENT TERMS",
     bullets: bullets([
-      `A 30% deposit of ${money(deposit)} is due on acceptance.`,
+      `A 30% deposit of ${money(deposit)} is payable to accept this quote.`,
       `The balance of ${money(balance)} is due on completion of the works.`,
       input.payment
         ? `Please use ${reference} as your payment reference.`
         : "Payment details are sent when you accept.",
-      "Prices are in Australian dollars and include GST where shown.",
       "Any work outside this quote is priced separately before it starts.",
       ...(revision.termsIncluded ? ["Our terms and conditions form part of this quote."] : []),
     ]),
@@ -793,74 +839,107 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   const bankHeight = input.payment
     ? 34 + bankLines.reduce((sum, lines) => sum + lines.length * 11 + 9, 0) + 4
     : 0;
-  band([terms], bankHeight, (top) => {
-    if (!input.payment) return;
-    strokeRect(page, rightX, top - bankHeight, rightWidth, bankHeight, RULE, 0.5);
-    fillRect(page, rightX, top - 2, rightWidth, 2, ORANGE);
-    drawLabel(page, "BANK TRANSFER DETAILS", rightX + 14, top - 19);
-    let rowY = top - 39;
-    bankRows.forEach((row, index) => {
-      const lines = bankLines[index]!;
-      const isReference = index === bankRows.length - 1;
-      drawText(page, row.label, rightX + 14, rowY, 8, "F2", MUTED);
-      const valueRight = isReference ? RIGHT - 20 : RIGHT - 14;
-      if (isReference) {
-        // Highlight the reference, as on the owner's invoice.
-        const boxWidth = Math.max(...lines.map((line) => textWidth(line, 9, "F2"))) + 12;
-        const boxTop = rowY + 9.5;
-        const boxHeight = lines.length * 11 + 3;
-        fillRect(page, RIGHT - 14 - boxWidth, boxTop - boxHeight, boxWidth, boxHeight, HIGHLIGHT);
-        strokeRect(
-          page,
-          RIGHT - 14 - boxWidth,
-          boxTop - boxHeight,
-          boxWidth,
-          boxHeight,
-          ORANGE,
-          0.5,
-        );
-      }
-      lines.forEach((line, lineIndex) =>
-        drawRight(page, line, valueRight, rowY - lineIndex * 11, 9, "F2"),
-      );
-      rowY -= lines.length * 11 + 9;
-    });
-  });
-
-  // Accepting the quote: an invitation, not an order (owner feedback, 10 Dec 2026).
+  // Accepting the quote: an invitation, not an order, beside the payment details
+  // (owner feedback, 10 Dec 2026). No signature lines: acceptance is by reply.
+  // Without bank details the acceptance box spans the page.
+  const acceptWidth = input.payment ? leftWidth : WIDTH;
+  const acceptTextWidth = acceptWidth - 28;
+  // Paying the deposit is the acceptance (owner idea, 10 Dec 2026). A text is promised
+  // only when there is a client number to send it to.
   const acceptText = wrap(
-    `Thank you for the opportunity to quote on this work. If you'd like to go ahead, please reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and mention ${reference}. ${input.payment ? "The 30% deposit can then be paid using the bank details above." : "We'll then send you the details for paying the deposit."}`,
-    WIDTH - 40,
+    [
+      "Thank you for the opportunity to quote on this work.",
+      `Paying the deposit of ${money(deposit)} confirms your acceptance of this quote.`,
+      ...(input.payment
+        ? []
+        : [
+            `For the payment details, just reply to this email${issuer.phone ? ` or text ${issuer.phone}` : ""} and we'll send them through.`,
+          ]),
+      `Once it's received, ${client.phone ? "we'll text you" : "we'll be in touch"} to confirm and give you an approximate start date.`,
+    ].join(" "),
+    acceptTextWidth,
     9.5,
   );
-  const validity = revision.validUntil
-    ? wrap(`This quote is valid until ${longDate(revision.validUntil)}.`, WIDTH - 40, 9.5, "F2")
-    : [];
-  const acceptHeight =
-    38 + acceptText.length * 14 + (validity.length ? 6 + validity.length * 14 : 0) + 42;
-  ensure(acceptHeight + 4);
-  const acceptTop = y;
-  fillRect(page, LEFT, acceptTop - acceptHeight, WIDTH, acceptHeight, PANEL);
-  fillRect(page, LEFT, acceptTop - acceptHeight, 3, acceptHeight, ORANGE);
-  drawLabel(page, "ACCEPTING THIS QUOTE", LEFT + 20, acceptTop - 19);
-  let acceptY = acceptTop - 38;
-  for (const line of acceptText) {
-    drawText(page, line, LEFT + 20, acceptY, 9.5);
-    acceptY -= 14;
+  // Fits its text: 39pt to the first line, then 14pt below the last (owner feedback,
+  // 10 Dec 2026: no empty gap).
+  const acceptHeight = 39 + (acceptText.length - 1) * 13.5 + 14;
+  /** A box with an orange top rule and a label, shared by both boxes so their tops line up. */
+  const labelledBox = (x: number, top: number, width: number, height: number, label: string) => {
+    strokeRect(page, x, top - height, width, height, RULE, 0.5);
+    fillRect(page, x, top - 2, width, 2, ORANGE);
+    drawLabel(page, label, x + 14, top - 19);
+  };
+  const drawAccept = (top: number, height: number): void => {
+    labelledBox(LEFT, top, acceptWidth, height, "ACCEPTING THIS QUOTE");
+    let lineY = top - 39;
+    for (const line of acceptText) {
+      drawText(page, line, LEFT + 14, lineY, 9.5);
+      lineY -= 13.5;
+    }
+  };
+  const totalsHeight = 26 * 2 + 36;
+  const drawTotals = (top: number): void => {
+    strokeRect(page, rightX, top - totalsHeight, rightWidth, totalsHeight, RULE, 0.5);
+    [
+      ["Subtotal (ex GST)", money(revision.subtotal)],
+      [`GST (${((revision.taxRate ?? 0) * 100).toFixed(0)}%)`, money(revision.tax)],
+    ].forEach(([label, value], index) => {
+      const rowY = top - 17 - index * 26;
+      drawText(page, label!, rightX + 14, rowY, 9, "F1", MUTED);
+      drawRight(page, value!, RIGHT - 14, rowY, 9, "F2");
+      if (index === 0) drawLine(page, rightX, top - 26, RIGHT, top - 26);
+    });
+    const totalTop = top - 52;
+    // Styled like the highlighted payment reference: light orange with an orange
+    // border (owner feedback, 10 Dec 2026).
+    fillRect(page, rightX, totalTop - 36, rightWidth, 36, HIGHLIGHT);
+    strokeRect(page, rightX, totalTop - 36, rightWidth, 36, ORANGE, 1);
+    drawText(page, "TOTAL (INC GST)", rightX + 14, totalTop - 22, 8.5, "F2", INK, 1.1);
+    drawRight(page, money(revision.total), RIGHT - 14, totalTop - 24, 15, "F2", INK);
+  };
+  band([terms], totalsHeight, drawTotals);
+
+  // Acceptance and bank transfer details: one row with the tops aligned. Each
+  // box fits its own content, so the bottoms differ (owner feedback, 10 Dec 2026).
+  const boxRowHeight = Math.max(acceptHeight, bankHeight);
+  ensure(boxRowHeight + 4);
+  {
+    const top = y;
+    const height = boxRowHeight;
+    // Tops line up; each box is as tall as its own content.
+    drawAccept(top, acceptHeight);
+    if (input.payment) {
+      labelledBox(rightX, top, rightWidth, bankHeight, "BANK TRANSFER DETAILS");
+      let rowY = top - 39;
+      bankRows.forEach((row, index) => {
+        const lines = bankLines[index]!;
+        const isReference = index === bankRows.length - 1;
+        drawText(page, row.label, rightX + 14, rowY, 8, "F2", MUTED);
+        const valueRight = isReference ? RIGHT - 20 : RIGHT - 14;
+        if (isReference) {
+          // Highlight the reference, as on the owner's invoice.
+          const boxWidth = Math.max(...lines.map((line) => textWidth(line, 9, "F2"))) + 12;
+          const boxTop = rowY + 9.5;
+          const boxHeight = lines.length * 11 + 3;
+          fillRect(page, RIGHT - 14 - boxWidth, boxTop - boxHeight, boxWidth, boxHeight, HIGHLIGHT);
+          strokeRect(
+            page,
+            RIGHT - 14 - boxWidth,
+            boxTop - boxHeight,
+            boxWidth,
+            boxHeight,
+            ORANGE,
+            0.5,
+          );
+        }
+        lines.forEach((line, lineIndex) =>
+          drawRight(page, line, valueRight, rowY - lineIndex * 11, 9, "F2"),
+        );
+        rowY -= lines.length * 11 + 9;
+      });
+    }
+    y = top - height - 16;
   }
-  if (validity.length > 0) acceptY -= 6;
-  for (const line of validity) {
-    drawText(page, line, LEFT + 20, acceptY, 9.5, "F2");
-    acceptY -= 14;
-  }
-  const signY = acceptTop - acceptHeight + 20;
-  const column = (WIDTH - 40 - 32) / 3;
-  ["Name", "Signature", "Date"].forEach((label, index) => {
-    const x = LEFT + 20 + index * (column + 16);
-    drawLine(page, x, signY, x + column, signY, MUTED);
-    drawText(page, label, x, signY - 11, 7.5, "F1", MUTED);
-  });
-  y = acceptTop - acceptHeight - 16;
 
   return pages;
 }
@@ -869,15 +948,17 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
   const fingerprint = input.snapshot.revision.fingerprint!;
   const pageCount = pages.length;
   const objects: string[] = [];
-  const pageObjectIds = pages.map((_, index) => 5 + index * 2);
-  const contentObjectIds = pages.map((_, index) => 6 + index * 2);
-  const infoObjectId = 5 + pages.length * 2;
+  const pageObjectIds = pages.map((_, index) => 6 + index * 2);
+  const contentObjectIds = pages.map((_, index) => 7 + index * 2);
+  const infoObjectId = 6 + pages.length * 2;
 
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
   objects[2] = `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageCount} >>`;
   objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
   objects[4] =
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  objects[5] =
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>";
 
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index]!;
@@ -903,7 +984,7 @@ function serializePdf(pages: Page[], input: QuotePdfRenderInput): Uint8Array {
     );
     const stream = `${page.commands.join("\n")}\n`;
     objects[pageObjectIds[index]!] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${contentObjectIds[index]} 0 R >>`;
     objects[contentObjectIds[index]!] =
       `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}endstream`;
   }
@@ -942,6 +1023,7 @@ export function renderFinalizedQuotePdf(input: QuotePdfRenderInput): QuotePdfArt
   validateParty(input.issuer);
   validateParty(input.client);
   validatePayment(input.payment);
+  if (input.tagline !== undefined) validateTagline(input.tagline);
   pdfDate(input.generatedAt);
   const pages = buildPages(input);
   const bytes = serializePdf(pages, input);
