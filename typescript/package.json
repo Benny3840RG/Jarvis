@@ -22,6 +22,7 @@
     "quotes:show": "node --import tsx src/tools/runQuotesShow.ts",
     "search": "node --import tsx src/tools/runSearch.ts",
     "telegram:brief": "node --import tsx src/tools/runTelegramBrief.ts",
+    "telegram:listen": "node --import tsx src/tools/runTelegramListen.ts",
     "agent:check": "node --import tsx src/agent/main.ts",
     "agent:repl": "node --import tsx src/agent/replMain.ts",
     "test": "concurrently -n node,convex -c auto \"npm:test:node\" \"npm:test:convex\"",
