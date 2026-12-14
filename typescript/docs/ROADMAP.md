@@ -1,5 +1,24 @@
 # Jarvis TypeScript Roadmap
 
+## Telegram replies, slice 2 (#968, 2026-12-14)
+
+- Owner named Claude builder in chat on 2026-12-14.
+- Completed:
+  - `npm run telegram:listen` (`src/integrations/telegram/telegramListener.ts`) long-polls `getUpdates` and answers `brief`/`today` and `tomorrow`, with a help reply for anything else.
+  - Only fresh (10 minutes or newer) private text messages from `JARVIS_TELEGRAM_OWNER_CHAT_ID` are answered. Every update is confirmed. Message text is never logged.
+  - Jarvis failures give a generic reply. A 409 conflict is named in the log. Backoff runs from 5 s to 60 s.
+  - `telegramClient.ts` now has one `callTelegram` used by `sendMessage` and `getUpdates`. `TelegramSendError` extends `TelegramApiError`, which carries the HTTP status.
+  - Doc: "Ask NOLAN by text" in `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramListener.test.ts`.
+- Decisions:
+  - A fixed word grammar, no model call: no API spend and no prompt injection from message text.
+  - No route, OpenAPI, Convex or backup change: reads go through the existing `GET /api/v1/brief`, `/projects` and `/reminders` with the service token.
+  - The offset lives in memory. After a restart, unconfirmed messages are re-read and the 10-minute age rule skips stale ones.
+- Not done: the owner's systemd setup and first live exchange.
+- Next:
+  1. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
+  2. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
 ## Telegram morning brief, slice 1 (#966, 2026-12-13)
 
 - Decision (owner, 2026-12-13, after a council review): give NOLAN a text channel inside Jarvis before adopting an agent platform. OpenClaw is set aside for now because of its 2026 security record and because the MCP listener has no inbound auth. It can be revisited on separate hardware with read-only MCP once the guards below exist. The Lenovo can stay on all day but is not the final server, so the runner is a one-shot command for cron or systemd.
@@ -16,7 +35,7 @@
   - Only what the brief holds goes out (titles, quote numbers and totals). Whether Australian privacy law applies has not been checked.
 - Not done: the owner's bot setup and first live send.
 - Next:
-  1. Inbound read-only replies ("what's on tomorrow") by long-polling, accepting only the owner's chat id.
+  1. Done in #968: inbound read-only replies by long-polling, accepting only the owner's chat id.
   2. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
   3. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
 
