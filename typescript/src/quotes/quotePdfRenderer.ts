@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { QuoteSnapshot } from "./quoteLifecycle.js";
+import { QUOTE_TIME_ZONE, quoteLocalDate } from "./quoteDates.js";
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
@@ -70,7 +71,7 @@ export type QuotePdfRenderInput = {
 };
 
 /** The business timezone (BusinessSettings.timezone). */
-export const QUOTE_PDF_DEFAULT_TIME_ZONE = "Australia/Melbourne";
+export const QUOTE_PDF_DEFAULT_TIME_ZONE = QUOTE_TIME_ZONE;
 
 export type QuotePdfArtifact = {
   bytes: Uint8Array;
@@ -187,19 +188,11 @@ export function quoteTaglineFromEnv(
 
 /** YYYY-MM-DD of an instant in the given IANA timezone. */
 function localDate(instant: number, timeZone: string): string {
-  let parts: Intl.DateTimeFormatPart[];
   try {
-    parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(new Date(instant));
+    return quoteLocalDate(instant, timeZone);
   } catch {
     fail("quote-pdf-timezone-invalid");
   }
-  const part = (type: string): string => parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function validateTagline(value: string): void {

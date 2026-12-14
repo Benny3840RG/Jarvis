@@ -97,6 +97,45 @@ describe("persisted quote Convex lifecycle", () => {
     });
     expect(persisted?.revision.fingerprint).toBe(finalized.revision.fingerprint);
     expect(persisted?.revision.total).toBe(220);
+    // A validity date set on the draft is kept as it was.
+    expect(persisted?.revision.validUntil).toBe("2026-08-24");
+  });
+
+  it("makes a quote finalized without a validity date valid for 30 days", async () => {
+    // 8 pm UTC on 28 July is 6 am on 29 July in Melbourne: 30 days on is 28 August.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-28T20:00:00.000Z"));
+    try {
+      const t = harness();
+      const { validUntil: _unused, ...withoutValidity } = createInput("BT-2026-030");
+      const created = await t.mutation(api.quotes.create, withoutValidity);
+      expect(created.revision.validUntil).toBeUndefined();
+      const reviewed = await t.mutation(api.quotes.submitForReview, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId: created.aggregate.quoteId,
+        revision: 1,
+        expectedAggregateVersion: 1,
+        expectedRevisionVersion: 1,
+      });
+      const finalization = await t.action(api.quoteFinalization.finalizeRevision, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId: created.aggregate.quoteId,
+        revision: 1,
+        expectedAggregateVersion: reviewed.aggregate.aggregateVersion,
+        expectedRevisionVersion: reviewed.revision.revisionVersion,
+        issuer,
+        client,
+      });
+      expect(finalization.snapshot.revision.validUntil).toBe("2026-08-28");
+      const persisted = await t.query(api.quotes.get, {
+        serviceToken: SERVICE_TOKEN,
+        quoteId: created.aggregate.quoteId,
+      });
+      expect(persisted?.revision.validUntil).toBe("2026-08-28");
+      expect(persisted?.revision.fingerprint).toBe(finalization.snapshot.revision.fingerprint);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects stale writes and permits exactly one concurrent fork", async () => {
