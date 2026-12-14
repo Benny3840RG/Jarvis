@@ -90,10 +90,10 @@ boxes in the issue body are older than this ledger.
   production operations (#307) and durable orchestration (#324) come after
   Local V1. TypeScript 7 (#561) is blocked upstream.
 
-## Resuming the dogfood pass (reconciled 15 Dec 2026)
+## Resuming the dogfood pass
 
-Reconciled against `main` at `e106e224` (15 Dec). The item-by-item list covers
-the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The later
+Reconciled against `main` at `e106e224` (15 Dec Melbourne time, 14 Dec UTC).
+The item-by-item list covers the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The later
 merges, #956, #957, #967 and #969, are noted where they matter (items 2 and 8
 and the review list). This section is a reading of merged code and PRs. It is not
 evidence for any item, and none of it has been checked by the owner on the
