@@ -172,9 +172,12 @@ export interface TelegramPollDeps {
 }
 
 /**
- * One long-poll round. Every update moves the offset past it, answered or not,
- * so nothing is delivered twice. Only the owner's fresh private text messages
- * are answered.
+ * One long-poll round. Only the owner's fresh private text messages are
+ * answered. An update moves the offset past it once it is ignored or its reply
+ * is sent; Telegram counts it confirmed at the next poll. If a reply fails, the
+ * offset stops at that update and the error is thrown, so it is retried after
+ * backoff. Delivery is at least once: a crash before the next poll re-reads
+ * the last batch.
  */
 export async function pollTelegramOnce(
   state: { offset?: number },
@@ -195,19 +198,24 @@ export async function pollTelegramOnce(
   let answered = 0;
   let ignored = 0;
   for (const update of updates) {
-    state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
     const text = ownerText(update, deps.config, Math.floor(deps.now() / 1000));
     if (text === null) {
       ignored += 1;
+      state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
       continue;
     }
     const reply = await answerTelegramText(text, deps.jarvis, deps.now());
     try {
       await sendTelegramMessage(deps.config, reply, callOptions);
-      answered += 1;
     } catch (error: unknown) {
-      deps.log(`Reply not sent: ${error instanceof Error ? error.message : "unknown error"}`);
+      // Leave this update unconfirmed: the next poll (after backoff) gets it
+      // again, along with everything after it. The age rule ends retries.
+      state.offset = Math.max(state.offset ?? 0, update.update_id);
+      if (answered + ignored > 0) deps.log(`Answered ${answered}, ignored ${ignored}.`);
+      throw error;
     }
+    answered += 1;
+    state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
   }
   if (answered + ignored > 0) deps.log(`Answered ${answered}, ignored ${ignored}.`);
   return { answered, ignored };

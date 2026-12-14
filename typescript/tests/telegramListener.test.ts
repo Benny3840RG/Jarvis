@@ -249,6 +249,41 @@ describe("pollTelegramOnce", () => {
     assert.deepEqual(calls[0]?.body, { offset: 42, timeout: 25, allowed_updates: ["message"] });
   });
 
+  it("keeps a message whose reply failed, so the next poll retries it", async () => {
+    const calls: Call[] = [];
+    let sendAttempts = 0;
+    const batch = [
+      update(10, 555, "brief"),
+      update(11, OWNER, "brief"),
+      update(12, OWNER, "tomorrow"),
+    ];
+    const fetchImpl = async (url: string | URL | Request, init?: RequestInit) => {
+      const method = new URL(String(url)).pathname.split("/").at(-1) ?? "";
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      calls.push({ method, body });
+      if (method === "getUpdates") {
+        const offset = typeof body.offset === "number" ? body.offset : 0;
+        return Response.json({ ok: true, result: batch.filter((u) => u.update_id >= offset) });
+      }
+      sendAttempts += 1;
+      if (sendAttempts === 1) {
+        return Response.json({ ok: false, description: "Too Many Requests" }, { status: 429 });
+      }
+      return Response.json({ ok: true, result: { message_id: sendAttempts } });
+    };
+    const state: { offset?: number } = {};
+    const deps = { config: CONFIG, jarvis: reader(), fetchImpl, now: () => NOW, log: () => {} };
+
+    await assert.rejects(pollTelegramOnce(state, deps), TelegramApiError);
+    assert.equal(state.offset, 11);
+
+    const second = await pollTelegramOnce(state, deps);
+    assert.deepEqual(second, { answered: 2, ignored: 0 });
+    assert.equal(state.offset, 13);
+    const offsets = calls.filter((c) => c.method === "getUpdates").map((c) => c.body.offset);
+    assert.deepEqual(offsets, [undefined, 11]);
+  });
+
   it("does not log message text", async () => {
     const { fetchImpl } = telegramFake([update(10, 555, "my bank pin is 1234")]);
     const logs: string[] = [];

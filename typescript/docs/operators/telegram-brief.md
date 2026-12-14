@@ -121,9 +121,13 @@ from the chat id in `JARVIS_TELEGRAM_OWNER_CHAT_ID`. Anyone else who finds the
 bot gets no reply. Their messages are not passed to Jarvis and their text is not
 logged. Group chats are ignored, even yours.
 
-**After downtime.** Messages older than 10 minutes when the listener sees them
-are skipped, so a restart doesn't answer a pile of old questions. Every message
-is confirmed to Telegram, answered or not, so none is handled twice.
+**Delivery and restarts.** A message counts as handled once its reply is sent
+(or once it is ignored). Telegram is told at the next poll. If a reply fails to
+send, that message is kept and retried after the backoff below. If the listener
+stops or crashes between sending a reply and its next poll, the last batch is
+read again after a restart, so you may occasionally get the same answer twice.
+Messages older than 10 minutes when the listener sees them are skipped. That
+ends retries, and a restart doesn't answer a pile of old questions.
 
 **How it connects.** It long-polls Telegram (`getUpdates`), so it only makes
 outbound connections. There is no webhook and no open port. Only one listener

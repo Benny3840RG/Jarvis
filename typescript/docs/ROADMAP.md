@@ -5,7 +5,7 @@
 - Owner named Claude builder in chat on 2026-12-14.
 - Completed:
   - `npm run telegram:listen` (`src/integrations/telegram/telegramListener.ts`) long-polls `getUpdates` and answers `brief`/`today` and `tomorrow`, with a help reply for anything else.
-  - Only fresh (10 minutes or newer) private text messages from `JARVIS_TELEGRAM_OWNER_CHAT_ID` are answered. Every update is confirmed. Message text is never logged.
+  - Only fresh (10 minutes or newer) private text messages from `JARVIS_TELEGRAM_OWNER_CHAT_ID` are answered. The offset moves past a message only once it is ignored or its reply is sent. A failed reply is retried after backoff, so delivery is at least once. Message text is never logged.
   - Jarvis failures give a generic reply. A 409 conflict is named in the log. Backoff runs from 5 s to 60 s.
   - `telegramClient.ts` now has one `callTelegram` used by `sendMessage` and `getUpdates`. `TelegramSendError` extends `TelegramApiError`, which carries the HTTP status.
   - Doc: "Ask NOLAN by text" in `docs/operators/telegram-brief.md`.
@@ -13,7 +13,7 @@
 - Decisions:
   - A fixed word grammar, no model call: no API spend and no prompt injection from message text.
   - No route, OpenAPI, Convex or backup change: reads go through the existing `GET /api/v1/brief`, `/projects` and `/reminders` with the service token.
-  - The offset lives in memory. After a restart, unconfirmed messages are re-read and the 10-minute age rule skips stale ones.
+  - The offset lives in memory. After a restart, the last unconfirmed batch is re-read and may be answered twice. The 10-minute age rule skips stale messages and ends retries.
 - Not done: the owner's systemd setup and first live exchange.
 - Next:
   1. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
