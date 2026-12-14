@@ -62,6 +62,13 @@ one`) picks it. The question lapses after 10 minutes or on any other request.
 
 ## Try it without a microphone
 
+One command runs the whole scenario against the real HTTP server, with a fresh temporary data folder and a synthetic job, including a server restart. Your live records are not touched:
+
+```bash
+cd typescript && node --import tsx src/tools/runWorkbenchDemo.ts
+```
+
+Or by hand:
 On the HUD Voice panel, type with the wake word:
 
 1. `Nolan what did we settle on for the <a word from one of your job titles>`
@@ -75,3 +82,4 @@ On the HUD Voice panel, type with the wake word:
 - Converting a draft into a quote revision (needs an approval-bound action).
 - The workbench file is not yet in `npm run backup` archives.
 - Spoken checks on the Lenovo and the iPhone have not been done.
+- The Today header can still say "All clear" while a draft is waiting on you.
