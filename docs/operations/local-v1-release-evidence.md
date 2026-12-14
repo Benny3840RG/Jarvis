@@ -90,12 +90,12 @@ boxes in the issue body are older than this ledger.
   production operations (#307) and durable orchestration (#324) come after
   Local V1. TypeScript 7 (#561) is blocked upstream.
 
-## Resuming the dogfood pass (reconciled 14 Dec 2026)
+## Resuming the dogfood pass (reconciled 15 Dec 2026)
 
-Reconciled against `main` at `c7f77137` (14 Dec). The item-by-item list covers
+Reconciled against `main` at `e106e224` (15 Dec). The item-by-item list covers
 the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The later
-merges, #957, #967 and #969, are noted where they matter (item 2 and the review
-list). This section is a reading of merged code and PRs. It is not
+merges, #956, #957, #967 and #969, are noted where they matter (items 2 and 8
+and the review list). This section is a reading of merged code and PRs. It is not
 evidence for any item, and none of it has been checked by the owner on the
 host.
 
@@ -134,8 +134,8 @@ dogfood pass itself.
   (#925, #929, #931, #932). #929 adds a separate "Mark as sent" path for quotes
   sent outside Jarvis. The ledger says to re-prove only if the send or
   reconciliation path changed; whether these count is for the review to decide.
-- **Item 8 (golden workflow):** the quote PDF (#954, #955) and quote lifecycle
-  changed. The workflow path changed, so the "optional" re-run applies. It sends
+- **Item 8 (golden workflow):** the quote PDF (#954, #955, #956) and quote
+  lifecycle changed. The workflow path changed, so the "optional" re-run applies. It sends
   once to the owner's own mailbox, so it needs the owner's approval.
 - **Item 9 (home records):** task and reminder code changed (#889, #911, #942).
   The Google Home announcement code did not change, so no new announcement is
