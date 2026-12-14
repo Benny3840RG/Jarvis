@@ -80,6 +80,6 @@ On the HUD Voice panel, type with the wake word:
 ## Not done yet
 
 - Converting a draft into a quote revision (needs an approval-bound action).
-- The workbench file is not yet in `npm run backup` archives.
+- The workbench file is not captured by `npm run backup`. Archive v4 manifests name it as an exclusion, with how to recover it. Copy the file by hand if you want the drafts kept.
 - Spoken checks on the Lenovo and the iPhone have not been done.
 - The Today header can still say "All clear" while a draft is waiting on you.
