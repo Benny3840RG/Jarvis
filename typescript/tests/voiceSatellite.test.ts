@@ -191,6 +191,17 @@ describe("voice satellite — speech segmenter", () => {
     assert.equal(segmenter.speaking, false);
   });
 
+  it("keeps long, unbroken speech in one phrase", () => {
+    // Speech rises and falls between syllables; that must never be taken for a louder room.
+    const segmenter = new SpeechSegmenter();
+    const syllables: Buffer[] = [];
+    for (let i = 0; i < 12; i += 1) syllables.push(tone(200, 0.3), tone(200, 0.1));
+    const phrases = feed(segmenter, Buffer.concat([hiss(1000), ...syllables, hiss(1500)]));
+    assert.equal(phrases.length, 1);
+    const ms = bytesToMs(phrases[0]!.length);
+    assert.ok(ms >= 4800, `phrase length ${ms} ms`);
+  });
+
   it("rejects a frame length that cannot hold a sample", () => {
     assert.throws(() => new SpeechSegmenter({ frameMs: 0 }));
     assert.throws(() => new SpeechSegmenter({ frameMs: 0.01 }));

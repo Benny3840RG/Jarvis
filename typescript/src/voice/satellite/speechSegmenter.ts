@@ -56,11 +56,13 @@ const NOISE_FLOOR_ADAPT = 0.05;
  */
 const NOISE_FLOOR_FALL = 0.5;
 /**
- * During a phrase, the quietest frame of this window stands in for the background.
- * Speech always has gaps quieter than this, so it only moves the floor when the room
- * itself got louder (a fan or TV came on), which lets the phrase end on time.
+ * During a phrase, a window this long whose loudest and quietest frames are within
+ * STEADY_SPREAD_DB is taken as a steadier, louder background (a fan or TV came on),
+ * not speech, and the floor rises to it so the phrase can end on time. Speech rises
+ * and falls between syllables by more than that, so it never moves the floor.
  */
 const SPEECH_FLOOR_WINDOW_MS = 3000;
+const STEADY_SPREAD_DB = 6;
 
 export class SpeechSegmenter {
   readonly #frameBytes: number;
@@ -192,12 +194,14 @@ export class SpeechSegmenter {
     return null;
   }
 
-  /** Raise the floor to the quietest frame of the last window, if the room got louder. */
+  /** Raise the floor to a steady, louder background that has lasted the whole window. */
   #followRisingFloor(level: number): void {
     this.#phraseLevels.push(level);
     if (this.#phraseLevels.length > this.#speechFloorFrames) this.#phraseLevels.shift();
     if (this.#phraseLevels.length < this.#speechFloorFrames || this.#noiseFloor === null) return;
     const quietest = Math.min(...this.#phraseLevels);
+    const loudest = Math.max(...this.#phraseLevels);
+    if (loudest - quietest > STEADY_SPREAD_DB) return;
     if (quietest > this.#noiseFloor) this.#noiseFloor = clampFloor(quietest);
   }
 
