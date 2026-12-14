@@ -172,6 +172,14 @@ describe("voice satellite — speech segmenter", () => {
     assert.deepEqual(feed(segmenter, hiss(2000)), []);
   });
 
+  it("recovers quickly when the stream starts in the middle of speech", () => {
+    // The first frame is speech, so the floor starts at the speech level. A short quiet gap
+    // must be enough to bring it down so the next phrase is heard.
+    const segmenter = new SpeechSegmenter();
+    const audio = Buffer.concat([tone(600, 0.1), hiss(120), tone(800, 0.1), hiss(1200)]);
+    assert.equal(feed(segmenter, audio).length, 1);
+  });
+
   it("rejects a frame length that cannot hold a sample", () => {
     assert.throws(() => new SpeechSegmenter({ frameMs: 0 }));
     assert.throws(() => new SpeechSegmenter({ frameMs: 0.01 }));
@@ -453,8 +461,10 @@ describe("voice satellite — whisper.cpp transcriber", () => {
   it("posts the clip as a WAV file with the wake-word prompt", async () => {
     let seen: FormData | undefined;
     let seenUrl = "";
+    let seenRedirect = "";
     const fetch: TranscriberFetch = async (url, init) => {
       seenUrl = url;
+      seenRedirect = init.redirect;
       seen = init.body;
       return { ok: true, status: 200, json: async () => ({ text: " Nolan, add a task.\n" }) };
     };
@@ -465,6 +475,8 @@ describe("voice satellite — whisper.cpp transcriber", () => {
     const text = await transcriber.transcribe(encodeWav(tone(100, 0.2)));
     assert.equal(text, "Nolan, add a task.");
     assert.equal(seenUrl, "http://127.0.0.1:8178/inference");
+    // Raw microphone audio must never follow a redirect off this machine.
+    assert.equal(seenRedirect, "error");
     const file = seen!.get("file");
     assert.ok(file instanceof Blob);
     assert.equal(file.type, "audio/wav");

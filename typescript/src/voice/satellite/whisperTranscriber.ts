@@ -11,7 +11,7 @@
 
 export type TranscriberFetch = (
   url: string,
-  init: { method: "POST"; body: FormData; signal?: AbortSignal },
+  init: { method: "POST"; body: FormData; redirect: "error"; signal?: AbortSignal },
 ) => Promise<Readonly<{ ok: boolean; status: number; json(): Promise<unknown> }>>;
 
 export interface SpeechTranscriber {
@@ -71,6 +71,8 @@ export class WhisperServerTranscriber implements SpeechTranscriber {
       response = await this.#fetch(this.#url, {
         method: "POST",
         body: form,
+        // Never follow a redirect: the clip is raw microphone audio and must stay on this machine.
+        redirect: "error",
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
     } catch {

@@ -50,6 +50,11 @@ const MIN_NOISE_FLOOR_DBFS = -90;
 const MAX_NOISE_FLOOR_DBFS = -25;
 /** How quickly the noise floor follows the room (per quiet frame). */
 const NOISE_FLOOR_ADAPT = 0.05;
+/**
+ * The floor falls much faster than it rises, so a stream that starts mid-speech
+ * (floor seeded at the speech level) recovers within a few quiet frames.
+ */
+const NOISE_FLOOR_FALL = 0.5;
 
 export class SpeechSegmenter {
   readonly #frameBytes: number;
@@ -146,9 +151,8 @@ export class SpeechSegmenter {
         this.#voiceRun += 1;
       } else {
         this.#voiceRun = 0;
-        this.#noiseFloor = clampFloor(
-          this.#noiseFloor + (level - this.#noiseFloor) * NOISE_FLOOR_ADAPT,
-        );
+        const rate = level < this.#noiseFloor ? NOISE_FLOOR_FALL : NOISE_FLOOR_ADAPT;
+        this.#noiseFloor = clampFloor(this.#noiseFloor + (level - this.#noiseFloor) * rate);
       }
       if (this.#voiceRun >= this.#startFrames) {
         this.#speaking = true;
