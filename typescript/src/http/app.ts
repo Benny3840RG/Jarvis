@@ -99,6 +99,7 @@ import {
   type VoiceDirectWriter,
 } from "../voice/voiceDirectWrite.js";
 import { createVoiceWriteTargetFromEnv, type VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
+import { readAwaitingDecisions } from "../briefs/awaitingDecisions.js";
 import { approvedScopeFromQuotes } from "../workbench/approvedScope.js";
 import { WorkbenchService } from "../workbench/workbenchService.js";
 import { resolveReminderTimezone } from "../reminders/due.js";
@@ -670,6 +671,8 @@ export async function createJarvisHttpApp(
             invoices: invoiceStore,
             errands: errandStore,
             builds: buildStore,
+            awaitingDecisions: () =>
+              readAwaitingDecisions({ toolActions: toolActionService, workbench }),
             ...(quoteRepository
               ? {
                   quoteRegister: async () =>

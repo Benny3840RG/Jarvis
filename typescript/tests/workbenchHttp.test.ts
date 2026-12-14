@@ -142,6 +142,12 @@ describe("job workbench over HTTP", () => {
     assert.equal(body.data.draft.sendable, false);
     assert.equal(body.data.context.activeProjectTitle, "Testerson back deck");
 
+    // Step 1 of the handover: a greeting before the wake word, then the brief.
+    const morning = await say(app, sessionId, "Morning, Nolan. What actually needs me today?");
+    assert.equal(morning.dispatch.decision, "answered");
+    const brief = (morning.dispatch as { answer?: string }).answer ?? "";
+    assert.match(brief, /Testerson back deck draft, still open: materials, GST treatment/);
+
     const anonymous = await app.inject({ method: "GET", url: "/api/v1/workbench" });
     assert.equal(anonymous.statusCode, 401);
   });

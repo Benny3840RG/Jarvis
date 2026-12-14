@@ -20,10 +20,14 @@
   - Promoting a draft to a quote revision (needs an approval-bound action).
   - Owner's spoken check on the Lenovo and iPhone (required before merge for voice/HUD changes).
   - JSON only; no Convex port.
+- Slice 2 (same PR): "Morning, Nolan. What actually needs me today?"
+  - A fixed list of greetings may come before the wake word (`splitVoiceWakeWord`). `Morning everyone, Nolan …` still does not wake it.
+  - New rundown phrases (`what needs me today`, `what needs my attention`, …).
+  - The rundown names booked jobs past their day first, then adds `Waiting on you:` staged approvals plus the open workbench draft (`src/briefs/awaitingDecisions.ts`). A failed read is named.
 - Next:
-  1. Morning brief by voice: "Morning, Nolan. What actually needs me today?" (greeting before the wake word, the phrase, decisions awaiting the owner).
-  2. Workbench record in backup export/verify/restore.
-  3. Promote a draft to a quote revision through Approvals.
+  1. Workbench record in backup export/verify/restore.
+  2. Promote a draft to a quote revision through Approvals.
+  3. Rank the whole rundown by urgency, and show its evidence and last refresh on the phone.
 
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 
