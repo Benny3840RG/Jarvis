@@ -407,7 +407,7 @@ describe("voice satellite — Jarvis voice client", () => {
         [
           response(201, { sessionId: "s-1" }),
           response(200, { dispatch: { decision: "cancelled" } }),
-          response(404, {}),
+          response(404, { type: "urn:jarvis:problem:voice-session-not-found" }),
           response(201, { sessionId: "s-2" }),
           response(200, { dispatch: { decision: "cancelled" } }),
         ],
@@ -419,6 +419,22 @@ describe("voice satellite — Jarvis voice client", () => {
     assert.equal(calls.length, 5);
     assert.match(calls[2]!.url, /sessions\/s-1\/utterances$/);
     assert.match(calls[4]!.url, /sessions\/s-2\/utterances$/);
+  });
+
+  it("never replays a turn on a 404 that isn't Jarvis saying the session is gone", async () => {
+    const calls: Call[] = [];
+    const client = new JarvisVoiceClient({
+      baseUrl: "http://127.0.0.1:3000",
+      fetch: scriptedFetch(
+        [response(201, { sessionId: "s-1" }), response(404, { type: "about:blank" })],
+        calls,
+      ),
+    });
+    await assert.rejects(
+      client.send({ transcript: "yes", heardTranscript: "Nolan yes" }),
+      JarvisVoiceError,
+    );
+    assert.equal(calls.length, 2);
   });
 
   it("sends the service token when one is configured", async () => {

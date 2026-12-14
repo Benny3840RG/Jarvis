@@ -97,8 +97,9 @@ export class JarvisVoiceClient {
   }
 
   /**
-   * Sends one heard command. A session that expired is reopened once and the
-   * turn retried; any other failure throws {@link JarvisVoiceError}.
+   * Sends one heard command. When Jarvis answers that the session no longer exists,
+   * it handled nothing, so the session is reopened once and the turn retried. Any
+   * other failure, a 404 without that answer included, throws {@link JarvisVoiceError}.
    */
   async send(turn: { transcript: string; heardTranscript: string }): Promise<VoiceTurnResult> {
     const body = JSON.stringify({
@@ -114,7 +115,7 @@ export class JarvisVoiceClient {
         body,
         "application/json",
       );
-      if (response.status === 404 && attempt === 0) {
+      if (response.status === 404 && attempt === 0 && (await isSessionNotFound(response))) {
         this.#sessionId = null;
         continue;
       }
@@ -210,5 +211,17 @@ export class JarvisVoiceClient {
       if (error instanceof JarvisVoiceError) throw error;
       throw new JarvisVoiceError("Jarvis could not be reached.", 0);
     }
+  }
+}
+
+/** Jarvis's own "voice session not found" answer, which it gives before handling anything. */
+const SESSION_NOT_FOUND = "urn:jarvis:problem:voice-session-not-found";
+
+async function isSessionNotFound(response: { json(): Promise<unknown> }): Promise<boolean> {
+  try {
+    const body = (await response.json()) as { type?: unknown } | null;
+    return body?.type === SESSION_NOT_FOUND;
+  } catch {
+    return false;
   }
 }
