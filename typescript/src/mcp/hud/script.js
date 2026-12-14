@@ -194,7 +194,7 @@
             healthCheckInFlight = false;
           }
         }
-        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) { state.host = data.host && typeof data.host === "object" ? data.host : null; state.development = data.development && typeof data.development === "object" ? data.development : null; state.network = data.network && typeof data.network === "object" ? data.network : null; } if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
+        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) { state.host = data.host && typeof data.host === "object" ? data.host : null; state.development = data.development && typeof data.development === "object" ? data.development : null; state.network = data.network && typeof data.network === "object" ? data.network : null; } if ("workbench" in data) state.workbench = data.workbench && typeof data.workbench === "object" ? data.workbench : null; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
         window.addEventListener("message", (event) => { if (event.source !== window.parent) return; const message = event.data; if (!message || message.jsonrpc !== "2.0") return; if (typeof message.id === "number") { const waiting = pending.get(message.id); if (!waiting) return; pending.delete(message.id); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; } if (message.method === "ui/notifications/tool-result") update(message.params); }, { passive: true });
         const bridgeReady = (async () => { await request("ui/initialize", { appInfo: { name: "jarvis-dashboard", version: "0.2.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }); notify("ui/notifications/initialized", {}); bridgeInitialised = true; void checkConnectionHealth(true); activity("HUD bridge online", "MCP Apps connection initialised"); })();
         async function callTool(name, args = {}) { await bridgeReady; const result = await request("tools/call", { name, arguments: args }); update(result); return result; }
@@ -774,6 +774,7 @@
         /*hud:include scripts/05-quote-mark-sent.js*/
         /*hud:include scripts/06-quote-from-photos.js*/
         /*hud:include scripts/07-create-quote.js*/
+        /*hud:include scripts/09-job-draft.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -1105,7 +1106,7 @@
               ? { label: answer, tone: "ok" }
               : { label: "Sorry, I couldn't get an answer for that just now.", tone: "warn" };
           }
-          if (dispatch && dispatch.decision === "conversation") {
+          if (dispatch && (dispatch.decision === "conversation" || dispatch.decision === "workbench")) {
             var reply = typeof dispatch.reply === "string" ? dispatch.reply : "";
             return reply.trim()
               ? { label: reply, tone: "ok" }
@@ -1473,7 +1474,7 @@
                   renderLatency(startedAt, voiceClock(), false);
                   renderResult(payload.dispatch);
                   renderPending(payload.pending);
-                  var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone");
+                  var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone" || payload.dispatch.decision === "workbench");
                   if (written && typeof callTool === "function") callTool("show_jarvis_dashboard").catch(function () { /* the next poll catches up */ });
                 })
                 .catch(function (error) {
@@ -1726,6 +1727,7 @@
             { id: "systems", zone: "workspace", mount: "view-systems", title: "Systems" },
             { id: "presence", zone: "workspace", mount: "hud-presence", title: "Presence" },
             { id: "approvals", zone: "workspace", mount: "approvals-stage", title: "Approvals" },
+            { id: "job-draft", zone: "workspace", mount: "today-job-draft", title: "Job draft", render: renderJobDraft },
           ].forEach((panel) => registerHudPanel(panel));
         }
         if (typeof window !== "undefined") {

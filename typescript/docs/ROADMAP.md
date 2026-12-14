@@ -1,5 +1,30 @@
 # Jarvis TypeScript Roadmap
 
+## NOLAN job workbench, slice 1 (handover of 15 Dec 2026)
+
+- Owner instruction in chat on 2026-12-14: implement the NOLAN handover ("Run one Beez Treez job end to end", acceptance scenario steps 2 to 6). Claude is builder on `claude/gallant-fermi-b617sc`.
+- Completed:
+  - `src/workbench/`: a deterministic job workbench. `What did we settle on for that deck?` reads the last finalized quote revision for the job, any later working draft and job notes (labelled not a commitment). `Make the screen vertical, last bay only. Allow eight hours at a hundred an hour. Leave materials open.` makes a working draft version. `Actually make that six. What changed?` gives "$600, down $200" and keeps the scope change. `Hold off sending`, `Show me on my phone`, `Where did we get to yesterday?`.
+  - Durable record `data/jarvis-workbench.json` (atomic write under the file lock; an unreadable file is reported and left untouched). Restart-safe: the acceptance test restarts the service and crosses Melbourne midnight with a controlled clock.
+  - Voice route: wake-authorised speech that the existing grammar returns as unrecognised, with nothing pending, reaches the workbench before small talk or the paid model. New dispatch decision `workbench` (contract first).
+  - `GET /api/v1/workbench` (service token). The loopback HUD snapshot carries the same view; Today view shows a **Job draft** card (display only).
+  - Operator doc: `docs/operators/workbench.md`. Tests: `tests/workbench.test.ts`, `tests/workbenchHttp.test.ts`.
+- Decisions:
+  - Money in integer cents. Hours to the quarter. All-or-nothing per utterance.
+  - No invented rate: the business default labour rate is used only when set (default is 0 = unset).
+  - GST is "not confirmed" unless the approved quote carries it or the owner says so.
+  - The draft never edits, finalizes or sends a quote; `sendable` is always false.
+  - The phone view rides on the existing loopback snapshot, so no new token-free route.
+- Not done (gaps):
+  - `jarvis-workbench.json` is not yet in `npm run backup` archives.
+  - Promoting a draft to a quote revision (needs an approval-bound action).
+  - Owner's spoken check on the Lenovo and iPhone (required before merge for voice/HUD changes).
+  - JSON only; no Convex port.
+- Next:
+  1. Morning brief by voice: "Morning, Nolan. What actually needs me today?" (greeting before the wake word, the phrase, decisions awaiting the owner).
+  2. Workbench record in backup export/verify/restore.
+  3. Promote a draft to a quote revision through Approvals.
+
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 
 - Owner named Claude builder in chat on 2026-12-14.

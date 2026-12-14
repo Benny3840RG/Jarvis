@@ -4869,6 +4869,36 @@
         }
       }
     },
+    "/api/v1/workbench": {
+      "get": {
+        "operationId": "getWorkbench",
+        "summary": "Read the job workbench",
+        "description": "Returns the active job, the last thing NOLAN said on the workbench and the active job's working draft, from the durable workbench record. Read-only. A working draft is never a quote and nothing here sends anything. 503 when the workbench record cannot be read; the record is left untouched.",
+        "tags": ["Briefs"],
+        "security": [{ "serviceToken": [] }],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The workbench view.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkbenchResponse" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "500": { "$ref": "#/components/responses/InternalServerError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/brief": {
       "get": {
         "operationId": "getDailyBrief",
@@ -9548,7 +9578,7 @@
         "properties": {
           "decision": {
             "type": "string",
-            "description": "The outcome of handling the utterance. saved: an owner-approved direct voice write (add a task, reminder or errand; mark a task or errand done) was written at once on the voice project, whether dictated or understood from plain speech. undone: \"Nolan undo\" reversed the session's last direct write. undo-unavailable: nothing was reversed; reason says why.",
+            "description": "The outcome of handling the utterance. saved: an owner-approved direct voice write (add a task, reminder or errand; mark a task or errand done) was written at once on the voice project, whether dictated or understood from plain speech. undone: \"Nolan undo\" reversed the session's last direct write. undo-unavailable: nothing was reversed; reason says why. workbench: the job workbench answered from its own durable record (what was approved for a job, a working draft built or corrected by voice, or where the last session got to); reply holds the spoken text. A working draft is never a quote, and the workbench never sends anything.",
             "enum": [
               "ignored-interim",
               "empty",
@@ -9569,7 +9599,8 @@
               "actuation-failed",
               "saved",
               "undone",
-              "undo-unavailable"
+              "undo-unavailable",
+              "workbench"
             ]
           },
           "command": {
@@ -9608,7 +9639,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "description": "Spoken conversational reply. Present only for conversation. Bounded by JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS (default 600, at most 2000)."
+            "description": "Spoken reply. Present only for conversation and workbench. A conversation reply is bounded by JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS (default 600, at most 2000); a workbench reply is at most 2000 characters."
           },
           "conversationReason": {
             "type": "string",
@@ -10001,7 +10032,7 @@
           },
           {
             "if": {
-              "properties": { "decision": { "const": "conversation" } },
+              "properties": { "decision": { "enum": ["conversation", "workbench"] } },
               "required": ["decision"]
             },
             "then": { "required": ["reply"], "properties": { "reply": {} } },
@@ -14346,6 +14377,176 @@
             "minimum": 0
           }
         }
+      },
+      "WorkbenchDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A working draft of a change to one job, built by voice. It is not a quote: it never edits, finalizes or sends a quote revision. sendable is always false.",
+        "required": [
+          "id",
+          "projectId",
+          "projectTitle",
+          "version",
+          "status",
+          "held",
+          "sendable",
+          "base",
+          "scopeChanges",
+          "labour",
+          "materials",
+          "gst",
+          "knownSubtotalCents",
+          "outstanding",
+          "summary",
+          "history",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "projectId": { "type": "string", "minLength": 1 },
+          "projectTitle": { "type": "string" },
+          "version": { "type": "integer", "minimum": 0 },
+          "status": { "type": "string", "enum": ["working-draft"] },
+          "held": { "type": "boolean", "description": "The owner said to hold off sending." },
+          "sendable": { "type": "boolean", "enum": [false] },
+          "base": {
+            "description": "The approved quote revision the draft started from. Referenced only; never changed.",
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["quoteId", "number", "revision", "subtotalCents", "totalCents"],
+                "properties": {
+                  "quoteId": { "type": "string" },
+                  "number": { "type": "string" },
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "subtotalCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole cents, AUD."
+                  },
+                  "totalCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole cents, AUD."
+                  },
+                  "taxRate": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              }
+            ]
+          },
+          "scopeChanges": { "type": "array", "items": { "type": "string" } },
+          "labour": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["hours", "rateCents", "amountCents", "rateSource"],
+                "properties": {
+                  "hours": { "type": "number", "exclusiveMinimum": 0 },
+                  "rateCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole cents, AUD."
+                  },
+                  "amountCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Whole cents, AUD."
+                  },
+                  "rateSource": { "type": "string", "enum": ["spoken", "business-default"] }
+                }
+              }
+            ]
+          },
+          "materials": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+              "status": { "type": "string", "enum": ["pending", "set"] },
+              "amountCents": { "type": "integer", "minimum": 0, "description": "Whole cents, AUD." }
+            }
+          },
+          "gst": { "type": "string", "enum": ["unconfirmed", "exclusive", "inclusive"] },
+          "knownSubtotalCents": {
+            "description": "Ex-GST subtotal when labour and materials are both known; null otherwise. Never a final quote.",
+            "oneOf": [
+              { "type": "null" },
+              { "type": "integer", "minimum": 0, "description": "Whole cents, AUD." }
+            ]
+          },
+          "outstanding": { "type": "array", "items": { "type": "string" } },
+          "summary": {
+            "type": "string",
+            "description": "The same words NOLAN speaks for this draft."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["version", "at", "change"],
+              "properties": {
+                "version": { "type": "integer", "minimum": 1 },
+                "at": { "type": "integer", "description": "Epoch milliseconds." },
+                "change": { "type": "string" }
+              }
+            }
+          },
+          "updatedAt": { "type": "integer", "description": "Epoch milliseconds." }
+        }
+      },
+      "WorkbenchView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["context", "draft"],
+        "description": "Where the job workbench is up to, read from its durable record.",
+        "properties": {
+          "context": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "activeProjectId",
+              "activeProjectTitle",
+              "lastActivityAt",
+              "lastReply",
+              "pendingChoice"
+            ],
+            "properties": {
+              "activeProjectId": { "oneOf": [{ "type": "null" }, { "type": "string" }] },
+              "activeProjectTitle": { "oneOf": [{ "type": "null" }, { "type": "string" }] },
+              "lastActivityAt": {
+                "oneOf": [
+                  { "type": "null" },
+                  { "type": "integer", "description": "Epoch milliseconds." }
+                ]
+              },
+              "lastReply": { "oneOf": [{ "type": "null" }, { "type": "string" }] },
+              "pendingChoice": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Job titles NOLAN asked the owner to choose between."
+                  }
+                ]
+              }
+            }
+          },
+          "draft": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/WorkbenchDraft" }]
+          }
+        }
+      },
+      "WorkbenchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": { "data": { "$ref": "#/components/schemas/WorkbenchView" } }
       },
       "BriefResponse": {
         "type": "object",
