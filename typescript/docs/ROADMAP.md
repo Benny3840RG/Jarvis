@@ -15,6 +15,26 @@
   1. Persist sent-alert keys if repeats after a restart turn out to matter.
   2. Show reminder-alert health in system status.
 
+## Telegram morning brief, slice 1 (#966, 2026-12-13)
+
+- Decision (owner, 2026-12-13, after a council review): give NOLAN a text channel inside Jarvis before adopting an agent platform. OpenClaw is set aside for now because of its 2026 security record and because the MCP listener has no inbound auth. It can be revisited on separate hardware with read-only MCP once the guards below exist. The Lenovo can stay on all day but is not the final server, so the runner is a one-shot command for cron or systemd.
+- Completed:
+  - `npm run telegram:brief` (`src/integrations/telegram/`, `src/tools/runTelegramBrief.ts`) reads `GET /api/v1/brief` and sends one plain-text message to the owner's chat.
+  - It is off unless `JARVIS_TELEGRAM_BOT_TOKEN` and `JARVIS_TELEGRAM_OWNER_CHAT_ID` are both set.
+  - The token is never echoed or logged. Telegram's reply is read under a 64 KiB cap with a 15 s deadline. Messages are kept under 4096 characters.
+  - `resolveJarvisApiConfig` is now exported from `src/mcp/config.ts` so one-shot runners share the MCP adapter's loopback API rules.
+  - Operator doc: `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramBrief.test.ts`.
+- Decisions:
+  - No HTTP route, OpenAPI, Convex or backup change: the runner is a client of the existing brief route.
+  - Messages are plain text (no Markdown/HTML parse mode), so titles cannot inject formatting.
+  - Only what the brief holds goes out (titles, quote numbers and totals). Whether Australian privacy law applies has not been checked.
+- Not done: the owner's bot setup and first live send.
+- Next:
+  1. Inbound read-only replies ("what's on tomorrow") by long-polling, accepting only the owner's chat id.
+  2. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
+  3. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
 ## Parked option: native iOS builds with xtool (2026-12-12)
 
 - Not scheduled. The owner flagged [xtool](https://github.com/xtool-org/xtool) on 2026-12-12 as likely to come in handy.
