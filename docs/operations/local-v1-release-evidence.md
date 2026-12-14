@@ -158,6 +158,8 @@ dogfood pass itself.
 - #882 security halt reconciliation.
 - #950 sends job-site photos to Anthropic when
   `JARVIS_PHOTO_QUOTE_PROVIDER=anthropic`.
+- #967 (merged 13 Dec) sends the daily brief to Telegram when
+  `JARVIS_TELEGRAM_BOT_TOKEN` and `JARVIS_TELEGRAM_OWNER_CHAT_ID` are set.
 - Not a finding: an earlier audit asked whether
   `quoteFinalization.finalizeRevision` checks the service token. Its internal
   `prepareFinalization` step calls `requireOwner` first.
