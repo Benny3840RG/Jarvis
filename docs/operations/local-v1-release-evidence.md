@@ -92,8 +92,10 @@ boxes in the issue body are older than this ledger.
 
 ## Resuming the dogfood pass (reconciled 12 Dec 2026)
 
-Reconciled against `main` at `e601f75d` (10 Dec), 60 commits after candidate
-`1058a439`. This section is a reading of merged code and PRs. It is not
+Reconciled against `main` at `2d563a93` (13 Dec). The item-by-item list covers
+the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The two later
+merges, #957 and #967, are noted where they matter (item 2 and the review
+list). This section is a reading of merged code and PRs. It is not
 evidence for any item, and none of it has been checked by the owner on the
 host.
 
