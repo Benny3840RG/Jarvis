@@ -102,7 +102,8 @@ export function matchWakePhrase(raw: string, options: WakePhraseOptions = {}): W
   if (rest.length === 0) return { status: "awake" };
   // A second wake word straight after the first ("Nolan Nolan …") is dropped once.
   const restWords = rest.split(" ");
-  const repeated = restWords.length > 1 && normaliseWord(restWords[0]!) === wake;
+  const repeated = normaliseWord(restWords[0]!) === wake;
+  if (repeated && restWords.length === 1) return { status: "awake" };
   const command = repeated ? restWords.slice(1).join(" ") : rest;
   return {
     status: "command",

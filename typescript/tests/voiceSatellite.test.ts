@@ -180,6 +180,17 @@ describe("voice satellite — speech segmenter", () => {
     assert.equal(feed(segmenter, audio).length, 1);
   });
 
+  it("ends a phrase when the room gets louder partway through", () => {
+    // A fan comes on during the phrase: steady noise well above the old floor must not
+    // keep the phrase open until the 12 s cap.
+    const segmenter = new SpeechSegmenter();
+    const phrases = feed(segmenter, Buffer.concat([hiss(1000), tone(600, 0.3), tone(6000, 0.02)]));
+    assert.equal(phrases.length, 1);
+    const ms = bytesToMs(phrases[0]!.length);
+    assert.ok(ms < 6000, `phrase length ${ms} ms`);
+    assert.equal(segmenter.speaking, false);
+  });
+
   it("rejects a frame length that cannot hold a sample", () => {
     assert.throws(() => new SpeechSegmenter({ frameMs: 0 }));
     assert.throws(() => new SpeechSegmenter({ frameMs: 0.01 }));
@@ -222,6 +233,7 @@ describe("voice satellite — wake phrase gate", () => {
     assert.deepEqual(matchWakePhrase("Nolan."), { status: "awake" });
     assert.deepEqual(matchWakePhrase("Hey Nolan?"), { status: "awake" });
     assert.deepEqual(matchWakePhrase("Nolan [BLANK_AUDIO]"), { status: "awake" });
+    assert.deepEqual(matchWakePhrase("Nolan Nolan."), { status: "awake" });
   });
 
   it("rewrites a configured alias to the main wake word", () => {
@@ -708,6 +720,11 @@ describe("voice satellite — settings", () => {
     );
     assert.throws(
       () => new JarvisVoiceClient({ baseUrl: "http://192.168.1.20:3000", token: "t" }),
+      /must be https/,
+    );
+    // Transcripts are private even with no token.
+    assert.throws(
+      () => new JarvisVoiceClient({ baseUrl: "http://192.168.1.20:3000" }),
       /must be https/,
     );
     assert.doesNotThrow(

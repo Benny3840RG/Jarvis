@@ -55,6 +55,12 @@ const NOISE_FLOOR_ADAPT = 0.05;
  * (floor seeded at the speech level) recovers within a few quiet frames.
  */
 const NOISE_FLOOR_FALL = 0.5;
+/**
+ * During a phrase, the quietest frame of this window stands in for the background.
+ * Speech always has gaps quieter than this, so it only moves the floor when the room
+ * itself got louder (a fan or TV came on), which lets the phrase end on time.
+ */
+const SPEECH_FLOOR_WINDOW_MS = 3000;
 
 export class SpeechSegmenter {
   readonly #frameBytes: number;
@@ -66,8 +72,11 @@ export class SpeechSegmenter {
   readonly #minSpeechFrames: number;
   readonly #maxSegmentFrames: number;
   readonly #preRollFrames: number;
+  readonly #speechFloorFrames: number;
 
   #carry: Buffer = Buffer.alloc(0);
+  /** Levels of the latest frames of the phrase in progress, newest last. */
+  #phraseLevels: number[] = [];
   #noiseFloor: number | null = null;
   #preRoll: Buffer[] = [];
   #voiceRun = 0;
@@ -89,6 +98,7 @@ export class SpeechSegmenter {
     this.#absoluteFloorDbfs = options.absoluteFloorDbfs ?? DEFAULTS.absoluteFloorDbfs;
     this.#startFrames = Math.max(1, Math.round(options.startFrames ?? DEFAULTS.startFrames));
     this.#silenceFrames = frames(options.silenceMs ?? DEFAULTS.silenceMs);
+    this.#speechFloorFrames = frames(SPEECH_FLOOR_WINDOW_MS);
     this.#minSpeechFrames = frames(options.minSpeechMs ?? DEFAULTS.minSpeechMs);
     // Round down so a phrase never runs past the cap whisper is sized for.
     this.#maxSegmentFrames = Math.max(
@@ -166,6 +176,7 @@ export class SpeechSegmenter {
     }
 
     this.#segment.push(frame);
+    this.#followRisingFloor(level);
     if (voiced) {
       this.#speechFrames += 1;
       this.#silenceRun = 0;
@@ -181,7 +192,17 @@ export class SpeechSegmenter {
     return null;
   }
 
+  /** Raise the floor to the quietest frame of the last window, if the room got louder. */
+  #followRisingFloor(level: number): void {
+    this.#phraseLevels.push(level);
+    if (this.#phraseLevels.length > this.#speechFloorFrames) this.#phraseLevels.shift();
+    if (this.#phraseLevels.length < this.#speechFloorFrames || this.#noiseFloor === null) return;
+    const quietest = Math.min(...this.#phraseLevels);
+    if (quietest > this.#noiseFloor) this.#noiseFloor = clampFloor(quietest);
+  }
+
   #endPhrase(): void {
+    this.#phraseLevels = [];
     this.#speaking = false;
     this.#segment = [];
     this.#speechFrames = 0;

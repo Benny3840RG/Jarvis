@@ -82,8 +82,9 @@ export class JarvisVoiceClient {
     }
     this.#baseUrl = trimSlash(parsed.origin + parsed.pathname);
     this.#token = options.token && options.token.length > 0 ? options.token : undefined;
-    if (this.#token && parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
-      throw new Error("The Jarvis URL must be https to send the service token off this machine.");
+    // Transcripts and replies are private, so anything leaving this machine goes over https.
+    if (parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+      throw new Error("The Jarvis URL must be https when Jarvis is on another machine.");
     }
     this.#profile = options.profile ?? "client";
     this.#fetch = options.fetch ?? (globalThis.fetch as unknown as SatelliteFetch);
