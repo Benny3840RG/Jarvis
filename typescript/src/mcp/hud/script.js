@@ -608,12 +608,13 @@
         function todayDue(reminder) { if (typeof reminder.dueAt === "number") { try { return new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(reminder.dueAt)); } catch { /* fall through */ } } return reminder.dueRaw ? String(reminder.dueRaw) : "No time set"; }
         function plural(count, one, many) { return count + " " + (count === 1 ? one : many); }
         // BEGIN today-summary
-        function todaySummaryText(taskCount, overdueCount, errandCount, loaded) {
+        function todaySummaryText(taskCount, overdueCount, errandCount, loaded, draftCount) {
           var parts = [];
           var count = function (n, one, many) { return n + " " + (n === 1 ? one : many); };
           if (taskCount > 0) parts.push(count(taskCount, "task", "tasks"));
           if (overdueCount > 0) parts.push(count(overdueCount, "overdue reminder", "overdue reminders"));
           if (errandCount > 0) parts.push(count(errandCount, "errand", "errands"));
+          if (draftCount > 0) parts.push(count(draftCount, "job draft to decide", "job drafts to decide"));
           if (parts.length) return parts.join(" · ");
           return loaded ? "All clear. Nothing needs doing right now." : "Loading your day…";
         }
@@ -647,7 +648,7 @@
           text(approvals, waiting === 1 ? "1 thing is waiting for your approval" : waiting + " things are waiting for your approval");
           const approvalsCount = byId("nav-approvals-count"); if (approvalsCount) text(approvalsCount, waiting);
           renderQuoteChase(now);
-          text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded));
+          text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded, state.workbench && state.workbench.draft && state.workbench.draft.version > 0 ? 1 : 0));
           const navCount = byId("nav-today-count"); if (navCount) text(navCount, open.length + overdue);
         }
         function render() { renderToday(); renderCounts(); renderFocus(); renderBoard(); renderReminders(); renderSystems(); renderCategories(); renderPriorities(); renderRightReminders(); renderOperations(); renderActivity(); renderInbox(); renderActivityTimeline(); renderLiveWork(); renderGeneral(); renderCredentials(); renderLimitsChip(); renderTeamBoard(); hudPanelRegistry.forEach((panel) => { if (typeof panel.render !== "function") return; try { panel.render(state); } catch { /* an extension panel stays fail-closed */ } }); }
