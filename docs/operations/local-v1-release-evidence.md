@@ -92,9 +92,9 @@ boxes in the issue body are older than this ledger.
 
 ## Resuming the dogfood pass (reconciled 12 Dec 2026)
 
-Reconciled against `main` at `2d563a93` (13 Dec). The item-by-item list covers
-the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The two later
-merges, #957 and #967, are noted where they matter (item 2 and the review
+Reconciled against `main` at `c7f77137` (14 Dec). The item-by-item list covers
+the 60 commits from candidate `1058a439` to `e601f75d` (10 Dec). The later
+merges, #957, #967 and #969, are noted where they matter (item 2 and the review
 list). This section is a reading of merged code and PRs. It is not
 evidence for any item, and none of it has been checked by the owner on the
 host.
@@ -162,6 +162,7 @@ dogfood pass itself.
   `JARVIS_PHOTO_QUOTE_PROVIDER=anthropic`.
 - #967 (merged 13 Dec) sends the daily brief to Telegram when
   `JARVIS_TELEGRAM_BOT_TOKEN` and `JARVIS_TELEGRAM_OWNER_CHAT_ID` are set.
+  #969 (14 Dec) adds read-only answers to the owner's Telegram messages.
 - Not a finding: an earlier audit asked whether
   `quoteFinalization.finalizeRevision` checks the service token. Its internal
   `prepareFinalization` step calls `requireOwner` first.
