@@ -25,6 +25,7 @@ export type SatelliteFetch = (
     method: "POST" | "DELETE";
     headers: Record<string, string>;
     body?: string;
+    redirect: "error";
     signal?: AbortSignal;
   },
 ) => Promise<SatelliteFetchResponse>;
@@ -205,6 +206,8 @@ export class JarvisVoiceClient {
         method,
         headers,
         ...(body === undefined ? {} : { body }),
+        // Never follow a redirect: it could carry the transcript and the token to another host.
+        redirect: "error",
         signal,
       });
     } catch (error: unknown) {

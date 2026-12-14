@@ -338,7 +338,13 @@ describe("voice satellite — spoken replies", () => {
   });
 });
 
-type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
+type Call = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  redirect?: string;
+};
 
 function response(status: number, body: unknown, audio?: Buffer) {
   return {
@@ -361,6 +367,7 @@ function scriptedFetch(replies: ReturnType<typeof response>[], calls: Call[]): S
       url,
       method: init.method,
       headers: init.headers,
+      redirect: init.redirect,
       ...(init.body ? { body: init.body } : {}),
     });
     const next = replies.shift();
@@ -396,6 +403,8 @@ describe("voice satellite — Jarvis voice client", () => {
       heardTranscript: "Nolan any unpaid invoices",
     });
     assert.equal(calls[1]!.headers.authorization, undefined);
+    // A redirect could carry the transcript and token to another host.
+    for (const call of calls) assert.equal(call.redirect, "error");
     assert.equal(client.sessionId, "s-1");
   });
 
