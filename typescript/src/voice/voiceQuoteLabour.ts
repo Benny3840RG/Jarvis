@@ -324,6 +324,8 @@ export type EditableQuote = Readonly<{
   quoteId: string;
   number: string;
   revision: number;
+  /** The current revision's version: any edit to it (materials, GST, notes) moves it on. */
+  revisionVersion: number;
   status: QuoteRevisionStatus;
   lineItems: readonly QuoteRevisionLineItem[];
   taxRate?: number;
@@ -331,6 +333,12 @@ export type EditableQuote = Readonly<{
 
 /** What the owner heard read back, carried with the single-use confirmation. */
 export type QuoteLabourCapture = Readonly<{
+  /**
+   * The version of the revision the read-back was worded from. The save
+   * refuses if the revision has changed at all since, so the owner never
+   * confirms a read-back that no longer describes the quote.
+   */
+  revisionVersion: number;
   hours: number;
   rateCents: number;
   /** hours x rate in whole cents, exactly as read back. */
@@ -452,6 +460,7 @@ export function planQuoteLabour(input: {
   }
   sentences.push("Draft, not a final quote.");
   const quoteLabour: QuoteLabourCapture = {
+    revisionVersion: quote.revisionVersion,
     hours,
     rateCents,
     amountCents,

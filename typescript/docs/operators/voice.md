@@ -143,7 +143,7 @@ NOLAN milestone 1, slice 1. Client profile, wake word required, no model call.
 - **Pattern used:** the dictation read-back and single-use spoken confirmation of the other voice writes, plus the direct writer and `Nolan undo` from the low-risk writes.
   - It is not saved at once like a task, because a money figure should be heard before it lands.
   - It is not staged for approval on `/settings/approvals`, because it only edits a draft that is never sent, and undo reverses it.
-  - The save re-reads the quote and refuses if anything the read-back relied on changed (`Quote Q-1042 changed since I read it back…`).
+  - The save re-reads the quote and refuses if the revision changed at all after the read-back (materials, GST, notes or labour), and nothing is saved (`Quote Q-1042 changed since I read it back, so nothing was saved. Say it again.`).
   - `Nolan undo` (within 10 minutes) puts the line items back. A forked draft revision stays, unchanged from the finalized one.
 - **Nothing is sent to anyone.** No email, PDF, ToolAction or approval is created.
 - Needs the Convex quote register (`PERSISTENCE_PROVIDER=convex`). Without it NOLAN says changing a quote by voice is unavailable. If the read-back works but there is no writer, `Nolan confirm` says `Nothing was saved: …`.

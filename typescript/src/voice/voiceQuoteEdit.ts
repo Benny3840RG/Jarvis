@@ -42,6 +42,7 @@ function editable(snapshot: QuoteSnapshot): EditableQuote {
     quoteId: aggregate.quoteId,
     number: aggregate.number,
     revision: revision.revision,
+    revisionVersion: revision.revisionVersion,
     status: revision.status,
     lineItems: revision.lineItems.map((item) => ({ ...item })),
     ...(revision.taxRate === undefined ? {} : { taxRate: revision.taxRate }),
@@ -124,6 +125,8 @@ export class AuthoritativeVoiceQuoteEditSource implements VoiceQuoteEditSource {
 export type QuoteLabourWriteArguments = Readonly<{
   quoteId: string;
   revision: number;
+  /** The revision version the read-back was worded from; any change since refuses the save. */
+  revisionVersion: number;
   hours: number;
   rateCents: number;
   fork: boolean;
@@ -163,9 +166,15 @@ export async function writeQuoteLabour(
   const { aggregate, revision } = current;
   const stale: QuoteLabourWrite = {
     status: "refused",
-    reason: `Quote ${aggregate.number} changed since I read it back, so I didn't save it. Say it again.`,
+    reason: `Quote ${aggregate.number} changed since I read it back, so nothing was saved. Say it again.`,
   };
-  if (revision.revision !== args.revision || aggregate.commercialStatus !== "open") return stale;
+  if (
+    revision.revision !== args.revision ||
+    revision.revisionVersion !== args.revisionVersion ||
+    aggregate.commercialStatus !== "open"
+  ) {
+    return stale;
+  }
   if (
     args.fork
       ? revision.status !== "finalized" || !revision.fingerprint

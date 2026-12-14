@@ -9114,10 +9114,15 @@
       "VoiceQuoteLabourCapture": {
         "type": "object",
         "description": "client.quote-labour only (“Nolan, on quote 1042 allow eight hours at a hundred an hour”): the labour change the server planned from the quote record and read back. Saved only after “Nolan confirm”, on a draft revision; a finalized revision is forked to a new draft first and never edited. Nothing is sent. Built by the server; never accepted in a request body.",
-        "required": ["hours", "rateCents", "amountCents", "fork", "readBack"],
+        "required": ["revisionVersion", "hours", "rateCents", "amountCents", "fork", "readBack"],
         "additionalProperties": false,
         "dependentRequired": { "line": ["before"], "before": ["line"] },
         "properties": {
+          "revisionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version of the quote revision the read-back was worded from. The save refuses, and nothing is saved, if the revision has changed at all since (materials, GST, notes or labour)."
+          },
           "hours": {
             "type": "number",
             "exclusiveMinimum": 0,
@@ -9162,6 +9167,75 @@
           }
         }
       },
+      "VoiceQuoteLabourRules": {
+        "description": "Rules shared by VoiceDispatch and VoicePendingConfirmation for client.quote-labour (#973): quoteLabour appears only with that command, and that command's capture names the resolved quote and its revision and carries no task or reminder fields.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "capture": { "properties": { "quoteLabour": {} }, "required": ["quoteLabour"] }
+              },
+              "required": ["capture"]
+            },
+            "then": {
+              "required": ["command"],
+              "properties": {
+                "command": {
+                  "properties": {
+                    "id": { "const": "client.quote-labour" },
+                    "kind": { "const": "propose" },
+                    "proposes": {
+                      "properties": {
+                        "tool": { "const": "quotes" },
+                        "operation": { "const": "setLabour" }
+                      },
+                      "required": ["tool", "operation"]
+                    }
+                  },
+                  "required": ["id", "kind", "proposes"]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "properties": { "id": { "const": "client.quote-labour" } },
+                  "required": ["id"]
+                },
+                "capture": {}
+              },
+              "required": ["command", "capture"]
+            },
+            "then": {
+              "properties": {
+                "capture": {
+                  "properties": {
+                    "title": {},
+                    "targetId": {},
+                    "targetRevision": {},
+                    "quoteLabour": {},
+                    "category": {},
+                    "dueRaw": {},
+                    "dueAt": {},
+                    "dueTimezone": {}
+                  },
+                  "required": ["title", "targetId", "targetRevision", "quoteLabour"],
+                  "not": {
+                    "anyOf": [
+                      { "properties": { "category": {} }, "required": ["category"] },
+                      { "properties": { "dueRaw": {} }, "required": ["dueRaw"] },
+                      { "properties": { "dueAt": {} }, "required": ["dueAt"] },
+                      { "properties": { "dueTimezone": {} }, "required": ["dueTimezone"] }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
       "VoicePendingConfirmation": {
         "type": "object",
         "description": "A command awaiting a spoken confirmation: a critical command, an inferred command, or a dictated safe write whose captured fields are read back first.",
@@ -9184,6 +9258,7 @@
           }
         },
         "allOf": [
+          { "$ref": "#/components/schemas/VoiceQuoteLabourRules" },
           {
             "if": {
               "properties": {
@@ -9712,58 +9787,7 @@
           }
         },
         "allOf": [
-          {
-            "if": {
-              "properties": {
-                "capture": { "properties": { "quoteLabour": {} }, "required": ["quoteLabour"] }
-              },
-              "required": ["capture"]
-            },
-            "then": {
-              "required": ["command"],
-              "properties": {
-                "command": {
-                  "properties": {
-                    "id": { "const": "client.quote-labour" },
-                    "kind": { "const": "propose" },
-                    "proposes": {
-                      "properties": {
-                        "tool": { "const": "quotes" },
-                        "operation": { "const": "setLabour" }
-                      },
-                      "required": ["tool", "operation"]
-                    }
-                  },
-                  "required": ["id", "kind", "proposes"]
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "command": {
-                  "properties": { "id": { "const": "client.quote-labour" } },
-                  "required": ["id"]
-                },
-                "capture": {}
-              },
-              "required": ["command", "capture"]
-            },
-            "then": {
-              "properties": {
-                "capture": {
-                  "properties": {
-                    "title": {},
-                    "targetId": {},
-                    "targetRevision": {},
-                    "quoteLabour": {}
-                  },
-                  "required": ["title", "targetId", "targetRevision", "quoteLabour"]
-                }
-              }
-            }
-          },
+          { "$ref": "#/components/schemas/VoiceQuoteLabourRules" },
           {
             "if": {
               "properties": { "decision": { "enum": ["saved", "undone"] } },

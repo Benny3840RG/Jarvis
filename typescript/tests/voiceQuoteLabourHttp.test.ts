@@ -20,8 +20,13 @@ import { VoiceQuoteRepositoryFake } from "./support/voiceQuoteRepository.js";
 const document = JSON.parse(
   readFileSync(new URL("../openapi/jarvis.openapi.json", import.meta.url), "utf8"),
 );
-const validateDispatch = new Ajv2020.default({ strict: false }).compile({
+const ajv = new Ajv2020.default({ strict: false });
+const validateDispatch = ajv.compile({
   ...document.components.schemas.VoiceDispatch,
+  components: document.components,
+});
+const validatePending = ajv.compile({
+  ...document.components.schemas.VoicePendingConfirmation,
   components: document.components,
 });
 
@@ -191,6 +196,7 @@ describe("quote labour: the dispatch contract", () => {
     proposes: { tool: "quotes", operation: "setLabour" },
   };
   const quoteLabour = {
+    revisionVersion: 1,
     hours: 8,
     rateCents: 10_000,
     amountCents: 80_000,
@@ -221,8 +227,47 @@ describe("quote labour: the dispatch contract", () => {
         command,
         capture: { ...capture, quoteLabour: { ...quoteLabour, line: 0 } },
       },
+      // task and reminder fields on a quote change
+      { decision: "awaiting-confirmation", command, capture: { ...capture, category: "work" } },
+      { decision: "saved", command, capture: { ...capture, dueRaw: "tomorrow" } },
+      {
+        decision: "awaiting-confirmation",
+        command,
+        capture: { ...capture, dueRaw: "tomorrow at 7 am", dueAt: 1, dueTimezone: "UTC" },
+      },
+      // not bound to the revision version it was read from
+      {
+        decision: "awaiting-confirmation",
+        command,
+        capture: { ...capture, quoteLabour: { ...quoteLabour, revisionVersion: undefined } },
+      },
     ]) {
-      assert.equal(validateDispatch(value), false, JSON.stringify(value));
+      assert.equal(
+        validateDispatch(JSON.parse(JSON.stringify(value))),
+        false,
+        JSON.stringify(value),
+      );
+    }
+  });
+
+  it("holds a pending confirmation to the same rules", () => {
+    const pending = { command, issuedAt: 1, expiresAt: 2, capture };
+    assert.equal(validatePending(pending), true, JSON.stringify(validatePending.errors));
+    for (const value of [
+      { ...pending, capture: { title: "Q-1042", quoteLabour } },
+      { ...pending, capture: { title: "Q-1042", targetId: "q-1042", targetRevision: 1 } },
+      { ...pending, capture: { ...capture, category: "work" } },
+      {
+        ...pending,
+        command: {
+          ...command,
+          id: "client.capture-task",
+          proposes: { tool: "tasks", operation: "create" },
+        },
+        capture: { title: "x", category: "work", quoteLabour },
+      },
+    ]) {
+      assert.equal(validatePending(value), false, JSON.stringify(value));
     }
   });
 });

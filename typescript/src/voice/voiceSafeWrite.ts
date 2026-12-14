@@ -318,6 +318,8 @@ function quoteLabourArguments(
   const revision = capture?.targetRevision;
   if (
     !labour ||
+    !Number.isSafeInteger(labour.revisionVersion) ||
+    labour.revisionVersion < 1 ||
     !capture?.title?.trim() ||
     quoteId.length < 1 ||
     quoteId.length > 200 ||
@@ -351,6 +353,7 @@ function quoteLabourArguments(
   return {
     quoteId,
     revision,
+    revisionVersion: labour.revisionVersion,
     hours: labour.hours,
     rateCents: labour.rateCents,
     fork: labour.fork,

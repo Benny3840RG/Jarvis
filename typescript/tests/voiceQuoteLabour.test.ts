@@ -462,6 +462,34 @@ describe("quote labour: the write and undo", () => {
     assert.match(saved.status === "refused" ? saved.reason : "", /changed since/);
   });
 
+  it("refuses when anything else on the quote changed after the read-back", async () => {
+    for (const patch of [
+      // materials priced after NOLAN said "Materials not priced"
+      {
+        lineItems: [{ description: "Materials (to be priced)", quantity: 1, unitPrice: 450 }],
+      },
+      // GST recorded after NOLAN said "GST not confirmed"
+      { taxRate: 0.1 },
+    ]) {
+      const { quotes, say, confirm } = fixture();
+      await say(SET_1042);
+      const current = quotes.snapshots.get("q-1042");
+      if (!current) throw new Error("missing");
+      await quotes.updateDraft({
+        quoteId: "q-1042",
+        revision: 1,
+        expectedAggregateVersion: current.aggregate.aggregateVersion,
+        expectedRevisionVersion: current.revision.revisionVersion,
+        patch,
+      });
+      const before = structuredClone(quotes.snapshots.get("q-1042"));
+      const saved = await confirm();
+      assert.equal(saved.status, "refused", JSON.stringify(patch));
+      assert.match(saved.status === "refused" ? saved.reason : "", /changed since I read it back/);
+      assert.deepEqual(quotes.snapshots.get("q-1042"), before, "nothing saved");
+    }
+  });
+
   it("“Nolan undo” puts the labour back exactly as it was", async () => {
     const { quotes, say, confirm, writer, session } = fixture();
     await say(SET_1042);
@@ -479,6 +507,7 @@ describe("quote labour: the write and undo", () => {
       targetId: "q-1042",
       targetRevision: 1,
       quoteLabour: {
+        revisionVersion: 3,
         hours: 8,
         rateCents: 10_000,
         amountCents: 80_000,
@@ -489,6 +518,7 @@ describe("quote labour: the write and undo", () => {
     assert.deepEqual(safeWriteArguments(QUOTE_LABOUR_COMMAND, capture), {
       quoteId: "q-1042",
       revision: 1,
+      revisionVersion: 3,
       hours: 8,
       rateCents: 10_000,
       fork: false,
@@ -503,6 +533,16 @@ describe("quote labour: the write and undo", () => {
     );
     assert.equal(
       safeWriteArguments(QUOTE_LABOUR_COMMAND, { ...capture, recipient: "Smith" }),
+      undefined,
+    );
+    // Without the revision version it was read from, nothing can be checked, so nothing is written.
+    const { revisionVersion: _unused, ...unbound } = capture.quoteLabour;
+    void _unused;
+    assert.equal(
+      safeWriteArguments(QUOTE_LABOUR_COMMAND, {
+        ...capture,
+        quoteLabour: unbound as typeof capture.quoteLabour,
+      }),
       undefined,
     );
   });
