@@ -61,7 +61,16 @@ export type QuotePdfRenderInput = {
   payment?: QuotePdfPaymentDetails;
   /** A short line under the business name in the header, e.g. a slogan. */
   tagline?: string;
+  /**
+   * IANA timezone for the issue date. Defaults to the business timezone,
+   * Australia/Melbourne, so a quote finalised early in the morning is not
+   * dated the previous (UTC) day.
+   */
+  timeZone?: string;
 };
+
+/** The business timezone (BusinessSettings.timezone). */
+export const QUOTE_PDF_DEFAULT_TIME_ZONE = "Australia/Melbourne";
 
 export type QuotePdfArtifact = {
   bytes: Uint8Array;
@@ -174,6 +183,23 @@ export function quoteTaglineFromEnv(
   if (!value) return undefined;
   validateTagline(value);
   return value;
+}
+
+/** YYYY-MM-DD of an instant in the given IANA timezone. */
+function localDate(instant: number, timeZone: string): string {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(instant));
+  } catch {
+    fail("quote-pdf-timezone-invalid");
+  }
+  const part = (type: string): string => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function validateTagline(value: string): void {
@@ -551,14 +577,13 @@ function buildPages(input: QuotePdfRenderInput): Page[] {
   // Content stops above the footer, which grows only for very long issuer details.
   const contentBottom = footerLayout(issuer).ruleY + 18;
   const reference = `Quote ${aggregate.number}`;
+  const timeZone = input.timeZone ?? QUOTE_PDF_DEFAULT_TIME_ZONE;
   const { deposit, balance } = quoteDepositSplit(revision.total);
 
   const fullHeader = (): void => {
     const nameLines = wrap(issuer.name.toUpperCase(), 290, 19, "F2");
     const taglineLines = input.tagline ? wrap(input.tagline, 290, 10, "F3") : [];
-    const issueDate = new Date(revision.finalizedAt ?? revision.updatedAt)
-      .toISOString()
-      .slice(0, 10);
+    const issueDate = localDate(revision.finalizedAt ?? revision.updatedAt, timeZone);
     // Validity as a number of days (owner feedback, 10 Dec 2026); a date that is not
     // after the issue date is shown as the date itself.
     const validDays = revision.validUntil ? daysBetween(issueDate, revision.validUntil) : undefined;
@@ -1024,6 +1049,7 @@ export function renderFinalizedQuotePdf(input: QuotePdfRenderInput): QuotePdfArt
   validateParty(input.client);
   validatePayment(input.payment);
   if (input.tagline !== undefined) validateTagline(input.tagline);
+  localDate(0, input.timeZone ?? QUOTE_PDF_DEFAULT_TIME_ZONE);
   pdfDate(input.generatedAt);
   const pages = buildPages(input);
   const bytes = serializePdf(pages, input);
