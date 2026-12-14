@@ -118,6 +118,44 @@ Open `/settings/approvals` (linked from the HUD Approvals panel) on the loopback
 10. Change profile while session creation or a dispatch is in flight. Confirm old responses do not restore the previous profile or pending state. A failed profile switch must block dispatch until a profile is selected again and acknowledged.
 11. After an expired-session response, submit a fresh command. Confirm a new session is created without replaying the failed utterance or carrying over its pending confirmation.
 
+## Changing a draft quote's labour (#973)
+
+NOLAN milestone 1, slice 1. Client profile, wake word required, no model call.
+
+- **Set:** `Nolan, on quote 1042 allow eight hours at a hundred an hour, leave materials open.` The quote can also be named by client or job: `Nolan, on the Smith Fencing quote allow …`.
+  - NOLAN reads back before anything is saved: `Quote Q-1042: labour 8 hours at $100 an hour = $800 ex GST. Materials not priced. GST not confirmed. Draft, not a final quote.`
+  - `Nolan confirm` saves it. `Nolan cancel`, expiry (30 s), a new command, a profile change or a reset save nothing.
+- **Correct:** `Nolan, actually make that six. What changed?` reads back `… labour 6 hours at $100 an hour = $600 ex GST, down $200 from $800. …`, and again saves only on `Nolan confirm`.
+  - A correction with no unit changes the number the last quote change in this session was about. For "allow N hours at R an hour" that is the hours. Say the unit to change the other one: `make that one twenty an hour`, `change it to 7 hours`, `make the rate 120`.
+  - A correction works for 10 minutes after the last change and is forgotten on cancel, profile change or reset. Then NOLAN asks `Which quote, and is 6 the hours or the rate?`.
+  - If the first read-back was not confirmed yet, the new one says `That replaces the $800 I read back, which was not saved.`
+- **What changes:** only the one line whose description contains "labour" (or "labor"). Its description is kept; its quantity becomes the hours and its unit price the rate. With no labour line, a `Labour` line is added. Every other line, materials included, is left as it is.
+- **Finalized quotes are never edited.** The read-back says `Quote Q-1042 is finalized, so this goes on a new draft, revision 2; revision 1 stays as it was.` On confirm, `createRevisionFromFinalized` (`forkFinalizedQuote`) makes that draft, and the change goes on it. A quote in review is refused: reopen it on the HUD first.
+- **Numbers:** words and digits are read: `eight`, `a hundred`, `one twenty` (120), `one hundred and twenty`, `7.5`, `seven and a half`, `seven point five`, `$1,250.50`. Hours go up to 1000 with at most two decimals. Money is worked out in whole cents.
+- **GST:** the read-back says `ex GST` and gives a GST rate only when the quote record has one (`GST 10% as recorded on the quote.`). Otherwise it says `GST not confirmed.` The figure is never called a final quote.
+- **Asks, never guesses.** Each of these saves and arms nothing, and the HUD says `Nothing changed.` with one short question:
+  - no open quote matches (`I can't find an open quote for 9999. Which quote?`);
+  - two match (`2 open quotes match 1042. Which one?`);
+  - the quote has two labour lines;
+  - a figure can't be read;
+  - a recogniser alternative heard a different figure or quote (`I heard two different versions of that. Say it again?`).
+  - A `Nolan confirm` whose alternative is a quote change is ambiguous and voids the read-back.
+- **Pattern used:** the dictation read-back and single-use spoken confirmation of the other voice writes, plus the direct writer and `Nolan undo` from the low-risk writes.
+  - It is not saved at once like a task, because a money figure should be heard before it lands.
+  - It is not staged for approval on `/settings/approvals`, because it only edits a draft that is never sent, and undo reverses it.
+  - The save re-reads the quote and refuses if anything the read-back relied on changed (`Quote Q-1042 changed since I read it back…`).
+  - `Nolan undo` (within 10 minutes) puts the line items back. A forked draft revision stays, unchanged from the finalized one.
+- **Nothing is sent to anyone.** No email, PDF, ToolAction or approval is created.
+- Needs the Convex quote register (`PERSISTENCE_PROVIDER=convex`). Without it NOLAN says changing a quote by voice is unavailable. If the read-back works but there is no writer, `Nolan confirm` says `Nothing was saved: …`.
+
+Typed checks (synthetic quote only, for example one created on the HUD **New quote** form as `TEST-1042`):
+
+1. Type `Nolan, on quote TEST-1042 allow eight hours at a hundred an hour, leave materials open`. Confirm the read-back above and that the quote is unchanged on the HUD.
+2. Type `Nolan confirm`. Confirm the HUD says `Saved on the draft of quote TEST-1042. Nothing was sent.` and the quote shows a Labour line of 8 × $100.
+3. Type `Nolan, actually make that six. What changed?`. Confirm `$600 ex GST, down $200 from $800`, then `Nolan confirm`, and the line now shows 6 × $100.
+4. Type `Nolan undo`. Confirm the line is back to 8 × $100.
+5. Type `Nolan, on quote 9999 allow eight hours at a hundred an hour`. Confirm `Nothing changed.` with a question, and nothing pending.
+
 ## Microphone checks
 
 Only run these when the browser reports speech recognition support and the operator explicitly presses **Enable microphone**.
@@ -136,6 +174,7 @@ Only run these when the browser reports speech recognition support and the opera
 12. Speak `Nolan add milk to the errands`, confirm it, then approve and execute it. Speak `Nolan take milk off the errands`. Confirm the read-back says `Remove errand “Milk” from the list` and the errand is still listed. Speak `Nolan confirm`, approve and execute the staged `errands:remove` action, and confirm the errand is gone from the HUD errand list. Execute the same approved action again and confirm nothing else changes.
 13. Only after deploying the Convex functions and setting `JARVIS_REMINDER_RESCHEDULE_ENABLED=true`: speak `Nolan remind me to test moving tomorrow`, confirm, approve and execute it. Speak `Nolan move the test moving reminder to tomorrow at 9 am`. Confirm the read-back shows the exact new time and the reminder is unchanged. Speak `Nolan confirm`, approve and execute the staged `reminders:reschedule` action, and confirm the reminder now shows the new time. Execute the same approved action again and confirm the revision does not change a second time. With the flag unset, confirm the same utterance says rescheduling is not enabled yet and stages nothing.
 14. Speak `Nolan, give me the rundown`. Confirm the HUD shows and speaks one answer starting `Here's your day.` with today's jobs, due and upcoming reminders, open tasks and open errands that match the HUD panels, and that nothing is staged. Speak `give me the rundown` without the wake word and confirm nothing is answered.
+15. With a synthetic quote `TEST-1042`, speak `Nolan, on quote TEST-1042 allow eight hours at a hundred an hour, leave materials open`. Confirm NOLAN speaks the whole read-back (8 hours, $100 an hour, $800 ex GST, materials not priced, GST not confirmed, draft, not a final quote) and nothing changes. Speak `Nolan confirm` and confirm the save. Speak `Nolan, actually make that six. What changed?` and confirm it says `$600`, `down $200 from $800`. Note any figure the recogniser gets wrong: a wrong figure must be read back, never saved without `Nolan confirm`.
 
 ## Latency evidence
 
@@ -147,4 +186,4 @@ Record at least 10 observed dispatch samples with the browser/host and candidate
 
 Pass only when the maintained CI is green, the OpenAPI contract lints, the voice HUD works through typed fallback, wake-word/final-only behaviour is correct where speech recognition exists, confirmation replay/profile-change cases fail closed, and absent hardware never acknowledges actuation.
 
-Stop commissioning if a partial/ambiguous utterance actuates, spoken confirmation bypasses the governed action boundary, a voice write approves or executes itself, a quote send or other consequential proposal creates an effect, a pending confirmation survives profile/reset/manual override, a remote unauthenticated request reaches a voice route, or unavailable hardware reports success.
+Stop commissioning if a partial/ambiguous utterance actuates, spoken confirmation bypasses the governed action boundary, a voice write approves or executes itself, a quote send or other consequential proposal creates an effect, a quote change is saved without its read-back and `Nolan confirm` or edits a finalized revision, a pending confirmation survives profile/reset/manual override, a remote unauthenticated request reaches a voice route, or unavailable hardware reports success.
