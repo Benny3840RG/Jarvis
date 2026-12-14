@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
 
 import { bundleHud } from "../src/mcp/hud/bundle.mjs";
 import type { Reminder } from "../src/persistence/types.js";
@@ -345,6 +346,35 @@ describe("HUD reminder alerts", () => {
       due.map((item) => item.id),
       ["after"],
     );
+  });
+
+  it("announces each of many due reminders once, however many there are", () => {
+    const fragment = readFileSync(
+      new URL("../src/mcp/hud/scripts/08-reminder-alerts.js", import.meta.url),
+      "utf8",
+    );
+    const state: { remindersLoaded: boolean; reminders: unknown[] } = {
+      remindersLoaded: true,
+      reminders: [],
+    };
+    const shown: string[] = [];
+    const check = new Function(
+      "state",
+      "toast",
+      "activity",
+      `"use strict"; ${fragment}\n return { check: checkReminderAlerts, since: hudReminderAlertsSince };`,
+    )(
+      state,
+      (text: string) => shown.push(text),
+      () => {},
+    ) as { check: (now: number) => void; since: number };
+    for (let i = 0; i < 250; i += 1) {
+      state.reminders.push({ id: `r${i}`, title: `r${i}`, dueAt: check.since + 1 + i });
+    }
+    const now = check.since + MINUTE;
+    for (let i = 0; i < 300; i += 1) check.check(now);
+    assert.equal(shown.length, 250);
+    assert.equal(new Set(shown).size, 250);
   });
 
   it("checks every few seconds and speaks through NOLAN's voice", () => {
