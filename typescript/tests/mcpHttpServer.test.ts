@@ -23,6 +23,7 @@ async function freePort(): Promise<number> {
 describe("Jarvis MCP HTTP boundary", () => {
   it("serves a local health endpoint without exposing credentials", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {
@@ -47,6 +48,7 @@ describe("Jarvis MCP HTTP boundary", () => {
 
   it("rejects cross-origin browser requests before privileged MCP handling", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {
@@ -72,6 +74,7 @@ describe("Jarvis MCP HTTP boundary", () => {
 
   it("emits CORS only for an explicitly configured origin", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       allowedOrigins: ["http://127.0.0.1:3000"],
@@ -98,6 +101,7 @@ describe("Jarvis MCP HTTP boundary", () => {
 
   it("rejects an over-large request body with 413 before handling it", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {

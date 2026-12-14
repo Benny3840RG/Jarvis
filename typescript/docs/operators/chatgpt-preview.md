@@ -69,6 +69,9 @@ CONVEX_URL=https://outgoing-ram-798.convex.cloud
 CONVEX_DEPLOYMENT=dev:outgoing-ram-798
 JARVIS_DEPLOYMENT_VERSION=dev:outgoing-ram-798
 JARVIS_SERVICE_TOKEN=<development service token>
+# Required: the MCP adapter's own inbound token. At least 32 characters and
+# different from JARVIS_SERVICE_TOKEN. Generate one with: openssl rand -hex 32
+JARVIS_MCP_BEARER_TOKEN=<separate random token>
 OPENAI_API_KEY=<development API key>
 JARVIS_TIMEZONE=Australia/Melbourne
 # Optional: exact browser origins allowed to call the loopback MCP endpoint.
@@ -134,6 +137,27 @@ connection closes first, the adapter cancels the outbound HTTP call. That stops
 the preview waiting; it does not undo a task or reminder the HTTP API has already
 accepted.
 
+## MCP inbound authentication
+
+The MCP adapter checks every MCP method request for `Authorization: Bearer <JARVIS_MCP_BEARER_TOKEN>`.
+
+- A missing or wrong token gets `401` with `WWW-Authenticate: Bearer` before the request body is read.
+  No tool runs and Jarvis HTTP is not called.
+- The token is compared in constant time.
+- The adapter, `npm run paddock` and `npm run start:preview` refuse to start without the token. They
+  also refuse a token shorter than 32 characters, one containing whitespace, or one equal to
+  `JARVIS_SERVICE_TOKEN`. The error names the variable and never prints its value.
+- `GET /` (liveness) and CORS preflight (`OPTIONS`) need no token. They carry no Jarvis data.
+- The paddock readiness check and `npm run smoke:mcp` send the token for you.
+
+`JARVIS_MCP_AUTH=none` is an explicit opt-out. Use it only for a short private test session through a
+tunnel whose client cannot send the header. It cannot be combined with `JARVIS_MCP_BEARER_TOKEN`.
+With it set, anyone who can reach the endpoint can call every granted tool, including writes and
+deletes.
+
+The token protects the MCP adapter only. Rotate it by changing the value and restarting the
+adapter. Any client still using the old token gets `401`.
+
 ## Binding guard
 
 The HTTP and MCP adapters bind to loopback by default. Any non-loopback `JARVIS_HTTP_HOST` or
@@ -143,6 +167,10 @@ TLS, origin policy and an approved deployment boundary are required before remot
 ## Connect from ChatGPT Developer Mode
 
 1. Keep the MCP process local and expose port `8787` through a temporary HTTPS development tunnel.
+   This guide has not confirmed whether ChatGPT Developer Mode can send a fixed
+   `Authorization: Bearer` header to a private app. If it cannot, the session needs
+   `JARVIS_MCP_AUTH=none` (see [MCP inbound authentication](#mcp-inbound-authentication)). In
+   that case the tunnel URL is the only thing keeping others out, so keep the session short.
 2. In ChatGPT, open **Settings → Apps & Connectors → Advanced settings** and enable Developer Mode.
 3. Create a private app using the tunnel URL ending in `/mcp`.
 4. Refresh the app after MCP tool or widget metadata changes so ChatGPT reloads the descriptors.

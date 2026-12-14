@@ -19,7 +19,11 @@ const MCP_PORT = Number(process.env.DRIVER_MCP_PORT ?? 8888);
 const SERVICE_TOKEN =
   process.env.JARVIS_SERVICE_TOKEN ?? "local-dev-driver-token-please-be-at-least-32-chars";
 
+const MCP_TOKEN =
+  process.env.JARVIS_MCP_BEARER_TOKEN ?? "local-dev-driver-mcp-token-different-from-service";
+
 process.env.JARVIS_SERVICE_TOKEN = SERVICE_TOKEN;
+process.env.JARVIS_MCP_BEARER_TOKEN = MCP_TOKEN;
 process.env.JARVIS_API_BASE_URL ??= `http://127.0.0.1:${HTTP_PORT}`;
 process.env.JARVIS_MCP_PORT ??= String(MCP_PORT);
 
@@ -51,7 +55,11 @@ async function bootMcp() {
 async function mcpCall(url, method, params = {}, id = 1) {
   const response = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${MCP_TOKEN}`,
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
   });
   // Streamable HTTP may answer with SSE even for simple request/response RPCs.
@@ -119,6 +127,14 @@ async function smoke() {
       `status ${completed.status}`,
     );
 
+    // The MCP adapter refuses method calls without its own bearer token.
+    const anonymous = await fetch(mcp.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/list", params: {} }),
+    });
+    check("MCP refuses a call without a token", anonymous.status === 401, `status ${anonymous.status}`);
+
     const init = await mcpCall(mcp.url, "initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
@@ -156,6 +172,7 @@ async function serve() {
   const mcp = await bootMcp();
   console.log(`MCP listening on ${mcp.url}`);
   console.log(`\nService token: ${SERVICE_TOKEN}`);
+  console.log(`MCP token: ${MCP_TOKEN}`);
   console.log(`\nTry:\n  curl http://127.0.0.1:${HTTP_PORT}/healthz`);
   console.log(
     `  curl -H "authorization: Bearer ${SERVICE_TOKEN}" http://127.0.0.1:${HTTP_PORT}/api/v1/status`,

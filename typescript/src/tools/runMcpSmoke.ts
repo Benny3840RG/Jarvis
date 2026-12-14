@@ -107,7 +107,13 @@ async function main(): Promise<void> {
   let reminderId: string | null = null;
 
   try {
-    await client.connect(new StreamableHTTPClientTransport(mcpUrl));
+    const bearer = process.env.JARVIS_MCP_BEARER_TOKEN?.trim();
+    await client.connect(
+      new StreamableHTTPClientTransport(
+        mcpUrl,
+        bearer ? { requestInit: { headers: { Authorization: `Bearer ${bearer}` } } } : {},
+      ),
+    );
 
     const toolList = await client.listTools();
     const toolNames = new Set(toolList.tools.map((tool) => tool.name));

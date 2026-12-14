@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { createMcpHandler, type McpHttpHandler } from "./sdkAdapter.js";
@@ -48,6 +49,19 @@ function closeHttpServer(server: Server): Promise<void> {
 
 function originAllowed(config: JarvisMcpConfig, origin: string | undefined): boolean {
   return origin === undefined || (config.allowedOrigins ?? []).includes(origin);
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+/** Constant-time check of `Authorization: Bearer <token>`; always true for `none`. */
+function inboundAuthorized(config: JarvisMcpConfig, header: string | undefined): boolean {
+  if (config.inboundAuth.kind === "none") return true;
+  const match = /^Bearer ([^\s]+)$/.exec(header ?? "");
+  const presented = match?.[1] ?? "";
+  // Compare fixed-length digests so neither content nor length leaks through timing.
+  return timingSafeEqual(digest(presented), digest(config.inboundAuth.token)) && match !== null;
 }
 
 function corsHeaders(origin: string | undefined): Record<string, string> {
@@ -212,6 +226,17 @@ export async function startJarvisMcpHttpServer(
       }
       for (const [name, value] of Object.entries(corsHeaders(origin)))
         response.setHeader(name, value);
+      if (!inboundAuthorized(config, request.headers.authorization)) {
+        response
+          .writeHead(401, {
+            "content-type": "text/plain; charset=utf-8",
+            "www-authenticate": 'Bearer realm="jarvis-mcp"',
+            "cache-control": "no-store",
+          })
+          // Close once flushed: the unread request body would desync keep-alive.
+          .end("Unauthorized", () => request.destroy());
+        return;
+      }
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
 

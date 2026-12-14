@@ -16,6 +16,7 @@ const validEnvironment: NodeJS.ProcessEnv = {
   CONVEX_URL: "https://outgoing-ram-798.convex.cloud",
   CONVEX_DEPLOYMENT: AUTHORISED_DEVELOPMENT_DEPLOYMENT,
   JARVIS_SERVICE_TOKEN: "test-service-token",
+  JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
   OPENAI_API_KEY: "test-openai-key",
 };
 
@@ -62,6 +63,22 @@ describe("Jarvis development paddock", () => {
     assert.equal(config.environment.JARVIS_DEPLOYMENT_VERSION, AUTHORISED_DEVELOPMENT_DEPLOYMENT);
     assert.equal(config.httpUrl.toString(), "http://127.0.0.1:3000/");
     assert.equal(config.mcpUrl.toString(), "http://127.0.0.1:8787/mcp");
+    assert.equal(config.mcpBearerToken, validEnvironment.JARVIS_MCP_BEARER_TOKEN);
+    assert.equal(
+      resolvePaddockConfig({
+        ...validEnvironment,
+        JARVIS_MCP_BEARER_TOKEN: undefined,
+        JARVIS_MCP_AUTH: "none",
+      }).mcpBearerToken,
+      undefined,
+    );
+  });
+
+  it("refuses to start the paddock without an MCP token or an explicit opt-out", () => {
+    assert.throws(
+      () => resolvePaddockConfig({ ...validEnvironment, JARVIS_MCP_BEARER_TOKEN: undefined }),
+      /JARVIS_MCP_BEARER_TOKEN is required/,
+    );
   });
 
   it("fails closed for non-Convex or unauthorised deployment configuration", () => {

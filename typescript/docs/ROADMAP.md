@@ -1,5 +1,24 @@
 # Jarvis TypeScript Roadmap
 
+## MCP inbound bearer token (#970, 2026-12-14)
+
+- Owner chose "required, with an explicit opt-out" in chat on 2026-12-14. Claude is the builder.
+- Completed:
+  - Contract first: `x-chatgpt-app.mcpInboundAuthentication` in `openapi/jarvis.openapi.json`.
+  - `resolveJarvisMcpConfig` now returns `inboundAuth`. It defaults to bearer and needs `JARVIS_MCP_BEARER_TOKEN`, which must be at least 32 characters, contain no whitespace, and differ from `JARVIS_SERVICE_TOKEN`. `JARVIS_MCP_AUTH=none` opts out, but not together with a token. Errors never echo the value.
+  - `src/mcp/httpServer.ts` answers MCP method requests without the right `Authorization: Bearer` with 401 and `WWW-Authenticate: Bearer`, before reading the body or calling Jarvis HTTP. The comparison uses sha256 digests and `timingSafeEqual`. `GET /` and `OPTIONS` stay open.
+  - The paddock probe, `smoke:mcp` and the run-jarvis-backend skill driver send the token. The driver also checks that an anonymous call gets 401.
+  - Docs: "MCP inbound authentication" in `docs/operators/chatgpt-preview.md`, the README and the skill doc.
+  - Tests: `tests/mcpInboundAuth.test.ts`. Hand-built MCP configs in older tests set `inboundAuth: { kind: "none" }`.
+- Decisions:
+  - A separate token from the service token, so a leaked MCP client config cannot call Jarvis HTTP directly.
+  - No change to Jarvis HTTP routes, Convex or backups.
+- Breaking for operators: `npm run paddock`, `start:preview` and `start:mcp` now refuse to start until `.env.local` has `JARVIS_MCP_BEARER_TOKEN` (or `JARVIS_MCP_AUTH=none`).
+- Unverified: whether ChatGPT Developer Mode can send a fixed bearer header. If it cannot, a tunnel session needs the opt-out.
+- Next:
+  1. A server-enforced read-only MCP tool profile.
+  2. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 
 - Owner named Claude builder in chat on 2026-12-14.
