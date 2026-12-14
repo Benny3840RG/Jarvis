@@ -58,6 +58,14 @@
   2. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
   3. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
 
+## Local V1: what resuming the dogfood pass needs (#697, 2026-12-12)
+
+- Completed: `docs/operations/local-v1-release-evidence.md` gains "Resuming the dogfood pass". It records that both reasons for the 24 Nov pause have merged fixes (#889 voice replies; #890, #910 HUD controls), and lists, item by item, what changed since candidate `1058a439` and has to be re-proven on the next one.
+- Decisions: docs only. No evidence is claimed; the owner decides in the dogfood pass whether the fixes are enough.
+- Next:
+  1. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
+  2. Independent review (item 14) on that candidate, starting with the areas the ledger names.
+
 ## Parked option: native iOS builds with xtool (2026-12-12)
 
 - Not scheduled. The owner flagged [xtool](https://github.com/xtool-org/xtool) on 2026-12-12 as likely to come in handy.
