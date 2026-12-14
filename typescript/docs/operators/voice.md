@@ -120,6 +120,8 @@ Open `/settings/approvals` (linked from the HUD Approvals panel) on the loopback
 
 ## Microphone checks
 
+For hands-free listening without a tap, see [the voice satellite](voice-satellite.md).
+
 Only run these when the browser reports speech recognition support and the operator explicitly presses **Enable microphone**.
 
 1. Speak `Nolan any unpaid invoices` (and the legacy `Jarvis any unpaid invoices`). Both must dispatch from the microphone; `Nolanx …` must not. Before the 2026-11-15 fix the HUD microphone path only woke on `Jarvis`, so spoken `Nolan` commands were silently dropped in the browser even though the server accepted them.

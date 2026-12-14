@@ -13,6 +13,7 @@
     "start:preview": "node --import tsx src/preview/main.ts",
     "paddock": "node --import tsx src/tools/runPaddock.ts",
     "monitor": "node --import tsx src/tools/runLiveWorkMonitor.ts",
+    "voice:satellite": "node --import tsx src/tools/runVoiceSatellite.ts",
     "owner:approve": "node --import tsx src/tools/runOwnerApproveToolAction.ts",
     "mission:close": "node --import tsx src/tools/runMissionClose.ts",
     "dev:live-work": "node --import tsx src/tools/runLiveWorkDev.ts",
