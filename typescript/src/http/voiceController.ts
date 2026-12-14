@@ -198,7 +198,10 @@ export class VoiceController implements OnModuleDestroy {
       // hours at a hundred an hour", "where did we get to") answers from its
       // own durable record. It is deterministic and never sends anything.
       if (this.workbench) {
-        const worked = await this.workbench.handle(prepared.transcript);
+        const worked = await this.workbench.handle(
+          prepared.transcript,
+          prepared.alternatives ?? [],
+        );
         if (worked) {
           return {
             dispatch: { decision: "workbench" as const, reply: worked.reply.slice(0, 2000) },

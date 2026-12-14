@@ -294,3 +294,18 @@ describe("NOLAN job workbench — acceptance scenario steps 2 to 6", () => {
     }
   });
 });
+
+describe("uncertain recognition", () => {
+  it("confirms a figure heard two ways and changes nothing", async () => {
+    const store = new InMemoryWorkbenchStore();
+    const wb = service(store, () => DAY_ONE);
+    await wb.handle("What did we settle on for the deck?");
+    await wb.handle("Allow eight hours at a hundred an hour");
+    const asked = await wb.handle("Actually make that six", ["Actually make that sixty"]);
+    assert.match(asked?.reply ?? "", /heard that two ways.*Nothing changed/);
+    assert.equal((await wb.view()).draft?.labour?.hours, 8);
+    // Alternatives that agree on the figure don't block it.
+    const ok = await wb.handle("Actually make that six", ["actually make that 6"]);
+    assert.match(ok?.reply ?? "", /\$600, down \$200/);
+  });
+});

@@ -211,7 +211,10 @@ export class WorkbenchService {
    * Handle one wake-authorised final utterance. `null` means "not a workbench
    * request": the caller carries on with its other responders.
    */
-  async handle(transcript: string): Promise<WorkbenchReply | null> {
+  async handle(
+    transcript: string,
+    alternatives: readonly string[] = [],
+  ): Promise<WorkbenchReply | null> {
     let doc: WorkbenchDocument;
     try {
       doc = await this.#deps.store.read();
@@ -233,6 +236,21 @@ export class WorkbenchService {
     }
 
     const intent = parseWorkbenchUtterance(transcript);
+    // A figure the recogniser heard two ways ("six" / "sixty") is confirmed,
+    // never picked (handover: "If recognition is uncertain, confirm the figure").
+    if (intent.kind === "edit" || intent.kind === "not-understood") {
+      const heard = figuresKey(intent);
+      const other = alternatives.find((alternative) => {
+        const parsed = parseWorkbenchUtterance(alternative);
+        return parsed.kind !== "none" && figuresKey(parsed) !== heard;
+      });
+      if (other !== undefined) {
+        return this.#say(
+          `I heard that two ways: "${clip(transcript)}" or "${clip(other)}". Say the figure again. Nothing changed.`,
+          now,
+        );
+      }
+    }
     let answered: WorkbenchReply | null;
     try {
       answered = await this.#dispatch(intent, doc, now);
@@ -489,6 +507,17 @@ export class WorkbenchService {
       draft: draft ? draftView(draft) : null,
     };
   }
+}
+
+/** The figures an utterance would set, ignoring free-text wording. */
+function figuresKey(intent: WorkbenchIntent): string {
+  if (intent.kind !== "edit") return `kind:${intent.kind}`;
+  return JSON.stringify(intent.edits.filter((edit) => edit.kind !== "scope"));
+}
+
+function clip(text: string): string {
+  const flat = text.trim().replace(/\s+/g, " ");
+  return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 
 function activeDraft(doc: WorkbenchDocument): JobDraft | undefined {

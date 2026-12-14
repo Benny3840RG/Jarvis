@@ -36,6 +36,7 @@ work exactly as before.
 one`) picks it. The question lapses after 10 minutes or on any other request.
 - **All or nothing.** If any part of a sentence isn't understood, nothing
   changes and NOLAN quotes the part it didn't follow.
+- **Unsure what you said?** If the speech recogniser offers another reading with a different figure ("six" or "sixty"), NOLAN repeats both readings, asks you to say the figure again and changes nothing. Readings that differ only in wording go through.
 - **No invented rates.** Hours without a rate use your default labour rate from
   business settings only if it is set (not $0). Otherwise NOLAN asks for one.
 - **GST** is "not confirmed" unless the approved quote carries GST or you say
