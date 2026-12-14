@@ -1009,6 +1009,7 @@
             var answered = "quote " + capture.title + " as " + capture.outcome;
             return { ask: "Mark " + answered, staged: "marking " + answered, pending: "mark " + answered, effect: "changes" };
           }
+          if (operation === "setLabour") return quoteLabourWhat(capture);
           if (tool === "quotes" && operation === "markSent") {
             var sentQuote = "quote " + capture.title + " as sent to " + (capture.recipient || "the client") + " " + voiceSentDay(capture.sentAt);
             return { ask: "Mark " + sentQuote, staged: "marking " + sentQuote, pending: "mark " + sentQuote, effect: "changes" };
@@ -1072,6 +1073,7 @@
           var undoHint = typeof dispatch.undoExpiresAt === "number" && dispatch.undoExpiresAt > 0 ? " Say “Nolan undo” to reverse it." : "";
           return { label: spoken + undoHint, speech: spoken, tone: "ok" };
         }
+        /*hud:include scripts/09-voice-quote-labour.js*/
         function describeVoiceDispatch(dispatch, catalog, profile) {
           if (dispatch && dispatch.decision === "undo-unavailable") {
             var why = typeof dispatch.reason === "string" && dispatch.reason.trim() ? dispatch.reason.trim() : "There's nothing to undo.";
@@ -1081,6 +1083,8 @@
             return describeVoiceClarification(dispatch.candidates, catalog, profile);
           }
           var capture = dispatch && dispatch.capture && typeof dispatch.capture.title === "string" ? dispatch.capture : null;
+          var labour = capture && isQuoteLabourDispatch(dispatch) && describeQuoteLabour(dispatch, capture);
+          if (labour) return labour;
           if (capture && (dispatch.decision === "saved" || dispatch.decision === "undone")) {
             return describeVoiceDirect(dispatch, capture);
           }
@@ -1096,7 +1100,7 @@
           if (dispatch && dispatch.decision === "completion-unresolved") {
             var unresolved = typeof dispatch.reason === "string" ? dispatch.reason.trim() : "";
             var unresolvedId = dispatch.command ? dispatch.command.id : "";
-            var nothing = unresolvedId === "client.cancel-reminder" ? "Nothing cancelled." : unresolvedId === "client.remove-errand" ? "Nothing removed." : unresolvedId === "client.reschedule-reminder" ? "Nothing rescheduled." : "Nothing marked done.";
+            var nothing = unresolvedId === "client.quote-labour" ? "Nothing changed." : unresolvedId === "client.cancel-reminder" ? "Nothing cancelled." : unresolvedId === "client.remove-errand" ? "Nothing removed." : unresolvedId === "client.reschedule-reminder" ? "Nothing rescheduled." : "Nothing marked done.";
             return { label: unresolved ? nothing + " " + unresolved : nothing, tone: "warn" };
           }
           if (dispatch && dispatch.decision === "answered") {
