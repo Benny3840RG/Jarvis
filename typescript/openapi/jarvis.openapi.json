@@ -4395,7 +4395,7 @@
       "post": {
         "operationId": "finalizeQuote",
         "summary": "Finalize a reviewed revision",
-        "description": "Generates and stores the exact client-ready PDF, then atomically transitions the reviewed revision to finalized and locks the artefact to its immutable fingerprint. Requires explicit issuer and client presentation snapshots; the server stamps the finalisation time. Requires the Convex persistence provider.",
+        "description": "Generates and stores the exact client-ready PDF, then atomically transitions the reviewed revision to finalized and locks the artefact to its immutable fingerprint. Requires explicit issuer and client presentation snapshots; the server stamps the finalisation time. A revision with no validUntil is given one 30 days after its issue date in Australia/Melbourne time, stored on the finalized revision and covered by its fingerprint; an existing validUntil is kept. Requires the Convex persistence provider.",
         "tags": ["Quotes"],
         "x-mcp-tool": {
           "exposed": false,
