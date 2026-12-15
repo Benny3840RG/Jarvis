@@ -74,6 +74,8 @@ describe("draft to quote revision", () => {
     });
     const revision = quotes.snapshot.revision;
     assert.equal(revision.status, "draft");
+    // The old revision's valid-until is not carried over: finalizing sets a fresh 30 days.
+    assert.equal(revision.validUntil, undefined);
     assert.equal(revision.lineItems.length, 2);
     assert.equal(revision.subtotal, 5400);
     assert.match(revision.notes ?? "", /^Approved scope\.\n\n\[NOLAN working draft draft-1 v1\]/);

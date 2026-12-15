@@ -69,7 +69,7 @@ exactly what a new revision would hold, then a **Make quote revision** button:
   is refused and nothing changes.
 - **What it makes:** the approved revision's lines are copied, then the draft's
   labour line is added (and a materials line, when materials have a figure).
-  The changes and anything still open go in the notes. The result is a **draft**
+  The changes and anything still open go in the notes. The old revision's valid-until date is cleared, so finalizing gives the new revision 30 days from its issue date. The result is a **draft**
   revision: review, finalize (AM-012) and send are the same separate steps as
   before.
 - **Voice can't do it.** `Nolan, turn that into a quote revision` reads you the

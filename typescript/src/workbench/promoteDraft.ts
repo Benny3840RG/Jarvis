@@ -124,7 +124,7 @@ export function planPromotion(draft: JobDraft, current: QuoteSnapshot | null): P
     (reopensAccepted
       ? ` The client accepted revision ${revision.revision}; a new revision sets the quote back to open.`
       : "") +
-    " Nothing is finalized or sent.";
+    " Valid-until is cleared, so finalizing sets 30 days from then. Nothing is finalized or sent.";
   return {
     status: "ready",
     quoteId: aggregate.quoteId,
@@ -229,6 +229,8 @@ async function patchFork(
     patch: {
       lineItems: [...fork.revision.lineItems, ...plan.addedLines],
       notes: notesWith(fork.revision.notes, plan.notesAddition),
+      // Not the old revision's date: finalizing sets 30 days from its issue date.
+      validUntil: null,
     },
   });
   return {

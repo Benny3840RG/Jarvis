@@ -44,6 +44,7 @@ export function approved(
     total: 5280,
     currency: "AUD",
     notes: "Approved scope.",
+    validUntil: "2026-11-30",
     termsIncluded: true,
     fingerprint: "fp-rev-2",
     createdAt: NOW,
