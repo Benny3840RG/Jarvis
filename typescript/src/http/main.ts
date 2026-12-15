@@ -17,8 +17,32 @@ import {
   createPostHogTelemetryFromEnv,
   createReconciliationTelemetryObserver,
 } from "../observability/posthog.js";
+import { createPersistenceFromEnv } from "../persistence/providerSelection.js";
+import { resolveReminderTimezone } from "../reminders/due.js";
+import {
+  ReminderAlertRuntime,
+  createNtfySink,
+  resolveReminderAlertConfig,
+} from "../reminders/reminderAlertRuntime.js";
 import { createJarvisHttpApp } from "./app.js";
 import { resolveHttpListenConfig } from "./config.js";
+
+/**
+ * Due-reminder push alerts (off unless an ntfy topic is configured). Reads
+ * reminders through its own read-only provider handle; never writes.
+ */
+function createReminderAlertsFromEnv(): ReminderAlertRuntime | null {
+  const config = resolveReminderAlertConfig();
+  if (!config.enabled) return null;
+  const persistence = createPersistenceFromEnv();
+  return new ReminderAlertRuntime({
+    listReminders: () => persistence.listReminders(),
+    sinks: [createNtfySink(config.ntfy)],
+    timezone: resolveReminderTimezone(),
+    intervalMs: config.intervalMs,
+    onError: () => console.error("A reminder alert could not be checked or sent."),
+  });
+}
 
 function loadLocalEnvironment(): void {
   try {
@@ -43,6 +67,7 @@ async function main(): Promise<void> {
   const toolExecutionService = createToolExecutionServiceFromEnv(
     outlookRuntime?.quoteEmailProvider,
   );
+  const reminderAlerts = createReminderAlertsFromEnv();
   const app = await createJarvisHttpApp({
     reconciliationHealth: () => reconciliation.health(),
     toolExecutionService,
@@ -58,7 +83,7 @@ async function main(): Promise<void> {
     new FileHaltAckStore(jarvisDataFile(HALT_ACK_FILE_BASENAME)),
     processRunningExecutions,
     {
-      managedRuntimes: [reconciliation],
+      managedRuntimes: reminderAlerts ? [reconciliation, reminderAlerts] : [reconciliation],
       onError: () => console.error("Security halt supervision failed."),
     },
   );
@@ -72,11 +97,13 @@ async function main(): Promise<void> {
   } catch (error: unknown) {
     await haltSupervisor.stop();
     await reconciliation.stop();
+    await reminderAlerts?.stop();
     await app.close();
     throw error;
   }
 
   console.log(`Jarvis HTTP is listening on http://${listen.host}:${listen.port}`);
+  if (reminderAlerts) console.log("Reminder alerts are on: due reminders are pushed to ntfy.");
 
   let closing = false;
   const shutdown = async () => {
@@ -84,6 +111,7 @@ async function main(): Promise<void> {
     closing = true;
     await haltSupervisor.stop();
     await reconciliation.stop();
+    await reminderAlerts?.stop();
     await app.close();
     process.exit(0);
   };
@@ -94,7 +122,7 @@ async function main(): Promise<void> {
 
 main().catch(() => {
   console.error(
-    "Jarvis HTTP failed to start. Check its provider, token, timezone, host, and port configuration.",
+    "Jarvis HTTP failed to start. Check its provider, token, timezone, host, port, and reminder alert configuration.",
   );
   process.exitCode = 1;
 });
