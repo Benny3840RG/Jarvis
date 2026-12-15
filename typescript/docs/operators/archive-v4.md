@@ -197,12 +197,12 @@ any clean development environment.
 
 ### External effects
 
-A v4 restore performs **no external effect at all**: it writes JSON documents
+An ordinary v4 restore (`restore-v4`) performs **no external effect at all**: it writes JSON documents
 into the directory it reserved and nothing else — no network call, no message, no
 approval, no lease. Duplicate external effects are therefore not merely avoided
 but impossible at this stage. That changes when orchestration state and delivery
 receipts arrive; the inertness rules for those (a restored receipt must not renew
-an approval, reactivate a lease, or authorise execution) apply then.
+an approval, reactivate a lease, or authorise execution) apply then. The [Local V1](#local-v1) restore path is different: it also invokes an isolated Convex restore action, described below with its own markers and reconciliation rules.
 
 ### Business settings
 
