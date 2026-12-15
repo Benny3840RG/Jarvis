@@ -11,9 +11,19 @@ export type JarvisApiConfig = {
   backendDeadlineMs?: number;
 };
 
+/**
+ * Who may call the MCP endpoint. `bearer` (the default) requires
+ * `Authorization: Bearer <token>` on every MCP method request. `none` is an
+ * explicit opt-out (`JARVIS_MCP_AUTH=none`) for the private ChatGPT preview.
+ */
+export type McpInboundAuth = { kind: "bearer"; token: string } | { kind: "none" };
+
+export const MCP_BEARER_TOKEN_MIN_LENGTH = 32;
+
 export type JarvisMcpConfig = {
   host: string;
   port: number;
+  inboundAuth: McpInboundAuth;
   allowedOrigins?: readonly string[];
   /**
    * The deployment's static MCP capability ceiling: the tools a session may
@@ -196,7 +206,39 @@ export function resolveJarvisMcpConfig(env: NodeJS.ProcessEnv = process.env): Ja
     allowedOrigins: parseAllowedOrigins(env.JARVIS_MCP_ALLOWED_ORIGINS),
     capabilities: parseCapabilities(env.JARVIS_MCP_CAPABILITIES),
     api: resolveJarvisApiConfig(env),
+    // Resolved after the API config so a missing service token is reported first.
+    inboundAuth: resolveMcpInboundAuth(env),
   };
+}
+
+function resolveMcpInboundAuth(env: NodeJS.ProcessEnv): McpInboundAuth {
+  const mode = optionalText(env.JARVIS_MCP_AUTH)?.toLowerCase() ?? "bearer";
+  const token = env.JARVIS_MCP_BEARER_TOKEN;
+  const tokenSet = token !== undefined && token.trim().length > 0;
+  if (mode === "none") {
+    if (tokenSet) {
+      throw new Error(
+        "JARVIS_MCP_AUTH=none cannot be combined with JARVIS_MCP_BEARER_TOKEN. Remove one of them.",
+      );
+    }
+    return { kind: "none" };
+  }
+  if (mode !== "bearer") throw new Error("JARVIS_MCP_AUTH must be bearer or none.");
+  if (!tokenSet) {
+    throw new Error(
+      "JARVIS_MCP_BEARER_TOKEN is required for the NOLAN MCP preview (or set JARVIS_MCP_AUTH=none to opt out).",
+    );
+  }
+  if (/\s/.test(token)) throw new Error("JARVIS_MCP_BEARER_TOKEN must not contain whitespace.");
+  if (token.length < MCP_BEARER_TOKEN_MIN_LENGTH) {
+    throw new Error(
+      `JARVIS_MCP_BEARER_TOKEN must be at least ${MCP_BEARER_TOKEN_MIN_LENGTH} characters.`,
+    );
+  }
+  if (token === env.JARVIS_SERVICE_TOKEN) {
+    throw new Error("JARVIS_MCP_BEARER_TOKEN must be different from JARVIS_SERVICE_TOKEN.");
+  }
+  return { kind: "bearer", token };
 }
 
 /**

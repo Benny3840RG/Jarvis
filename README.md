@@ -120,7 +120,9 @@ npm run start:preview
 ```
 
 The MCP endpoint binds to `127.0.0.1:8787/mcp` by default and injects the Jarvis service token
-server-side. The model, widget and tool arguments never receive it. See
+server-side. The model, widget and tool arguments never receive it. Callers must send their own
+`Authorization: Bearer <JARVIS_MCP_BEARER_TOKEN>`; the adapter refuses to start without that token
+unless `JARVIS_MCP_AUTH=none` is set explicitly. See
 [`typescript/docs/operators/chatgpt-preview.md`](typescript/docs/operators/chatgpt-preview.md)
 for the local runbook, Developer Mode connection steps, remote-binding guard and scope limits.
 
