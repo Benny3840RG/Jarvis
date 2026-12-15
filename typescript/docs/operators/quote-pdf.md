@@ -14,11 +14,16 @@ and poorly written".
 
 - **Header:** the business name in capitals; under it, when a tagline is set
   (see "Tagline" below), a short orange rule and the tagline in italics. On the
-  right, "QUOTE" with the quote number, the issue date (the date finalized),
+  right, "QUOTE" with the quote number, the issue date (the date finalized, in Melbourne time),
   "Valid for N days" (days from the issue date to `validUntil`; owner feedback,
   10 Dec 2026), and the revision number (shown only from revision 2). If
   `validUntil` is not after the issue date, the date itself is shown as "Valid
   until …".
+- **Validity default:** a quote finalized without `validUntil` gets one 30
+  days after its issue date (Melbourne time), so it reads "Valid for 30 days".
+  The date is stored on the finalized revision and covered by its fingerprint,
+  so follow-ups and the operations inbox see the same expiry. A `validUntil`
+  set on the draft is kept as it was.
 - **Prepared for / Address:** a light panel with the client's name, email and
   phone on the left, and the client's address on the right.
 - **Quote notes** (owner feedback, 10 Dec 2026: before the pricing): one
@@ -109,10 +114,6 @@ Changing it affects quotes finalized afterwards, not stored PDFs.
 - **Logo.** There is no logo slot yet, because the owner's logo is still being
   designed. Once it is final, embed it as an image in the header, left of the
   business name.
-- **Validity.** 30 days is not filled in automatically. Set `validUntil` on
-  the revision before finalizing, or the header shows no validity.
-- **Date.** The date is taken from the finalize time in UTC. A quote finalized
-  before 10 or 11 am in Victoria shows the previous day.
 
 PDFs already stored for earlier finalized quotes are kept as they were. Only
 quotes finalized after this change use the new layout.
