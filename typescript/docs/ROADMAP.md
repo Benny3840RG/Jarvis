@@ -1,5 +1,67 @@
 # Jarvis TypeScript Roadmap
 
+## Reminder alerts when due (2026-12-12)
+
+- Completed:
+  - `src/reminders/reminderAlerts.ts`: pure selection of reminders that have just fallen due, keyed by id and due time, with a 30-minute catch-up window.
+  - `src/reminders/reminderAlertRuntime.ts`: a read-only loop in the HTTP service that pushes each due reminder once to an ntfy topic. Off unless `JARVIS_REMINDER_ALERT_NTFY_URL` is set. Owned by the security-halt supervisor like reconciliation.
+  - HUD (`src/mcp/hud/script.js`): a reminder that falls due while `/hud` is open is toasted, logged and spoken once through NOLAN's voice.
+  - Operator doc: `docs/operators/reminder-alerts.md`.
+- Decisions:
+  - No new stored field and no HTTP route, so there is no OpenAPI, Convex schema or backup change.
+  - Sent-alert memory is in process only; a restart inside the catch-up window can repeat one alert. Accepted over a new state file for the first slice.
+  - ntfy over web push: web push needs VAPID keys, a service worker and an installed home-screen app on iOS; ntfy needs one setting and the ntfy app.
+- Next:
+  1. Persist sent-alert keys if repeats after a restart turn out to matter.
+  2. Show reminder-alert health in system status.
+
+## Telegram replies, slice 2 (#968, 2026-12-14)
+
+- Owner named Claude builder in chat on 2026-12-14.
+- Completed:
+  - `npm run telegram:listen` (`src/integrations/telegram/telegramListener.ts`) long-polls `getUpdates` and answers `brief`/`today` and `tomorrow`, with a help reply for anything else.
+  - Only fresh (10 minutes or newer) private text messages from `JARVIS_TELEGRAM_OWNER_CHAT_ID` are answered. The offset moves past a message only once it is ignored or its reply is sent. A failed reply is retried after backoff, so delivery is at least once. Message text is never logged.
+  - Jarvis failures give a generic reply. A 409 conflict is named in the log. Backoff runs from 5 s to 60 s.
+  - `telegramClient.ts` now has one `callTelegram` used by `sendMessage` and `getUpdates`. `TelegramSendError` extends `TelegramApiError`, which carries the HTTP status.
+  - Doc: "Ask NOLAN by text" in `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramListener.test.ts`.
+- Decisions:
+  - A fixed word grammar, no model call: no API spend and no prompt injection from message text.
+  - No route, OpenAPI, Convex or backup change: reads go through the existing `GET /api/v1/brief`, `/projects` and `/reminders` with the service token.
+  - The offset lives in memory. After a restart, the last unconfirmed batch is re-read and may be answered twice. The 10-minute age rule skips stale messages and ends retries.
+- Not done: the owner's systemd setup and first live exchange.
+- Next:
+  1. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
+  2. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
+## Telegram morning brief, slice 1 (#966, 2026-12-13)
+
+- Decision (owner, 2026-12-13, after a council review): give NOLAN a text channel inside Jarvis before adopting an agent platform. OpenClaw is set aside for now because of its 2026 security record and because the MCP listener has no inbound auth. It can be revisited on separate hardware with read-only MCP once the guards below exist. The Lenovo can stay on all day but is not the final server, so the runner is a one-shot command for cron or systemd.
+- Completed:
+  - `npm run telegram:brief` (`src/integrations/telegram/`, `src/tools/runTelegramBrief.ts`) reads `GET /api/v1/brief` and sends one plain-text message to the owner's chat.
+  - It is off unless `JARVIS_TELEGRAM_BOT_TOKEN` and `JARVIS_TELEGRAM_OWNER_CHAT_ID` are both set.
+  - The token is never echoed or logged. Telegram's reply is read under a 64 KiB cap with a 15 s deadline. Messages are kept under 4096 characters.
+  - `resolveJarvisApiConfig` is now exported from `src/mcp/config.ts` so one-shot runners share the MCP adapter's loopback API rules.
+  - Operator doc: `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramBrief.test.ts`.
+- Decisions:
+  - No HTTP route, OpenAPI, Convex or backup change: the runner is a client of the existing brief route.
+  - Messages are plain text (no Markdown/HTML parse mode), so titles cannot inject formatting.
+  - Only what the brief holds goes out (titles, quote numbers and totals). Whether Australian privacy law applies has not been checked.
+- Not done: the owner's bot setup and first live send.
+- Next:
+  1. Done in #968: inbound read-only replies by long-polling, accepting only the owner's chat id.
+  2. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
+  3. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
+## Local V1: what resuming the dogfood pass needs (#697, 2026-12-12)
+
+- Completed: `docs/operations/local-v1-release-evidence.md` gains "Resuming the dogfood pass". It records that both reasons for the 24 Nov pause have merged fixes (#889 voice replies; #890, #910 HUD controls), and lists, item by item, what changed since candidate `1058a439` and has to be re-proven on the next one.
+- Decisions: docs only. No evidence is claimed; the owner decides in the dogfood pass whether the fixes are enough.
+- Next:
+  1. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
+  2. Independent review (item 14) on that candidate, starting with the areas the ledger names.
+
 ## Parked option: native iOS builds with xtool (2026-12-12)
 
 - Not scheduled. The owner flagged [xtool](https://github.com/xtool-org/xtool) on 2026-12-12 as likely to come in handy.

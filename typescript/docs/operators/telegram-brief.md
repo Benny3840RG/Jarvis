@@ -1,0 +1,172 @@
+# Telegram morning brief
+
+`npm run telegram:brief` reads NOLAN's daily brief from the local Jarvis HTTP
+API (`GET /api/v1/brief`) and sends it as one plain-text message to your
+Telegram chat. It is the first slice of the Telegram channel (#966).
+
+**Read-only.** It changes nothing in Jarvis. To ask NOLAN questions by text,
+see [Ask NOLAN by text](#ask-nolan-by-text) below (#968). Making changes from
+Telegram is a later slice.
+
+## What you get
+
+```text
+NOLAN brief, Mon 14 Dec
+
+Today: 2 jobs
+• Hedge trim, Kirsten
+• Stump grind
+
+Reminders due: 1
+• Rego renewal
+
+Quotes awaiting a reply: 1 ($1,850.00)
+• Q-104 $1,850.00
+
+Draft quotes to finish: 2
+Later this week: 3 jobs
+```
+
+Sections only appear when they have something in them. Lists show up to 5
+items, then `…and N more`. On a quiet day the message says `Nothing booked today
+and nothing due.`
+
+## What leaves your machine
+
+The message goes to Telegram's servers. It contains:
+
+- job titles;
+- reminder titles;
+- quote numbers and totals;
+- counts of draft quotes, unpaid invoices and errands.
+
+It contains no client names, addresses, phone numbers or emails, **unless you
+typed them into a job or reminder title**. Whether Australian privacy law covers
+this for your business has not been checked. Until it has, keep client details
+out of titles.
+
+## Set up (owner)
+
+1. In Telegram, message `@BotFather`, send `/newbot` and follow the prompts. It
+   gives you a bot token. Treat the token like a password.
+2. Open a chat with your new bot and send it any message.
+3. Find your chat id. One way is to open
+   `https://api.telegram.org/bot<token>/getUpdates` in a browser and read
+   `message.chat.id`. That puts the token in your browser history, so clear it
+   afterwards.
+4. Add both values to `typescript/.env.local` on the machine that runs Jarvis:
+
+   ```text
+   JARVIS_TELEGRAM_BOT_TOKEN=<token>
+   JARVIS_TELEGRAM_OWNER_CHAT_ID=<chat id>
+   ```
+
+   `JARVIS_SERVICE_TOKEN` must already be set there, because the brief is read
+   through the Jarvis HTTP API.
+
+5. Start Jarvis HTTP as usual. Then send one brief by hand:
+
+   ```bash
+   cd typescript
+   npm run telegram:brief
+   ```
+
+   On success it prints `NOLAN brief sent to Telegram (message <id>).`
+
+## Every morning
+
+The command sends once and exits, so any scheduler works. This means it moves
+unchanged from the Lenovo to the final server.
+
+A cron line for 6:30am, if the machine's clock is set to Melbourne time:
+
+```text
+30 6 * * * cd /path/to/Jarvis/typescript && npm run telegram:brief >> ~/.jarvis/telegram-brief.log 2>&1
+```
+
+Cron's `PATH` may not include the Node 24 from `nvm`. If the log says `npm: not
+found`, use the full path to `npm`.
+
+## Failures
+
+| Exit and message                                                         | Meaning                                                                                  |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `... is off: set JARVIS_TELEGRAM_BOT_TOKEN and ...`                      | Neither variable is set. Nothing was sent.                                               |
+| `... is required when ... is set`                                        | Only one of the two is set.                                                              |
+| `... is not a Telegram bot token` / `must be a numeric Telegram chat id` | A value is malformed. The value is never printed.                                        |
+| A Jarvis API error                                                       | Jarvis HTTP is not running, or the service token is wrong. Nothing was sent to Telegram. |
+| `Telegram refused sendMessage (401)`                                     | The bot token was revoked or mistyped.                                                   |
+| `Telegram refused sendMessage (400): Bad Request: chat not found`        | Wrong chat id, or you never messaged the bot.                                            |
+| `Telegram sendMessage request failed: ...`                               | No network, or no answer within 15 seconds.                                              |
+
+The bot token never appears in any message or log line from this command.
+
+## Ask NOLAN by text
+
+`npm run telegram:listen` keeps running and answers your messages to the bot.
+It uses the same two variables as the brief, and Jarvis HTTP must be running.
+
+| You send                            | NOLAN replies with                                                         |
+| ----------------------------------- | -------------------------------------------------------------------------- |
+| `brief`, `today`, `what's on today` | the daily brief, as above                                                  |
+| `tomorrow`, `what's on tomorrow`    | jobs booked for tomorrow (not done) and reminders due tomorrow, with times |
+| anything else, including `/start`   | a short list of what it can answer                                         |
+
+It is read-only. No message can change anything in Jarvis, and no AI model reads
+your messages: a fixed set of words decides the answer. If Jarvis is down, the
+reply is `I can't reach Jarvis right now. Try again shortly.`
+
+**Who gets an answer.** Only text messages in your private chat with the bot,
+from the chat id in `JARVIS_TELEGRAM_OWNER_CHAT_ID`. Anyone else who finds the
+bot gets no reply. Their messages are not passed to Jarvis and their text is not
+logged. Group chats are ignored, even yours.
+
+**Delivery and restarts.** A message counts as handled once its reply is sent
+(or once it is ignored). Telegram is told at the next poll. If a reply fails to
+send, that message is kept and retried after the backoff below. If the listener
+stops or crashes between sending a reply and its next poll, the last batch is
+read again after a restart, so you may occasionally get the same answer twice.
+Messages older than 10 minutes when the listener sees them are skipped. That
+ends retries, and a restart doesn't answer a pile of old questions.
+
+**How it connects.** It long-polls Telegram (`getUpdates`), so it only makes
+outbound connections. There is no webhook and no open port. Only one listener
+can poll a bot at a time. A second one, or a webhook set on the bot, makes
+Telegram answer `409`, and the log says so.
+
+### Keep it running
+
+The listener backs off after errors (5 s, doubling to 60 s) and stops cleanly on
+Ctrl-C or `SIGTERM`. A systemd user service is one way to keep it running:
+
+```ini
+# ~/.config/systemd/user/nolan-telegram.service
+[Unit]
+Description=NOLAN Telegram listener
+
+[Service]
+WorkingDirectory=/path/to/Jarvis/typescript
+ExecStart=/path/to/node24/bin/npm run telegram:listen
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user enable --now nolan-telegram`. Logs go to
+`journalctl --user -u nolan-telegram`. They hold counts and errors only, never
+message text.
+
+## Revoke the bot
+
+If you lose your phone, or think the token leaked:
+
+1. In `@BotFather`, send `/revoke` and pick the bot. The old token stops working
+   at once.
+2. Put the new token in `.env.local`, or delete both variables to turn the brief
+   off.
+
+A leaked token can send messages as your bot and read messages sent to it.
+It also lets someone fetch your updates before the listener does. It gives no
+write access to Jarvis: the listener only answers your chat id, and it only reads.
