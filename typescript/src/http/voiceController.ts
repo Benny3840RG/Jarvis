@@ -27,6 +27,7 @@ import {
   type VoiceConversationService,
 } from "../voice/voiceConversation.js";
 import {
+  isConfirmedVoiceWrite,
   isDirectVoiceWrite,
   isVoiceUndoPhrase,
   type VoiceDirectWriter,
@@ -48,6 +49,8 @@ import {
   HTTP_VOICE_REGISTRY,
   HTTP_VOICE_WRITE_TARGET,
 } from "./tokens.js";
+
+const VOICE_QUOTE_EDIT_UNSAVED_PREFIX = "Nothing was saved:";
 
 function invalid(detail: string): JarvisProblem {
   return new JarvisProblem(
@@ -301,6 +304,9 @@ export class VoiceController implements OnModuleDestroy {
     if (dispatch.decision !== "proposed") {
       return { dispatch, pending: session.pending() ?? null };
     }
+    if (isConfirmedVoiceWrite(dispatch.command)) {
+      return this.saveConfirmed(session, sessionId, dispatch, prepared.wakeAuthorized);
+    }
     const staged = await stageVoiceSafeWrite({
       service: this.toolActions,
       sessionId,
@@ -394,6 +400,50 @@ export class VoiceController implements OnModuleDestroy {
         decision: "saved" as const,
         command,
         capture: confirmed.capture,
+        ...(saved.undoExpiresAt > 0 ? { undoExpiresAt: saved.undoExpiresAt } : {}),
+      },
+      pending: session.pending() ?? null,
+    };
+  }
+
+  /**
+   * A quote change the owner heard read back and confirmed with "Nolan
+   * confirm" (#973). It is saved on a draft revision by the direct writer,
+   * with "Nolan undo", and is never staged as a ToolAction or sent anywhere.
+   * Without a writer nothing is saved and the reply says so.
+   */
+  private async saveConfirmed(
+    session: NonNullable<ReturnType<VoiceSessionRegistry["get"]>>,
+    sessionId: string,
+    dispatch: Extract<VoiceDispatch, { decision: "proposed" }>,
+    wakeAuthorized: boolean,
+  ) {
+    const unsaved = (reason: string) => ({
+      dispatch: { ...dispatch, reason },
+      pending: session.pending() ?? null,
+    });
+    if (!wakeAuthorized)
+      return unsaved(`${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} the wake word was not heard.`);
+    if (!this.directWriter || dispatch.capture === undefined) {
+      return unsaved(
+        `${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} quote changes by voice are not connected here.`,
+      );
+    }
+    const saved = await this.directWriter.write({
+      session,
+      sessionId,
+      // Quote edits act on the quote record only; no project is involved.
+      projectId: "voice-quote",
+      command: dispatch.command,
+      capture: dispatch.capture,
+    });
+    if (saved.status === "refused")
+      return unsaved(`${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} ${saved.reason}`);
+    return {
+      dispatch: {
+        decision: "saved" as const,
+        command: dispatch.command,
+        capture: dispatch.capture,
         ...(saved.undoExpiresAt > 0 ? { undoExpiresAt: saved.undoExpiresAt } : {}),
       },
       pending: session.pending() ?? null,

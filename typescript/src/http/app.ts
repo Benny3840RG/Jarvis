@@ -92,6 +92,7 @@ import { createAuthoritativeVoiceQueries } from "../voice/authoritativeVoiceQuer
 import { readLifecycleQuoteRegister } from "../briefs/lifecycleBriefQuotes.js";
 import { AbsentHardwareProvider } from "../voice/voiceHardware.js";
 import { AuthoritativeVoiceCompletionResolver } from "../voice/voiceCompletion.js";
+import { AuthoritativeVoiceQuoteEditSource } from "../voice/voiceQuoteEdit.js";
 import { reminderRescheduleEnabledFromEnv } from "../actions/taskReminderTools.js";
 import { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
 import {
@@ -646,6 +647,17 @@ export async function createJarvisHttpApp(
           // AM-017: spoken reschedules follow the same explicit
           // flag that registers the reminders:reschedule executor.
           rescheduleReminders: reminderRescheduleEnabledFromEnv(),
+          // "On quote 1042 allow eight hours at a hundred an hour" (#973):
+          // read back from the quote record, saved only on "Nolan confirm".
+          ...(quoteRepository
+            ? {
+                quoteEdits: new AuthoritativeVoiceQuoteEditSource({
+                  quotes: quoteRepository,
+                  clients: clientStore,
+                  projects: projectStore,
+                }),
+              }
+            : {}),
           completions: new AuthoritativeVoiceCompletionResolver({
             tasks: persistence,
             errands: errandStore,

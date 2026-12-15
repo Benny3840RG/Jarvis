@@ -9139,7 +9139,8 @@
         "additionalProperties": false,
         "dependentRequired": {
           "dueAt": ["dueRaw", "dueTimezone"],
-          "dueTimezone": ["dueAt"]
+          "dueTimezone": ["dueAt"],
+          "quoteLabour": ["targetId", "targetRevision"]
         },
         "properties": {
           "title": {
@@ -9173,9 +9174,165 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "Spoken completions and reminder cancellations only (client.complete-task, client.complete-errand, client.cancel-reminder, client.remove-errand, client.reschedule-reminder): the id of the one open task, errand or reminder the server resolved from the spoken reference. title is then that item's full stored title. Never accepted in a request body."
+            "description": "Spoken completions and reminder cancellations only (client.complete-task, client.complete-errand, client.cancel-reminder, client.remove-errand, client.reschedule-reminder): the id of the one open task, errand or reminder the server resolved from the spoken reference. title is then that item's full stored title. For client.quote-labour, the id of the one open quote resolved from the spoken number, client name or job name. Never accepted in a request body."
+          },
+          "targetRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Spoken quote writes only: the quote's current revision number when it was read back. For client.quote-labour the save refuses if the quote has moved on since."
+          },
+          "quoteLabour": {
+            "$ref": "#/components/schemas/VoiceQuoteLabourCapture"
           }
         }
+      },
+      "VoiceQuoteLabourCapture": {
+        "type": "object",
+        "description": "client.quote-labour only (“Nolan, on quote 1042 allow eight hours at a hundred an hour”): the labour change the server planned from the quote record and read back. Saved only after “Nolan confirm”, on a draft revision; a finalized revision is forked to a new draft first and never edited. Nothing is sent. Built by the server; never accepted in a request body.",
+        "required": ["revisionVersion", "hours", "rateCents", "amountCents", "fork", "readBack"],
+        "additionalProperties": false,
+        "dependentRequired": { "line": ["before"], "before": ["line"] },
+        "properties": {
+          "revisionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version of the quote revision the read-back was worded from. The save refuses, and nothing is saved, if the revision has changed at all since (materials, GST, notes or labour)."
+          },
+          "hours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "description": "Labour hours, at most two decimals."
+          },
+          "rateCents": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "Hourly rate in whole cents, ex GST."
+          },
+          "amountCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "hours × rate in whole cents, ex GST, exactly as read back. Never called a final quote."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Index of the one existing labour line that changes. Absent when a new Labour line is added. Every other line is kept as it is."
+          },
+          "before": {
+            "type": "object",
+            "description": "The labour line as the record held it at read-back. The save refuses if it has changed.",
+            "required": ["hours", "rateCents"],
+            "additionalProperties": false,
+            "properties": {
+              "hours": { "type": "number", "minimum": 0 },
+              "rateCents": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "True when the current revision is finalized: the save creates a new draft revision first and leaves the finalized one unchanged."
+          },
+          "readBack": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "The exact sentence read back, for example “Quote Q-1042: labour 8 hours at $100 an hour = $800 ex GST. Materials not priced. GST not confirmed. Draft, not a final quote.”"
+          }
+        }
+      },
+      "VoiceQuoteLabourRules": {
+        "description": "Rules shared by VoiceDispatch and VoicePendingConfirmation for client.quote-labour (#973): that command always carries its read-back capture, except on a dispatch that ends it without one (cancelled, confirmation-expired, completion-unresolved); quoteLabour appears only with that command, and that command's capture names the resolved quote and its revision and carries no task or reminder fields.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "properties": { "id": { "const": "client.quote-labour" } },
+                  "required": ["id"]
+                }
+              },
+              "required": ["command"],
+              "not": {
+                "properties": {
+                  "decision": {
+                    "enum": ["cancelled", "confirmation-expired", "completion-unresolved"]
+                  }
+                },
+                "required": ["decision"]
+              }
+            },
+            "then": {
+              "properties": { "capture": {} },
+              "required": ["capture"]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "capture": { "properties": { "quoteLabour": {} }, "required": ["quoteLabour"] }
+              },
+              "required": ["capture"]
+            },
+            "then": {
+              "required": ["command"],
+              "properties": {
+                "command": {
+                  "properties": {
+                    "id": { "const": "client.quote-labour" },
+                    "kind": { "const": "propose" },
+                    "proposes": {
+                      "properties": {
+                        "tool": { "const": "quotes" },
+                        "operation": { "const": "setLabour" }
+                      },
+                      "required": ["tool", "operation"]
+                    }
+                  },
+                  "required": ["id", "kind", "proposes"]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "properties": { "id": { "const": "client.quote-labour" } },
+                  "required": ["id"]
+                },
+                "capture": {}
+              },
+              "required": ["command", "capture"]
+            },
+            "then": {
+              "properties": {
+                "capture": {
+                  "properties": {
+                    "title": {},
+                    "targetId": {},
+                    "targetRevision": {},
+                    "quoteLabour": {},
+                    "category": {},
+                    "dueRaw": {},
+                    "dueAt": {},
+                    "dueTimezone": {}
+                  },
+                  "required": ["title", "targetId", "targetRevision", "quoteLabour"],
+                  "not": {
+                    "anyOf": [
+                      { "properties": { "category": {} }, "required": ["category"] },
+                      { "properties": { "dueRaw": {} }, "required": ["dueRaw"] },
+                      { "properties": { "dueAt": {} }, "required": ["dueAt"] },
+                      { "properties": { "dueTimezone": {} }, "required": ["dueTimezone"] }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "VoicePendingConfirmation": {
         "type": "object",
@@ -9199,6 +9356,7 @@
           }
         },
         "allOf": [
+          { "$ref": "#/components/schemas/VoiceQuoteLabourRules" },
           {
             "if": {
               "properties": {
@@ -9481,7 +9639,8 @@
                         "client.complete-errand",
                         "client.cancel-reminder",
                         "client.remove-errand",
-                        "client.reschedule-reminder"
+                        "client.reschedule-reminder",
+                        "client.quote-labour"
                       ]
                     },
                     "profile": { "const": "client" }
@@ -9623,7 +9782,7 @@
         "properties": {
           "decision": {
             "type": "string",
-            "description": "The outcome of handling the utterance. saved: an owner-approved direct voice write (add a task, reminder or errand; mark a task or errand done) was written at once on the voice project, whether dictated or understood from plain speech. undone: \"Nolan undo\" reversed the session's last direct write. undo-unavailable: nothing was reversed; reason says why. workbench: the job workbench answered from its own durable record (what was approved for a job, a working draft built or corrected by voice, or where the last session got to); reply holds the spoken text. A working draft is never a quote, and the workbench never sends anything.",
+            "description": "The outcome of handling the utterance. saved: an owner-approved direct voice write (add a task, reminder or errand; mark a task or errand done) was written at once on the voice project, whether dictated or understood from plain speech; or, for client.quote-labour, the quote's labour was saved on a draft revision after “Nolan confirm”. undone: \"Nolan undo\" reversed the session's last direct write. undo-unavailable: nothing was reversed; reason says why. workbench: the job workbench answered from its own durable record of what you were working on (which job and quote, what was approved, where the last session got to); reply holds the spoken text. Quote figures live only in the quote register, and the workbench never sends anything.",
             "enum": [
               "ignored-interim",
               "empty",
@@ -9727,6 +9886,7 @@
           }
         },
         "allOf": [
+          { "$ref": "#/components/schemas/VoiceQuoteLabourRules" },
           {
             "if": {
               "properties": { "decision": { "enum": ["saved", "undone"] } },
@@ -9743,7 +9903,8 @@
                         "client.follow-up-reminder",
                         "client.capture-errand",
                         "client.complete-task",
-                        "client.complete-errand"
+                        "client.complete-errand",
+                        "client.quote-labour"
                       ]
                     }
                   },
@@ -9797,7 +9958,8 @@
                         "client.cancel-reminder",
                         "client.remove-errand",
                         "client.reschedule-reminder",
-                        "client.complete-item"
+                        "client.complete-item",
+                        "client.quote-labour"
                       ]
                     },
                     "profile": { "const": "client" }
@@ -10123,14 +10285,15 @@
                         "client.complete-errand",
                         "client.cancel-reminder",
                         "client.remove-errand",
-                        "client.reschedule-reminder"
+                        "client.reschedule-reminder",
+                        "client.quote-labour"
                       ]
                     },
                     "profile": { "const": "client" }
                   },
                   "required": ["id", "profile"]
                 },
-                "decision": { "enum": ["awaiting-confirmation", "proposed"] }
+                "decision": { "enum": ["awaiting-confirmation", "proposed", "saved", "undone"] }
               },
               "not": {
                 "anyOf": [
