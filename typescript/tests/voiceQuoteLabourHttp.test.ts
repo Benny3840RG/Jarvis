@@ -250,6 +250,25 @@ describe("quote labour: the dispatch contract", () => {
     }
   });
 
+  it("a quote change is never armed, proposed or saved without its read-back", () => {
+    for (const decision of ["awaiting-confirmation", "proposed", "saved", "undone"]) {
+      assert.equal(validateDispatch({ decision, command }), false, decision);
+    }
+    assert.equal(validatePending({ command, issuedAt: 1, expiresAt: 2 }), false);
+    // The states that end a quote change without one stay valid.
+    assert.equal(validateDispatch({ decision: "cancelled", command }), true);
+    assert.equal(validateDispatch({ decision: "confirmation-expired", command }), true);
+    assert.equal(
+      validateDispatch({
+        decision: "completion-unresolved",
+        command,
+        reason: "2 open quotes match 1042. Which one?",
+      }),
+      true,
+      JSON.stringify(validateDispatch.errors),
+    );
+  });
+
   it("holds a pending confirmation to the same rules", () => {
     const pending = { command, issuedAt: 1, expiresAt: 2, capture };
     assert.equal(validatePending(pending), true, JSON.stringify(validatePending.errors));

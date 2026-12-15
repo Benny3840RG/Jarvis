@@ -9168,8 +9168,31 @@
         }
       },
       "VoiceQuoteLabourRules": {
-        "description": "Rules shared by VoiceDispatch and VoicePendingConfirmation for client.quote-labour (#973): quoteLabour appears only with that command, and that command's capture names the resolved quote and its revision and carries no task or reminder fields.",
+        "description": "Rules shared by VoiceDispatch and VoicePendingConfirmation for client.quote-labour (#973): that command always carries its read-back capture, except on a dispatch that ends it without one (cancelled, confirmation-expired, completion-unresolved); quoteLabour appears only with that command, and that command's capture names the resolved quote and its revision and carries no task or reminder fields.",
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "properties": { "id": { "const": "client.quote-labour" } },
+                  "required": ["id"]
+                }
+              },
+              "required": ["command"],
+              "not": {
+                "properties": {
+                  "decision": {
+                    "enum": ["cancelled", "confirmation-expired", "completion-unresolved"]
+                  }
+                },
+                "required": ["decision"]
+              }
+            },
+            "then": {
+              "properties": { "capture": {} },
+              "required": ["capture"]
+            }
+          },
           {
             "if": {
               "properties": {
