@@ -629,6 +629,33 @@ describe("renderFinalizedQuotePdf", () => {
     assert.ok(!impossible.some((value) => value.includes("February") || value.includes("March")));
   });
 
+  it("dates the quote in the business's timezone, not UTC", () => {
+    // 8 pm UTC on 28 July is 6 am on 29 July in Melbourne (AEST, UTC+10).
+    const late = input({ finalizedAt: Date.parse("2026-07-28T20:00:00.000Z") });
+    const melbourne = drawnText(
+      Buffer.from(renderFinalizedQuotePdf(late).bytes).toString("latin1"),
+    );
+    assert.ok(melbourne.includes("29 July 2026"), melbourne.join("|"));
+    assert.ok(!melbourne.includes("28 July 2026"));
+    const utc = drawnText(
+      Buffer.from(renderFinalizedQuotePdf({ ...late, timeZone: "UTC" }).bytes).toString("latin1"),
+    );
+    assert.ok(utc.includes("28 July 2026"));
+    // Validity days count from the local issue date: 29 July to 27 August is 29 days.
+    const valid = drawnText(
+      Buffer.from(
+        renderFinalizedQuotePdf(
+          input({ finalizedAt: Date.parse("2026-07-28T20:00:00.000Z"), validUntil: "2026-08-27" }),
+        ).bytes,
+      ).toString("latin1"),
+    );
+    assert.ok(valid.includes("29 days"));
+    expectCode(
+      () => renderFinalizedQuotePdf({ ...input(), timeZone: "Not/AZone" }),
+      "quote-pdf-timezone-invalid",
+    );
+  });
+
   it("prints the tagline under the business name in italics", () => {
     const tagline = "For all those random jobs when you're not sure who to call";
     const pdf = Buffer.from(renderFinalizedQuotePdf({ ...input(), tagline }).bytes).toString(
