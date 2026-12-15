@@ -19,6 +19,8 @@ export type PaddockConfig = {
   httpUrl: URL;
   mcpUrl: URL;
   serviceToken: string;
+  /** Sent as `Authorization: Bearer` to the MCP adapter; absent when MCP auth is opted out. */
+  mcpBearerToken?: string;
 };
 
 function requiredText(value: string | undefined, field: string): string {
@@ -84,6 +86,7 @@ export function resolvePaddockConfig(env: NodeJS.ProcessEnv = process.env): Padd
     httpUrl,
     mcpUrl,
     serviceToken: mcp.api.serviceToken,
+    ...(mcp.inboundAuth.kind === "bearer" ? { mcpBearerToken: mcp.inboundAuth.token } : {}),
   };
 }
 

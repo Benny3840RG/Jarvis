@@ -93,6 +93,12 @@
     "mcpEndpoint": "/mcp",
     "widgetResourceUri": "ui://jarvis/dashboard-v1.html",
     "credentialHandling": "The MCP server injects JARVIS_SERVICE_TOKEN server-side. The model, widget, and tool arguments never receive it.",
+    "mcpInboundAuthentication": {
+      "default": "bearer",
+      "bearer": "Every MCP method request must carry Authorization: Bearer <JARVIS_MCP_BEARER_TOKEN>. A missing or wrong token gets 401 with WWW-Authenticate: Bearer before the body is read or any tool runs. The token is separate from JARVIS_SERVICE_TOKEN, at least 32 characters, and compared in constant time. The adapter refuses to start in this mode without it.",
+      "none": "JARVIS_MCP_AUTH=none is an explicit opt-out for the private ChatGPT preview tunnel. It cannot be combined with a bearer token.",
+      "unauthenticatedRoutes": "CORS preflight (OPTIONS) and GET / liveness carry no data and need no token."
+    },
     "remoteExposureRequirement": "Require OAuth 2.1 at the MCP boundary before any remote or multi-user deployment.",
     "publicSubmissionReady": false,
     "dataOperationIds": [

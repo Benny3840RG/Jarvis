@@ -94,6 +94,7 @@ async function registeredToolNames(): Promise<string[]> {
 
 async function registeredTools() {
   const config: JarvisMcpConfig = {
+    inboundAuth: { kind: "none" },
     host: "127.0.0.1",
     port: await freePort(),
     api: { baseUrl: new URL("http://127.0.0.1:3000/"), serviceToken: "contract-test-token" },

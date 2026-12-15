@@ -67,6 +67,7 @@ describe("MCP capability enforcement wiring (PR E)", () => {
   it("parses JARVIS_MCP_CAPABILITIES into the config, or leaves it unset", () => {
     const base = {
       JARVIS_SERVICE_TOKEN: "service-token",
+      JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
       JARVIS_MCP_HOST: "127.0.0.1",
     } satisfies NodeJS.ProcessEnv;
     assert.equal(resolveJarvisMcpConfig(base).capabilities, undefined);

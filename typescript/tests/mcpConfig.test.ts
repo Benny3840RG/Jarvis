@@ -7,6 +7,7 @@ describe("Jarvis MCP preview configuration", () => {
   it("defaults to loopback and the local Jarvis HTTP port", () => {
     const config = resolveJarvisMcpConfig({
       JARVIS_SERVICE_TOKEN: "test-service-token",
+      JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
       JARVIS_HTTP_PORT: "3210",
     });
 
@@ -29,6 +30,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_MCP_HOST: "0.0.0.0",
         }),
       /Remote MCP exposure is disabled/,
@@ -38,6 +40,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_MCP_HOST: "0.0.0.0",
           JARVIS_MCP_ALLOW_REMOTE: "true",
         }),
@@ -50,6 +53,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_API_BASE_URL: "https://api.example.test/jarvis",
         }),
       /Remote NOLAN API access is disabled/,
@@ -58,6 +62,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_API_BASE_URL: "http://user:pass@127.0.0.1:3000",
         }),
       /must not include embedded credentials/,
@@ -65,6 +70,7 @@ describe("Jarvis MCP preview configuration", () => {
 
     const config = resolveJarvisMcpConfig({
       JARVIS_SERVICE_TOKEN: "test-service-token",
+      JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
       JARVIS_API_BASE_URL: "http://localhost:3000/jarvis?ignored=true#ignored",
     });
     assert.equal(config.api.baseUrl.href, "http://localhost:3000/jarvis/");
@@ -75,6 +81,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_API_BASE_URL: "file:///tmp/jarvis",
         }),
       /must use HTTP or HTTPS/,
@@ -83,6 +90,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_MCP_PORT: "70000",
         }),
       /between 1 and 65535/,
@@ -91,13 +99,17 @@ describe("Jarvis MCP preview configuration", () => {
 
   it("fails closed on an invalid backend deadline and keeps a bounded override", () => {
     assert.equal(
-      resolveJarvisMcpConfig({ JARVIS_SERVICE_TOKEN: "test-service-token" }).api.backendDeadlineMs,
+      resolveJarvisMcpConfig({
+        JARVIS_SERVICE_TOKEN: "test-service-token",
+        JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
+      }).api.backendDeadlineMs,
       undefined,
     );
     assert.throws(
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_MCP_BACKEND_DEADLINE_MS: "0",
         }),
       /JARVIS_MCP_BACKEND_DEADLINE_MS/,
@@ -106,6 +118,7 @@ describe("Jarvis MCP preview configuration", () => {
       () =>
         resolveJarvisMcpConfig({
           JARVIS_SERVICE_TOKEN: "test-service-token",
+          JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
           JARVIS_MCP_BACKEND_DEADLINE_MS: "soon",
         }),
       /JARVIS_MCP_BACKEND_DEADLINE_MS/,
@@ -113,6 +126,7 @@ describe("Jarvis MCP preview configuration", () => {
     assert.equal(
       resolveJarvisMcpConfig({
         JARVIS_SERVICE_TOKEN: "test-service-token",
+        JARVIS_MCP_BEARER_TOKEN: "test-mcp-bearer-token-0123456789abcdef",
         JARVIS_MCP_BACKEND_DEADLINE_MS: "15000",
       }).api.backendDeadlineMs,
       15_000,
