@@ -33,6 +33,50 @@
               if (draft.base) lines.append(jobDraftLine("Approved", "Quote " + draft.base.number + " rev " + draft.base.revision + " · " + jobDraftMoney(draft.base.subtotalCents) + " ex GST · unchanged"));
             }
           }
+          renderJobDraftPromotion(draft);
           text(open, draft && Array.isArray(draft.outstanding) && draft.outstanding.length ? "Still to decide: " + draft.outstanding.join(", ") : "");
           text(said, typeof context.lastReply === "string" ? "NOLAN: " + context.lastReply : "");
+        }
+        // "Make quote revision" (owner decision, 15 Dec 2026): one tap, bound to the exact
+        // draft id and version shown. It makes a draft quote revision only; nothing is sent.
+        let jobDraftPromoteTarget = null;
+        function renderJobDraftPromotion(draft) {
+          const line = byId("today-job-draft-promotion");
+          const button = byId("today-job-draft-promote");
+          if (!line || !button) return;
+          const promotion = draft && draft.promotion && typeof draft.promotion === "object" ? draft.promotion : null;
+          jobDraftPromoteTarget = null;
+          button.hidden = true;
+          if (!promotion) { text(line, ""); return; }
+          if (promotion.status === "done") { text(line, "Quote " + promotion.quoteNumber + " revision " + promotion.revision + " made from this draft (a draft revision, not sent)."); return; }
+          if (promotion.status === "blocked") { text(line, typeof promotion.reason === "string" ? promotion.reason : ""); return; }
+          if (promotion.status !== "ready") { text(line, ""); return; }
+          text(line, promotion.summary || "");
+          jobDraftPromoteTarget = { draftId: draft.id, draftVersion: promotion.draftVersion, summary: promotion.summary || "" };
+          button.hidden = false;
+          button.disabled = false;
+          if (!button.dataset.wired) {
+            button.dataset.wired = "1";
+            button.addEventListener("click", () => { promoteJobDraft().catch(() => { /* reported below */ }); });
+          }
+        }
+        async function promoteJobDraft() {
+          const target = jobDraftPromoteTarget;
+          const line = byId("today-job-draft-promotion");
+          const button = byId("today-job-draft-promote");
+          if (!target || !button) return;
+          if (!window.confirm(target.summary + "\n\nMake this draft quote revision?")) return;
+          button.disabled = true;
+          try {
+            const response = await fetch("/api/v1/workbench/quote-revision", { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ draftId: target.draftId, draftVersion: target.draftVersion }) });
+            const payload = await response.json().catch(() => null);
+            const reply = payload && payload.data && typeof payload.data.reply === "string" ? payload.data.reply : "That didn't go through. Nothing was sent.";
+            if (line) text(line, reply);
+            if (payload && payload.data && payload.data.status === "created") button.hidden = true;
+          } catch {
+            if (line) text(line, "Jarvis couldn't be reached. Nothing was sent. Try again.");
+          } finally {
+            button.disabled = false;
+            if (typeof callTool === "function") callTool("show_jarvis_dashboard").catch(() => { /* the next poll catches up */ });
+          }
         }

@@ -63,8 +63,19 @@ export type JobDraft = {
   lastTouched?: DraftField;
   /** Oldest first, including the current version. */
   history: JobDraftVersion[];
+  /** The draft quote revision made from this draft, by the owner's tap. */
+  promotion?: DraftPromotion;
   createdAt: number;
   updatedAt: number;
+};
+
+export type DraftPromotion = {
+  quoteId: string;
+  quoteNumber: string;
+  revision: number;
+  /** The draft version the owner approved. A later change needs a new approval. */
+  draftVersion: number;
+  at: number;
 };
 
 /** Versions kept per draft. Older ones are dropped oldest first. */

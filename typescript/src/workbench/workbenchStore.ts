@@ -121,7 +121,14 @@ export function parseWorkbenchDocument(value: unknown): WorkbenchDocument {
           validDraftState(entry.state),
       ) ||
       !isFiniteNumber(draft.createdAt) ||
-      !isFiniteNumber(draft.updatedAt)
+      !isFiniteNumber(draft.updatedAt) ||
+      (draft.promotion !== undefined &&
+        (!isRecord(draft.promotion) ||
+          typeof draft.promotion.quoteId !== "string" ||
+          typeof draft.promotion.quoteNumber !== "string" ||
+          !Number.isInteger(draft.promotion.revision) ||
+          !Number.isInteger(draft.promotion.draftVersion) ||
+          !isFiniteNumber(draft.promotion.at)))
     ) {
       throw new WorkbenchUnavailableError("A workbench draft is malformed.");
     }

@@ -4869,6 +4869,51 @@
         }
       }
     },
+    "/api/v1/workbench/quote-revision": {
+      "post": {
+        "operationId": "createQuoteRevisionFromWorkbenchDraft",
+        "summary": "Make a draft quote revision from the job workbench draft",
+        "description": "The owner's tap on Make quote revision (owner decision, 15 Dec 2026). Forks the approved, finalized quote revision and adds the draft's labour (and materials, when set) as new lines, with the change and anything still open in the notes. The result is a draft revision only: it is never finalized or sent. Bound to the exact draft id and version: a draft that changed since is refused. A retry reads the quote back and finishes a partial attempt without forking twice. Refusals answer 200 with status refused and a reason. 503 when the quote register is not connected. Authentication is deployment-conditional: a local-serve loopback bind may omit Bearer authentication for same-origin HUD use; non-loopback binds retain the configured service-token/OIDC requirement.",
+        "tags": ["Quotes"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkbenchQuoteRevisionRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created, or refused with a reason.",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkbenchQuoteRevisionResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "500": { "$ref": "#/components/responses/InternalServerError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/workbench": {
       "get": {
         "operationId": "getWorkbench",
@@ -14399,6 +14444,7 @@
           "outstanding",
           "summary",
           "history",
+          "promotion",
           "updatedAt"
         ],
         "properties": {
@@ -14496,7 +14542,74 @@
               }
             }
           },
+          "promotion": {
+            "description": "Turning this draft into a draft revision of the approved quote. ready: the summary says exactly what one owner tap on Make quote revision would add; blocked: why it can't; done: the draft revision already made for this draft version. Never finalized or sent.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "draftVersion", "summary", "reopensAccepted"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["ready"] },
+                  "draftVersion": { "type": "integer", "minimum": 1 },
+                  "summary": { "type": "string" },
+                  "reopensAccepted": {
+                    "type": "boolean",
+                    "description": "The client accepted the approved revision; a new revision sets the quote back to open."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "reason"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["blocked"] },
+                  "reason": { "type": "string" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "quoteNumber", "revision", "draftVersion"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["done"] },
+                  "quoteNumber": { "type": "string" },
+                  "revision": { "type": "integer", "minimum": 1 },
+                  "draftVersion": { "type": "integer", "minimum": 1 }
+                }
+              }
+            ]
+          },
           "updatedAt": { "type": "integer", "description": "Epoch milliseconds." }
+        }
+      },
+      "WorkbenchQuoteRevisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId", "draftVersion"],
+        "description": "The owner's tap: the exact draft id and version they were shown.",
+        "properties": {
+          "draftId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "draftVersion": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "WorkbenchQuoteRevisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status", "reply"],
+            "properties": {
+              "status": { "type": "string", "enum": ["created", "refused"] },
+              "reply": { "type": "string", "description": "What to show or say to the owner." },
+              "quoteNumber": { "type": "string" },
+              "revision": { "type": "integer", "minimum": 1 }
+            }
+          }
         }
       },
       "WorkbenchView": {

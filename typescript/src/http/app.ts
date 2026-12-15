@@ -431,6 +431,7 @@ export async function createJarvisHttpApp(
           defaultLabourRateCents: async () =>
             (await businessSettingsStore.get()).pricing.defaultLabourRateCents,
           timezone: workbenchTimezone(config.timezone),
+          quotes: quoteRepository,
         });
   const errandStore =
     options.errandStore ?? (usesEnvironment ? new JsonErrandStore() : new InMemoryErrandStore());

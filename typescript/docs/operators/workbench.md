@@ -23,6 +23,7 @@ work exactly as before.
 | `Nolan, materials four hundred and fifty` / `Nolan, plus GST` / `Nolan, GST included` / `Nolan, make the rate a hundred and twenty an hour` | Sets that figure on the draft.                                                                                                   |
 | `Nolan, what changed?` / `Nolan, read me the draft`                                                                                         | Reads the last change, or the whole draft.                                                                                       |
 | `Nolan, show me on my phone`                                                                                                                | Points you to the **Job draft** card on the HUD Today view (the same record).                                                    |
+| `Nolan, turn that into a quote revision`                                                                                                    | Reads the preview and points you to the **Make quote revision** button. Changes nothing.                                         |
 | `Nolan, hold off sending`                                                                                                                   | Marks the draft on hold. Nothing could have been sent anyway.                                                                    |
 | `Nolan, where did we get to yesterday?`                                                                                                     | Reads the job, draft version, figures and open decisions from the record, with "earlier today" or "yesterday" in Melbourne time. |
 
@@ -52,6 +53,37 @@ one`) picks it. The question lapses after 10 minutes or on any other request.
   revision. Turning a draft into a quote revision is a separate step that still
   needs your approval (not built yet).
 
+## Turn a draft into a quote revision
+
+Owner decision, 15 Dec 2026 ("Draft to quote = yes").
+
+When the job's approved quote can be read (Convex on), the Job draft card shows
+exactly what a new revision would hold, then a **Make quote revision** button:
+
+> Make quote BTQ-0001 revision 3 as a draft: revision 2's lines plus Labour:
+> Make the screen vertical, last bay only (6 × $100), adding $600 ex GST.
+> Materials to be confirmed. Nothing is finalized or sent.
+
+- **Your tap is the approval.** The phone asks you to confirm, then sends the
+  exact draft id and version you saw. If the draft changed in between, the tap
+  is refused and nothing changes.
+- **What it makes:** the approved revision's lines are copied, then the draft's
+  labour line is added (and a materials line, when materials have a figure).
+  The changes and anything still open go in the notes. The result is a **draft**
+  revision: review, finalize (AM-012) and send are the same separate steps as
+  before.
+- **Voice can't do it.** `Nolan, turn that into a quote revision` reads you the
+  same preview and points you to the button. A wake word doesn't prove it's you.
+- **Accepted quotes:** if the client accepted the approved revision, the preview
+  says so. A new revision sets the quote back to open.
+- **Refused, with the reason, when:** the quote has moved on since the draft
+  started, the draft has no labour, you said GST is included (quote lines are
+  ex GST), there's no approved quote (use New quote), or the quote register
+  isn't connected.
+- **Safe to tap twice or after a dropped connection.** Jarvis reads the quote
+  back first. It finishes a half-done attempt on the same revision and never
+  makes a second one. A repeat tap reports the existing revision.
+
 ## Where to see it
 
 - **Phone / HUD:** Today view → **Job draft** card. It shows the job, version,
@@ -80,6 +112,6 @@ On the HUD Voice panel, type with the wake word:
 
 ## Not done yet
 
-- Converting a draft into a quote revision (needs an approval-bound action).
+- Making a quote revision has been tested with a stand-in quote register only. It has not been run against your Convex deployment.
 - The workbench file is not captured by `npm run backup`. Archive v4 manifests name it as an exclusion, with how to recover it. Copy the file by hand if you want the drafts kept.
 - Spoken checks on the Lenovo and the iPhone have not been done.

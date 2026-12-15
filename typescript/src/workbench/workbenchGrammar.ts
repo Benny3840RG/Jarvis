@@ -21,6 +21,7 @@ export type WorkbenchIntent =
   | { kind: "read-draft" }
   | { kind: "show-phone" }
   | { kind: "what-changed" }
+  | { kind: "promote-request" }
   | {
       kind: "edit";
       edits: DraftEdit[];
@@ -68,6 +69,9 @@ const READ_DRAFT =
 
 const SHOW_PHONE =
   /^(?:show|put|send|chuck|throw) (?:me )?(?:it |that |this |the draft )?(?:up )?(?:on|to) (?:my|the) phone$/;
+
+const PROMOTE =
+  /^(?:make (?:that|it|this|the draft) (?:into )?a quote(?: revision)?|turn (?:that|it|this|the draft) into a quote(?: revision)?|promote (?:that|it|this|the draft)|put (?:that|it|this) on the quote|update the quote(?: with (?:that|this|it))?)$/;
 
 const WHAT_CHANGED = /^(?:what(?:'s| has| have)? changed|what did (?:that|it) change)$/;
 
@@ -214,6 +218,7 @@ export function parseWorkbenchUtterance(transcript: string): WorkbenchIntent {
   if (READ_DRAFT.test(whole)) return { kind: "read-draft" };
   if (SHOW_PHONE.test(whole)) return { kind: "show-phone" };
   if (WHAT_CHANGED.test(whole)) return { kind: "what-changed" };
+  if (PROMOTE.test(whole)) return { kind: "promote-request" };
   for (const [index, pattern] of RECALL.entries()) {
     const match = pattern.exec(whole);
     if (match) {

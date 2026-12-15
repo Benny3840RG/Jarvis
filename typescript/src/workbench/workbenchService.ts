@@ -9,6 +9,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Project } from "../projects/project.js";
+import type { QuoteRepository } from "../quotes/quoteRepository.js";
+import { planPromotion, promoteDraft } from "./promoteDraft.js";
 import type { ApprovedScope, ApprovedScopeSource } from "./approvedScope.js";
 import {
   applyDraftEdits,
@@ -68,8 +70,19 @@ export type WorkbenchDraftView = {
   outstanding: string[];
   summary: string;
   history: { version: number; at: number; change: string }[];
+  /** Turning this draft into a draft quote revision (needs the owner's tap). */
+  promotion: WorkbenchPromotionView;
   updatedAt: number;
 };
+
+export type WorkbenchPromotionView =
+  | { status: "ready"; draftVersion: number; summary: string; reopensAccepted: boolean }
+  | { status: "blocked"; reason: string }
+  | { status: "done"; quoteNumber: string; revision: number; draftVersion: number };
+
+export type WorkbenchPromoteResult =
+  | { status: "created"; quoteNumber: string; revision: number; reply: string }
+  | { status: "refused"; reply: string };
 
 export type WorkbenchDeps = {
   store: WorkbenchStore;
@@ -80,6 +93,8 @@ export type WorkbenchDeps = {
   clock?: () => number;
   timezone?: string;
   newId?: () => string;
+  /** The quote register, for turning a draft into a draft quote revision. Null leaves it off. */
+  quotes?: QuoteRepository | null;
 };
 
 const STOP_WORDS = new Set(["the", "that", "this", "a", "an", "for", "job", "our", "my", "one"]);
@@ -308,6 +323,20 @@ export class WorkbenchService {
           now,
         );
       }
+      case "promote-request": {
+        const draft = activeDraft(doc);
+        if (!draft || draft.version === 0) {
+          return this.#say("There's no working draft to turn into a quote revision yet.", now);
+        }
+        const plan = await this.#promotionView(draft);
+        const reply =
+          plan.status === "done"
+            ? `Already done: quote ${plan.quoteNumber} revision ${plan.revision}. Nothing was sent.`
+            : plan.status === "blocked"
+              ? `${plan.reason} Nothing changed.`
+              : `${plan.summary} To go ahead, tap Make quote revision on the Job draft card. I won't do it on voice alone.`;
+        return this.#say(reply, now);
+      }
       case "not-understood":
         return this.#say(`I didn't follow "${intent.clause}". Nothing changed.`, now);
       case "edit":
@@ -504,9 +533,110 @@ export class WorkbenchService {
           ? context.pendingChoice.options.map((option) => option.title)
           : null,
       },
-      draft: draft ? draftView(draft) : null,
+      draft: draft ? draftView(draft, await this.#promotionView(draft)) : null,
     };
   }
+
+  async #promotionView(draft: JobDraft): Promise<WorkbenchPromotionView> {
+    if (draft.promotion && draft.promotion.draftVersion === draft.version) {
+      return {
+        status: "done",
+        quoteNumber: draft.promotion.quoteNumber,
+        revision: draft.promotion.revision,
+        draftVersion: draft.promotion.draftVersion,
+      };
+    }
+    const quotes = this.#deps.quotes;
+    if (!quotes) {
+      return {
+        status: "blocked",
+        reason:
+          "The quote register isn't connected here, so a draft can't become a quote revision.",
+      };
+    }
+    if (!draft.base) return toView(planPromotion(draft, null), draft);
+    try {
+      return toView(planPromotion(draft, await quotes.getQuote(draft.base.quoteId)), draft);
+    } catch {
+      return { status: "blocked", reason: "The quote register can't be read right now." };
+    }
+  }
+
+  /**
+   * The owner's tap on "Make quote revision": bound to this exact draft id and
+   * version. Any change to the draft since the owner looked is refused.
+   */
+  async promote(draftId: string, draftVersion: number): Promise<WorkbenchPromoteResult> {
+    const quotes = this.#deps.quotes;
+    if (!quotes) {
+      return {
+        status: "refused",
+        reply: "The quote register isn't connected here. Nothing changed.",
+      };
+    }
+    const doc = await this.#deps.store.read();
+    const draft = doc.drafts.find((candidate) => candidate.id === draftId);
+    if (!draft) return { status: "refused", reply: "That draft isn't on record. Nothing changed." };
+    if (draft.version !== draftVersion) {
+      return {
+        status: "refused",
+        reply: `The draft changed since you looked (it's now version ${draft.version}). Check it and tap again. Nothing changed.`,
+      };
+    }
+    if (draft.promotion && draft.promotion.draftVersion === draftVersion) {
+      return {
+        status: "created",
+        quoteNumber: draft.promotion.quoteNumber,
+        revision: draft.promotion.revision,
+        reply: `Already done: quote ${draft.promotion.quoteNumber} revision ${draft.promotion.revision} is the draft revision. Nothing was sent.`,
+      };
+    }
+    let outcome;
+    try {
+      outcome = await promoteDraft(draft, quotes);
+    } catch {
+      return {
+        status: "refused",
+        reply:
+          "That didn't finish. Nothing was sent. Tap again: Jarvis reads the quote back and picks up where it stopped.",
+      };
+    }
+    if (outcome.status === "refused")
+      return { status: "refused", reply: `${outcome.reason} Nothing changed.` };
+    const now = this.#clock();
+    const reply = `Done: quote ${outcome.quoteNumber} revision ${outcome.revision} is a draft revision from the ${draft.projectTitle} draft. Review and finalize it on the quote page. Nothing was sent.`;
+    const promotion = {
+      quoteId: outcome.quoteId,
+      quoteNumber: outcome.quoteNumber,
+      revision: outcome.revision,
+      draftVersion,
+      at: now,
+    };
+    await this.#deps.store.update((current) => ({
+      ...current,
+      drafts: current.drafts.map((candidate) =>
+        candidate.id === draftId ? { ...candidate, promotion } : candidate,
+      ),
+      context: { ...current.context, lastActivityAt: now, lastReply: reply },
+    }));
+    return {
+      status: "created",
+      quoteNumber: outcome.quoteNumber,
+      revision: outcome.revision,
+      reply,
+    };
+  }
+}
+
+function toView(plan: ReturnType<typeof planPromotion>, draft: JobDraft): WorkbenchPromotionView {
+  return plan.status === "ready"
+    ? {
+        status: "ready",
+        draftVersion: draft.version,
+        summary: plan.summary,
+        reopensAccepted: plan.reopensAccepted,
+      }
+    : plan;
 }
 
 /** The figures an utterance would set, ignoring free-text wording. */
@@ -587,7 +717,13 @@ function recallReply(project: Project, scope: ApprovedScope, draft: JobDraft | u
   return parts.join(" ");
 }
 
-export function draftView(draft: JobDraft): WorkbenchDraftView {
+export function draftView(
+  draft: JobDraft,
+  promotion: WorkbenchPromotionView = {
+    status: "blocked",
+    reason: "The quote register isn't connected here, so a draft can't become a quote revision.",
+  },
+): WorkbenchDraftView {
   const labour = labourCents(draft.state.labour);
   return {
     id: draft.id,
@@ -618,6 +754,7 @@ export function draftView(draft: JobDraft): WorkbenchDraftView {
       at: entry.at,
       change: entry.change,
     })),
+    promotion,
     updatedAt: draft.updatedAt,
   };
 }

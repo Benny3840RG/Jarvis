@@ -200,3 +200,5 @@
       .today-job-draft-lines strong { color: #a8c58b; font-weight: 600; }
       .today-job-draft-open { margin: 0 0 6px; font-size: 15px; color: #d98938; }
       .today-job-draft-said { margin: 0; font-size: 14px; opacity: 0.8; }
+      .today-job-draft-promotion { margin: 0 0 8px; font-size: 15px; }
+      .today-job-draft-promote { min-height: 48px; width: 100%; }
