@@ -1,5 +1,20 @@
 # Jarvis TypeScript Roadmap
 
+## Reminder alerts when due (2026-12-12)
+
+- Completed:
+  - `src/reminders/reminderAlerts.ts`: pure selection of reminders that have just fallen due, keyed by id and due time, with a 30-minute catch-up window.
+  - `src/reminders/reminderAlertRuntime.ts`: a read-only loop in the HTTP service that pushes each due reminder once to an ntfy topic. Off unless `JARVIS_REMINDER_ALERT_NTFY_URL` is set. Owned by the security-halt supervisor like reconciliation.
+  - HUD (`src/mcp/hud/script.js`): a reminder that falls due while `/hud` is open is toasted, logged and spoken once through NOLAN's voice.
+  - Operator doc: `docs/operators/reminder-alerts.md`.
+- Decisions:
+  - No new stored field and no HTTP route, so there is no OpenAPI, Convex schema or backup change.
+  - Sent-alert memory is in process only; a restart inside the catch-up window can repeat one alert. Accepted over a new state file for the first slice.
+  - ntfy over web push: web push needs VAPID keys, a service worker and an installed home-screen app on iOS; ntfy needs one setting and the ntfy app.
+- Next:
+  1. Persist sent-alert keys if repeats after a restart turn out to matter.
+  2. Show reminder-alert health in system status.
+
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 
 - Owner named Claude builder in chat on 2026-12-14.
@@ -38,6 +53,14 @@
   1. Done in #968: inbound read-only replies by long-polling, accepting only the owner's chat id.
   2. MCP hygiene: an inbound bearer token on the MCP listener, then a server-enforced read-only tool profile.
   3. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
+## Local V1: what resuming the dogfood pass needs (#697, 2026-12-12)
+
+- Completed: `docs/operations/local-v1-release-evidence.md` gains "Resuming the dogfood pass". It records that both reasons for the 24 Nov pause have merged fixes (#889 voice replies; #890, #910 HUD controls), and lists, item by item, what changed since candidate `1058a439` and has to be re-proven on the next one.
+- Decisions: docs only. No evidence is claimed; the owner decides in the dogfood pass whether the fixes are enough.
+- Next:
+  1. Owner: resume the dogfood pass on a new frozen candidate, with Convex dev redeployed from it.
+  2. Independent review (item 14) on that candidate, starting with the areas the ledger names.
 
 ## Parked option: native iOS builds with xtool (2026-12-12)
 
