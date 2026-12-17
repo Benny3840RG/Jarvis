@@ -1,5 +1,26 @@
 # Jarvis TypeScript Roadmap
 
+## NOLAN Persistent Presence v1, steps 1–4 (2026-12-17)
+
+- Spec and owner decisions: `../docs/NOLAN-Persistent-Presence-v1.md`. Steps 5–7 design: `../docs/plans/nolan-persistent-presence-steps-5-7.md`.
+- Completed:
+  - `src/reminders/reminderDelivery.ts`: durable delivery record per reminder occurrence with a stable `deliveryId`, a bounded event log, and a pure decision policy (first send, interrupted resend, transport retry with back-off, one acknowledgement retry for important reminders only, unconfirmed, expired, gave up).
+  - `src/reminders/reminderDeliveryStore.ts` (JSON, 0600, `.lock` protocol, corrupt-file quarantine) and `src/persistence/convexReminderDeliveries.ts` + `convex/reminderDeliveries.ts` (new `reminderDeliveries` and `reminderDeliveryTracking` tables). Both meet one compare-and-set contract (`tests/support/reminderDeliveryStoreConformance.ts`).
+  - `src/reminders/reminderAlertRuntime.ts` now claims, sends and completes through the record. Generic notification text and headers only; optional OK button (`JARVIS_REMINDER_ACK_BASE_URL`) carries the delivery id, never a credential.
+  - `POST /api/v1/reminder-deliveries/{deliveryId}/acknowledge` (contract first in `openapi/jarvis.openapi.json`).
+  - Reminders gain `priority` (`normal`|`important`) and `deliveryMechanism` (`server`|`apple-reminders`), set at creation only, kept through update, reschedule, restore and backup on JSON and Convex.
+  - JSON `addReminder` now honours the Idempotency-Key across restarts, as Convex already did.
+  - Classic backup carries delivery records and the tracking start; restore remaps reminder ids, keeps delivery ids and never replays delivered reminders. Archives without these fields still restore.
+- Decisions:
+  - Delivery records are separate from reminders, so reminder shapes and old backups stay compatible.
+  - The 30-minute catch-up window is replaced by a 24-hour stale limit; older or pre-tracking occurrences are recorded as expired, not replayed.
+  - The runtime reads only a two-day window of records, so the Convex bounded-read limit is not reached as records accumulate.
+- Not verified on real devices: ntfy iPhone support for the OK (`http`) button, Tailscale Serve reachability from the phone, the Shortcut, Apple Reminders (test 8), and all 14-day live tests.
+- Next:
+  1. Step 5: Outlook calendar check-in (needs `Calendars.Read`, held for Benny).
+  2. Step 6: Healthchecks.io heartbeat (needs an account, held for Benny).
+  3. Step 7: scheduled, encrypted, off-site, verified backups (needs tool and destination choice).
+
 ## Reminder alerts when due (2026-12-12)
 
 - Completed:
