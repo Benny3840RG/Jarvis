@@ -11,6 +11,7 @@ import {
   sortUnresolvedReferences,
   VERIFICATION_METHOD,
   type ArchiveGroupEntry,
+  type ArchiveExclusion,
   type ArchiveManifest,
   type ArchiveUnresolvedReference,
   type ArchiveVerifiedGroup,
@@ -36,6 +37,22 @@ export type ArchiveV4 = {
     businessRecords?: BusinessRecordsPayload;
   };
 };
+
+/**
+ * Files Jarvis keeps that no archive group captures yet, recorded in every v4
+ * manifest so an archive never silently omits them (contract §4: an exclusion
+ * must carry its recovery method).
+ */
+export const STANDING_EXCLUSIONS: readonly ArchiveExclusion[] = Object.freeze([
+  Object.freeze({
+    subject:
+      "data/jarvis-workbench.json (NOLAN job workbench working drafts and conversation context)",
+    reason:
+      "No archive group carries it yet. Drafts are unapproved working notes; approved quotes live in the quote register.",
+    recoveryMethod:
+      "Copy data/jarvis-workbench.json alongside the archive, or re-dictate the draft: the approved quote and the job record it starts from are restored from this archive.",
+  }),
+]);
 
 /** Group names this stage knows how to carry a payload for. */
 type PayloadGroup = keyof ArchiveV4["groups"];
@@ -117,6 +134,7 @@ export function buildArchiveV4(
         { ...businessRecordsEntry(capture.businessRecords), consistentSnapshot },
       ],
       blobs: options?.blobs,
+      exclusions: STANDING_EXCLUSIONS.map((exclusion) => ({ ...exclusion })),
       localV1OwnerDecisionLedger: options?.localV1OwnerDecisionLedger,
       unresolvedReferences: unresolvedReferencesFor(capture),
     }),

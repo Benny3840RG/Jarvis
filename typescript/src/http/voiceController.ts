@@ -33,6 +33,7 @@ import {
 } from "../voice/voiceDirectWrite.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import type { WorkbenchService } from "../workbench/workbenchService.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateVoiceSession,
@@ -43,6 +44,7 @@ import {
   HTTP_TOOL_ACTIONS,
   HTTP_VOICE_CONVERSATION,
   HTTP_VOICE_DIRECT_WRITER,
+  HTTP_WORKBENCH,
   HTTP_VOICE_REGISTRY,
   HTTP_VOICE_WRITE_TARGET,
 } from "./tokens.js";
@@ -107,6 +109,9 @@ export class VoiceController implements OnModuleDestroy {
     @Optional()
     @Inject(HTTP_VOICE_DIRECT_WRITER)
     private readonly directWriter?: VoiceDirectWriter | null,
+    @Optional()
+    @Inject(HTTP_WORKBENCH)
+    private readonly workbench?: WorkbenchService | null,
   ) {
     if (this.conversation) this.registry.onRemove((session) => this.conversation?.clear(session));
   }
@@ -189,6 +194,21 @@ export class VoiceController implements OnModuleDestroy {
       !hadPending &&
       !session.lastTurnRejectedDictation()
     ) {
+      // The job workbench ("what did we settle on for the deck", "allow eight
+      // hours at a hundred an hour", "where did we get to") answers from its
+      // own durable record. It is deterministic and never sends anything.
+      if (this.workbench) {
+        const worked = await this.workbench.handle(
+          prepared.transcript,
+          prepared.alternatives ?? [],
+        );
+        if (worked) {
+          return {
+            dispatch: { decision: "workbench" as const, reply: worked.reply.slice(0, 2000) },
+            pending: session.pending() ?? null,
+          };
+        }
+      }
       // "Thanks mate" gets a friendly fixed reply, not the model and not a refusal.
       const smallTalk = smallTalkReply(prepared.transcript, ownerClock());
       if (smallTalk) {

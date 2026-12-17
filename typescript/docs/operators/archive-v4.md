@@ -68,6 +68,10 @@ Only a file that has genuinely never been created is reported as empty. Ids,
 timestamps and array order are preserved verbatim — nothing is renumbered,
 re-sorted or re-stamped.
 
+## What an archive does not hold
+
+Every v4 manifest lists one standing exclusion: `data/jarvis-workbench.json`, the NOLAN job workbench's working drafts and "where we got to" context (see [workbench.md](workbench.md)). No archive group carries it yet. To keep the drafts, copy that file alongside the archive. Otherwise, re-dictate the draft after a restore: the approved quotes and jobs it refers to are in the archive. An exclusion does not change `completeness`.
+
 ## Derived values must agree with their inputs
 
 Quote and invoice totals are recomputed from line items on every read, and an
@@ -193,12 +197,12 @@ any clean development environment.
 
 ### External effects
 
-A v4 restore performs **no external effect at all**: it writes JSON documents
+An ordinary v4 restore (`restore-v4`) performs **no external effect at all**: it writes JSON documents
 into the directory it reserved and nothing else — no network call, no message, no
 approval, no lease. Duplicate external effects are therefore not merely avoided
 but impossible at this stage. That changes when orchestration state and delivery
 receipts arrive; the inertness rules for those (a restored receipt must not renew
-an approval, reactivate a lease, or authorise execution) apply then.
+an approval, reactivate a lease, or authorise execution) apply then. The [Local V1](#local-v1) restore path is different: it also invokes an isolated Convex restore action, described below with its own markers and reconciliation rules.
 
 ### Business settings
 

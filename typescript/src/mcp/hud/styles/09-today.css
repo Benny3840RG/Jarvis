@@ -192,3 +192,13 @@
         .quote-create-total { font-size: 17px; }
         .quote-create-status { font-size: 15px; }
       }
+      /* Job draft (NOLAN job workbench): display only. */
+      .today-job-draft { border: 1px solid rgba(217, 137, 56, 0.55); border-radius: 12px; padding: 12px 14px; background: rgba(6, 10, 16, 0.36); color: #e8dfd0; }
+      .today-job-draft h3 { margin: 0 0 4px; font-size: 17px; color: #d98938; }
+      .today-job-draft-status { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.04em; }
+      .today-job-draft-lines { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 16px; }
+      .today-job-draft-lines strong { color: #a8c58b; font-weight: 600; }
+      .today-job-draft-open { margin: 0 0 6px; font-size: 15px; color: #d98938; }
+      .today-job-draft-said { margin: 0; font-size: 14px; opacity: 0.8; }
+      .today-job-draft-promotion { margin: 0 0 8px; font-size: 15px; }
+      .today-job-draft-promote { min-height: 48px; width: 100%; }

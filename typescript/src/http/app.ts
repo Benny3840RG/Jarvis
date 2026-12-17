@@ -99,6 +99,15 @@ import {
   type VoiceDirectWriter,
 } from "../voice/voiceDirectWrite.js";
 import { createVoiceWriteTargetFromEnv, type VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
+import { readAwaitingDecisions } from "../briefs/awaitingDecisions.js";
+import { approvedScopeFromQuotes } from "../workbench/approvedScope.js";
+import { WorkbenchService } from "../workbench/workbenchService.js";
+import { resolveReminderTimezone } from "../reminders/due.js";
+import {
+  InMemoryWorkbenchStore,
+  JsonWorkbenchStore,
+  type WorkbenchStore,
+} from "../workbench/workbenchStore.js";
 import {
   createDangerZoneFromEnv,
   createInactiveDangerZone,
@@ -213,6 +222,10 @@ export type CreateJarvisHttpAppOptions = (
   /** Dedicated project voice safe writes stage against (owner decision on #815). */
   voiceWriteTarget?: VoiceWriteTarget | null;
   voiceDirectWriter?: VoiceDirectWriter | null;
+  /** Durable record for the NOLAN job workbench; defaults to `jarvis-workbench.json`. */
+  workbenchStore?: WorkbenchStore;
+  /** Overrides the whole workbench (tests); null turns it off. */
+  workbench?: WorkbenchService | null;
   telemetry?: PostHogTelemetry;
   /**
    * Overrides the process-wide HTTP rate limit. Tests use this so a low budget
@@ -406,6 +419,20 @@ export async function createJarvisHttpApp(
       : usesEnvironment
         ? createQuotePdfArtifactRepositoryFromEnv()
         : null;
+  const workbench =
+    options.workbench !== undefined
+      ? options.workbench
+      : new WorkbenchService({
+          store:
+            options.workbenchStore ??
+            (usesEnvironment ? new JsonWorkbenchStore() : new InMemoryWorkbenchStore()),
+          projects: projectStore,
+          approvedScope: approvedScopeFromQuotes(quoteRepository),
+          defaultLabourRateCents: async () =>
+            (await businessSettingsStore.get()).pricing.defaultLabourRateCents,
+          timezone: workbenchTimezone(config.timezone),
+          quotes: quoteRepository,
+        });
   const errandStore =
     options.errandStore ?? (usesEnvironment ? new JsonErrandStore() : new InMemoryErrandStore());
   const buildStore = selectMemoryStore(options.buildStore, usesEnvironment, providerName, {
@@ -579,6 +606,7 @@ export async function createJarvisHttpApp(
       toolActionService,
       voiceWriteTarget,
       voiceDirectWriter,
+      workbench,
       toolExecutionService,
       businessSettingsStore,
       enquiryStore,
@@ -644,6 +672,8 @@ export async function createJarvisHttpApp(
             invoices: invoiceStore,
             errands: errandStore,
             builds: buildStore,
+            awaitingDecisions: () =>
+              readAwaitingDecisions({ toolActions: toolActionService, workbench }),
             ...(quoteRepository
               ? {
                   quoteRegister: async () =>
@@ -680,4 +710,13 @@ export async function createJarvisHttpApp(
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
   return app;
+}
+
+/** The owner's zone for "yesterday"; an invalid setting falls back to Melbourne. */
+function workbenchTimezone(configured: string | undefined): string {
+  try {
+    return resolveReminderTimezone(configured);
+  } catch {
+    return "Australia/Melbourne";
+  }
 }

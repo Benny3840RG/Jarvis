@@ -25,6 +25,13 @@ import type { VoiceWriteTarget } from "./voiceWriteTarget.js";
 const WAKE_WORDS = ["nolan", "jarvis"] as const;
 /** Punctuation or whitespace that may sit between the wake word and the command. */
 const WAKE_SEPARATOR = /^[\s.,!?;:]+/;
+/**
+ * A short greeting that may come before the wake word ("Morning, Nolan",
+ * "G'day Nolan", "Hey Nolan"). A closed list: any other leading words still
+ * leave the wake word unheard ("I asked Nolan …").
+ */
+const WAKE_GREETING =
+  /^(?:(?:good )?(?:morning|afternoon|evening|arvo)|g'?day|hey|hi|hello|oi|righto|ok|okay)(?: mate)?[\s.,!?;:]+/;
 
 /** Executors that exist on ToolExecutionService for the spoken safe writes. */
 const SAFE_EXECUTORS = new Set([
@@ -100,18 +107,23 @@ export function splitVoiceWakeWord(raw: string): {
     const slice = cased.slice(start).trim();
     return slice.toLowerCase() === rest ? slice : rest;
   };
-  for (const wakeWord of WAKE_WORDS) {
-    if (text === wakeWord) return { heard: true, rest: "", restCased: "" };
-    if (!text.startsWith(wakeWord)) continue;
-    const after = text.slice(wakeWord.length);
-    const separator = WAKE_SEPARATOR.exec(after);
-    if (separator) {
-      const rest = after.slice(separator[0].length).trim();
-      return {
-        heard: true,
-        rest,
-        restCased: casedSlice(wakeWord.length + separator[0].length, rest),
-      };
+  // "Morning, Nolan. …": one short greeting may come before the wake word.
+  const greeting = WAKE_GREETING.exec(text);
+  for (const offset of greeting ? [0, greeting[0].length] : [0]) {
+    const spoken = text.slice(offset);
+    for (const wakeWord of WAKE_WORDS) {
+      if (spoken === wakeWord) return { heard: true, rest: "", restCased: "" };
+      if (!spoken.startsWith(wakeWord)) continue;
+      const after = spoken.slice(wakeWord.length);
+      const separator = WAKE_SEPARATOR.exec(after);
+      if (separator) {
+        const rest = after.slice(separator[0].length).trim();
+        return {
+          heard: true,
+          rest,
+          restCased: casedSlice(offset + wakeWord.length + separator[0].length, rest),
+        };
+      }
     }
   }
   return { heard: false, rest: text, restCased: casedSlice(0, text) };

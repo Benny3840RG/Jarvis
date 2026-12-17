@@ -60,6 +60,9 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /api/v1/clients",
   "POST /api/v1/clients",
   "POST /api/v1/quotes",
+  // The Job draft card's Make quote revision button (owner decision, 15 Dec 2026:
+  // "Draft to quote = yes"): loopback same-origin only; creates a draft revision.
+  "POST /api/v1/workbench/quote-revision",
   // Owner decision queue (#801): the page shell and the read-only queue are
   // loopback-public like the HUD snapshot. Recording a decision is not.
   "GET /settings/owner-decisions",

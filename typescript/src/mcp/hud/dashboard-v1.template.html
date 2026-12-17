@@ -188,6 +188,15 @@
                   <a class="today-approvals" id="today-approvals" href="/settings/approvals" hidden></a>
                   <button type="button" class="today-approvals today-quotes" id="today-quotes" hidden></button>
                   <button type="button" class="today-approvals today-photo-quote" id="today-photo-quote" hidden>📷 Quote from photos</button>
+                  <section class="today-job-draft" id="today-job-draft" data-hud-panel="job-draft" aria-labelledby="today-job-draft-title" hidden>
+                    <h3 id="today-job-draft-title">Job draft</h3>
+                    <p class="today-job-draft-status" id="today-job-draft-status"></p>
+                    <ul class="today-job-draft-lines" id="today-job-draft-lines"></ul>
+                    <p class="today-job-draft-open" id="today-job-draft-open"></p>
+                    <p class="today-job-draft-promotion" id="today-job-draft-promotion"></p>
+                    <button type="button" class="today-primary today-job-draft-promote" id="today-job-draft-promote" hidden>Make quote revision</button>
+                    <p class="today-job-draft-said" id="today-job-draft-said"></p>
+                  </section>
                   <form class="today-add" id="today-add" autocomplete="off">
                     <label class="today-sr" for="today-add-title">Add something</label>
                     <input id="today-add-title" name="title" maxlength="200" placeholder="Add a task, reminder or errand…" required />
