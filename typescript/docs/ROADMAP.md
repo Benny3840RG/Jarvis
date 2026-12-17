@@ -1,5 +1,38 @@
 # Jarvis TypeScript Roadmap
 
+## NOLAN milestone 1, slice 1: a draft quote's labour by voice (#973, 2026-12-15)
+
+- Benny assigned it in issue #973. Claude is the builder; the automated `jarvis-pr-maintenance/review` (Codex) is the reviewer. Draft PR only. Benny's spoken check on the Lenovo is required before merge.
+- Completed (text path, scenario steps 3 and 4):
+  - `src/voice/voiceQuoteLabour.ts` (pure, no model call):
+    - the "on quote 1042 allow eight hours at a hundred an hour" grammar and "make that six" corrections;
+    - spoken numbers in words or digits;
+    - whole-cent money;
+    - the read-back, which says ex GST and "draft, not a final quote".
+  - `src/voice/voiceQuoteEdit.ts`:
+    - `AuthoritativeVoiceQuoteEditSource` finds one open quote by number (shared matcher with "I sent quote 1042"), client name or job name;
+    - `writeQuoteLabour` saves with `updateDraft`, forking a finalized revision first with `createRevisionFromFinalized`, and refuses if the quote changed since the read-back.
+  - `VoiceSession` arms the read-back and remembers the last number changed for 10 minutes. Cancel, profile change and reset forget it.
+  - Zero or two matches, an unreadable figure or a recogniser disagreement arm nothing and ask one question.
+  - `VoiceController` saves a confirmed quote change through `VoiceDirectWriter` (so `Nolan undo` works) and never stages a ToolAction.
+  - HUD wording is in `src/mcp/hud/scripts/09-voice-quote-labour.js`.
+  - OpenAPI: `VoiceQuoteLabourCapture`, `VoiceWriteCapture.targetRevision`, and `client.quote-labour` in the `VoiceDispatch` rules. Capture is now also allowed on `saved`/`undone`, as the capture description already said.
+  - Tests: `tests/voiceQuoteLabour.test.ts`, `tests/voiceQuoteLabourHttp.test.ts` (HTTP typed path, responses validated against the spec, HUD wording).
+  - Doc: "Changing a draft quote's labour" in `docs/operators/voice.md`.
+- Decisions:
+  - Pattern: dictation read-back + spoken confirm, then the direct writer + undo. It is not saved at once (a money figure should be heard first). It is not staged for approval (a draft edit that is never sent, and reversible).
+  - A unitless correction changes the number the last sentence was about: the hours, for "allow N hours at R".
+  - "What changed" compares with the saved record. A replaced, unconfirmed read-back is named as not saved.
+  - Undo after a fork restores the line items; the new draft revision stays.
+- Not done or verified:
+  - Spoken use on the Lenovo microphone, and the phone.
+  - A live Convex quote register. Tests use an in-memory repository built on the same lifecycle functions.
+- Spec drift found, not fixed (out of scope): `VoiceWriteCapture` has no `recipient`/`sentAt`/`outcome`, and `VoiceDispatch` does not list `client.mark-quote-sent` or `client.record-quote-outcome`, so those existing responses do not match the spec.
+- Next (from #973's out-of-scope list):
+  1. Resuming after a restart ("where did we get to").
+  2. Resolving "that deck" from context.
+  3. The phone view and the spoken brief.
+
 ## Reminder alerts when due (2026-12-12)
 
 - Completed:

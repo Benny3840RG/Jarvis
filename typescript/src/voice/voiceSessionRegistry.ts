@@ -14,6 +14,7 @@ import type { VoiceProfile } from "./voiceCommands.js";
 import type { VoiceActuationProvider } from "./voiceHardware.js";
 import type { VoiceCompletionResolver } from "./voiceCompletion.js";
 import type { VoiceQueryProvider } from "./voiceQuery.js";
+import type { VoiceQuoteEditSource } from "./voiceQuoteEdit.js";
 import { VoiceSession } from "./voiceSession.js";
 
 const DEFAULT_TTL_MS = 30 * 60_000;
@@ -36,6 +37,8 @@ export type VoiceSessionRegistryOptions = Readonly<{
   completions?: VoiceCompletionResolver;
   /** AM-017: spoken reschedules are refused unless this is true. */
   rescheduleReminders?: boolean;
+  /** The quote records "on quote 1042 allow eight hours …" reads (#973). */
+  quoteEdits?: VoiceQuoteEditSource;
   /** Id generator (tests). */
   idFactory?: () => string;
   /**
@@ -59,6 +62,7 @@ export class VoiceSessionRegistry {
   readonly #timezone: string | undefined;
   readonly #completions: VoiceCompletionResolver | undefined;
   readonly #rescheduleReminders: boolean;
+  readonly #quoteEdits: VoiceQuoteEditSource | undefined;
   readonly #idFactory: () => string;
   readonly #sessions = new Map<string, Entry>();
   readonly #sweepIntervalMs: number;
@@ -81,6 +85,7 @@ export class VoiceSessionRegistry {
     this.#timezone = options.timezone;
     this.#completions = options.completions;
     this.#rescheduleReminders = options.rescheduleReminders === true;
+    this.#quoteEdits = options.quoteEdits;
     this.#idFactory = options.idFactory ?? randomUUID;
     this.#sweepIntervalMs = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS;
   }
@@ -129,6 +134,7 @@ export class VoiceSessionRegistry {
       ...(this.#timezone === undefined ? {} : { timezone: this.#timezone }),
       ...(this.#completions === undefined ? {} : { completions: this.#completions }),
       rescheduleReminders: this.#rescheduleReminders,
+      ...(this.#quoteEdits === undefined ? {} : { quoteEdits: this.#quoteEdits }),
     });
     const expiresAt = now + this.#ttlMs;
     this.#sessions.set(id, { session, expiresAt });
