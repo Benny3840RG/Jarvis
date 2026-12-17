@@ -1,3 +1,9 @@
+import {
+  reminderMechanism,
+  reminderPriority,
+  type ReminderDeliveryMechanism,
+  type ReminderPriority,
+} from "../reminders/reminderDelivery.js";
 import type { Reminder, Task } from "./types.js";
 
 /** Fields the task HTTP responses already return. Direct-create identity stays internal. */
@@ -7,7 +13,11 @@ export type PublicTask = Pick<Task, "id" | "title" | "completed" | "category" | 
 export type PublicReminder = Pick<
   Reminder,
   "id" | "title" | "dueRaw" | "dueAt" | "dueTimezone" | "createdAt"
->;
+> & {
+  /** Always present in API output; optional for older clients' types. */
+  priority?: ReminderPriority;
+  deliveryMechanism?: ReminderDeliveryMechanism;
+};
 
 export function publicTask(task: Task): PublicTask {
   return {
@@ -27,6 +37,8 @@ export function publicReminder(reminder: Reminder): PublicReminder {
     ...(reminder.dueAt === undefined
       ? {}
       : { dueAt: reminder.dueAt, dueTimezone: reminder.dueTimezone }),
+    priority: reminderPriority(reminder),
+    deliveryMechanism: reminderMechanism(reminder),
     createdAt: reminder.createdAt,
   };
 }

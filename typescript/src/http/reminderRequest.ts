@@ -1,3 +1,5 @@
+import { reminderDeliveryFields } from "../reminders/reminderDelivery.js";
+import type { ReminderCreateOptions } from "../persistence/types.js";
 import { parseReminderDue, resolveReminderTimezone, type ReminderDue } from "../reminders/due.js";
 import { parseSpokenDuePhrase } from "../voice/voiceReminderDue.js";
 import type { ReminderUpdate } from "../persistence/updates.js";
@@ -92,12 +94,22 @@ function resolveTypedDue(
   return strict;
 }
 
-export function parseCreateReminder(body: unknown): { title: string; due?: ReminderDue } {
+export type CreateReminderInput = {
+  title: string;
+  due?: ReminderDue;
+} & ReminderCreateOptions;
+
+/**
+ * Priority and delivery mechanism are chosen here, at creation, and only here:
+ * the update request does not accept them, so a reminder never switches.
+ */
+export function parseCreateReminder(body: unknown): CreateReminderInput {
   if (!isRecord(body)) throw new Error("Request body must be a JSON object.");
-  rejectUnknownKeys(body, ["title", "due"]);
+  rejectUnknownKeys(body, ["title", "due", "priority", "deliveryMechanism"]);
   return {
     title: requiredString(body.title, "Reminder title"),
     ...(body.due === undefined ? {} : { due: parseDue(body.due) }),
+    ...reminderDeliveryFields(body, "Reminder request"),
   };
 }
 

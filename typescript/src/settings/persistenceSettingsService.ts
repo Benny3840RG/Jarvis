@@ -1,3 +1,4 @@
+import { createReminderDeliveryStoreFromEnv } from "../persistence/reminderDeliveryStoreFactory.js";
 import fs from "node:fs/promises";
 
 import {
@@ -183,6 +184,7 @@ export function createDefaultPersistenceSettingsPorts(input: {
         input.persistence,
         () => new Date(),
         createMemoryStoresFromEnv(),
+        createReminderDeliveryStoreFromEnv(),
       );
       await writeBackupFile(file, archive);
       return countsFromArchive(archive);
@@ -196,6 +198,7 @@ export function createDefaultPersistenceSettingsPorts(input: {
           input.persistence,
           await readBackupFile(file),
           createMemoryStoresFromEnv(),
+          createReminderDeliveryStoreFromEnv(),
         ),
       );
     },
