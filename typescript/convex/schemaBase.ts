@@ -53,6 +53,14 @@ import {
 } from "./toolExecutionValidators.js";
 import { safetyBindingValidator } from "./safetyBindingValidators.js";
 import {
+  reminderAckStateValidator,
+  reminderDeliveryEventValidator,
+  reminderDeliveryFieldValidators,
+  reminderDeliveryStatusValidator,
+  reminderPriorityValidator,
+  reminderSendReasonValidator,
+} from "./reminderDeliveryValidators.js";
+import {
   projectPreferencesValidator,
   projectRecordValidator,
   projectStatusValidator,
@@ -85,6 +93,7 @@ export default defineSchema({
     dueAt: v.optional(v.number()),
     dueTimezone: v.optional(v.string()),
     projectId: v.optional(v.string()),
+    ...reminderDeliveryFieldValidators,
     directCreateIdempotencyKey: v.optional(v.string()),
     directCreateFingerprint: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
@@ -95,6 +104,40 @@ export default defineSchema({
     .index("by_owner", ["ownerId"])
     .index("by_owner_and_project", ["ownerId", "projectId"])
     .index("by_owner_and_direct_create_idempotency_key", ["ownerId", "directCreateIdempotencyKey"]),
+  // Persistent Presence v1: one row per reminder occurrence (reminder id + due time).
+  reminderDeliveries: defineTable({
+    ownerId: v.string(),
+    deliveryId: v.string(),
+    reminderId: v.string(),
+    dueAt: v.number(),
+    priority: reminderPriorityValidator,
+    status: reminderDeliveryStatusValidator,
+    ackState: v.optional(reminderAckStateValidator),
+    sendReason: v.optional(reminderSendReasonValidator),
+    attempts: v.number(),
+    sends: v.number(),
+    ackRetries: v.number(),
+    late: v.boolean(),
+    firstSentAt: v.optional(v.number()),
+    lastSentAt: v.optional(v.number()),
+    acknowledgedAt: v.optional(v.number()),
+    nextAttemptAt: v.optional(v.number()),
+    leaseOwner: v.optional(v.string()),
+    leaseUntil: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    version: v.number(),
+    // Bounded at 32 entries by the put mutation.
+    events: v.array(reminderDeliveryEventValidator),
+  })
+    .index("by_owner_and_reminderId_and_dueAt", ["ownerId", "reminderId", "dueAt"])
+    .index("by_owner_and_deliveryId", ["ownerId", "deliveryId"])
+    .index("by_owner_and_dueAt", ["ownerId", "dueAt"]),
+  reminderDeliveryTracking: defineTable({
+    ownerId: v.string(),
+    trackingSince: v.number(),
+  }).index("by_owner", ["ownerId"]),
   directCreateReceipts: defineTable({
     ownerId: v.string(),
     entityType: v.union(v.literal("task"), v.literal("reminder")),

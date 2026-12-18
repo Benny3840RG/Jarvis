@@ -131,7 +131,10 @@ import {
   HTTP_VOICE_WRITE_TARGET,
   HTTP_VOICE_DIRECT_WRITER,
   HTTP_SECURITY_HALT_STATUS,
+  HTTP_REMINDER_DELIVERY_STORE,
 } from "./tokens.js";
+import { ReminderDeliveryController } from "./reminderDeliveryController.js";
+import type { ReminderDeliveryStore } from "../reminders/reminderDeliveryStore.js";
 
 export type JarvisHttpModuleOptions = {
   persistence: PersistenceProvider;
@@ -178,6 +181,8 @@ export type JarvisHttpModuleOptions = {
   voiceWriteTarget?: VoiceWriteTarget | null;
   /** Owner-approved direct voice writes with spoken undo; null keeps every write staged. */
   voiceDirectWriter?: VoiceDirectWriter | null;
+  /** Reminder delivery records for the OK endpoint; null answers 503. */
+  reminderDeliveryStore?: ReminderDeliveryStore | null;
 };
 
 @Module({})
@@ -197,6 +202,7 @@ export class JarvisHttpModule {
         MemoryChangeSetController,
         TaskController,
         ReminderController,
+        ReminderDeliveryController,
         ToolActionController,
         BusinessSettingsController,
         EnquiryController,
@@ -249,6 +255,7 @@ export class JarvisHttpModule {
         { provide: HTTP_BUILD_LOG_STORE, useValue: options.buildLogStore },
         { provide: HTTP_UPGRADE_STORE, useValue: options.upgradeStore },
         { provide: HTTP_ASSET_STORE, useValue: options.assetStore },
+        { provide: HTTP_REMINDER_DELIVERY_STORE, useValue: options.reminderDeliveryStore ?? null },
         { provide: HTTP_PREFERENCE_STORE, useValue: options.preferenceStore },
         { provide: HTTP_NOTE_STORE, useValue: options.noteStore },
         { provide: HTTP_ACTIVITY_EVENTS, useValue: options.activityEventReader },

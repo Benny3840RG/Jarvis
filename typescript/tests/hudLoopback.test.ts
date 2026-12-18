@@ -216,10 +216,12 @@ describe("loopback Console 02 HUD", () => {
     ]);
     assert.deepEqual(Object.keys(body.reminders[0] ?? {}).sort(), [
       "createdAt",
+      "deliveryMechanism",
       "dueAt",
       "dueRaw",
       "dueTimezone",
       "id",
+      "priority",
       "title",
     ]);
     assert.deepEqual(Object.keys(body.brief.tasks.open[0] ?? {}).sort(), [
@@ -231,10 +233,12 @@ describe("loopback Console 02 HUD", () => {
     ]);
     assert.deepEqual(Object.keys(body.brief.reminders.due[0] ?? {}).sort(), [
       "createdAt",
+      "deliveryMechanism",
       "dueAt",
       "dueRaw",
       "dueTimezone",
       "id",
+      "priority",
       "title",
     ]);
   });

@@ -1,4 +1,5 @@
 import type { ReminderDue } from "../reminders/due.js";
+import type { ReminderDeliveryMechanism, ReminderPriority } from "../reminders/reminderDelivery.js";
 import type { ReminderUpdate, TaskUpdate } from "./updates.js";
 
 export type { ReminderDue, ReminderUpdate, TaskUpdate };
@@ -32,11 +33,21 @@ export type Reminder = {
   dueAt?: number;
   dueTimezone?: string;
   projectId?: string;
+  /** Absent means "normal". Set at creation (Persistent Presence v1). */
+  priority?: ReminderPriority;
+  /** Absent means "server". Set at creation; never switched afterwards. */
+  deliveryMechanism?: ReminderDeliveryMechanism;
   directCreateIdempotencyKey?: string;
   directCreateFingerprint?: string;
   updatedAt?: number;
   revision?: number;
   createdAt: number;
+};
+
+/** Delivery options chosen when a reminder is created. */
+export type ReminderCreateOptions = {
+  priority?: ReminderPriority;
+  deliveryMechanism?: ReminderDeliveryMechanism;
 };
 
 export type CreateRequestIdentity = {
@@ -69,6 +80,7 @@ export interface PersistenceProvider {
     title: string,
     due?: ReminderDue,
     identity?: CreateRequestIdentity,
+    options?: ReminderCreateOptions,
   ): Promise<Reminder>;
   updateReminder(id: string, update: ReminderUpdate): Promise<Reminder | null>;
   removeReminder(id: string): Promise<Reminder | null>;

@@ -1,3 +1,4 @@
+import { reminderDeliveryFields } from "../reminders/reminderDelivery.js";
 import type { AssistantState, Reminder, Task } from "./types.js";
 
 export const DOCUMENT_VERSION = 2 as const;
@@ -149,6 +150,17 @@ function normalizedDueFromRecord(value: Record<string, unknown>, index: number):
   };
 }
 
+function deliveryFieldsFromRecord(
+  value: Record<string, unknown>,
+  index: number,
+): Pick<Reminder, "priority" | "deliveryMechanism"> {
+  try {
+    return reminderDeliveryFields(value, `Reminder ${index}`);
+  } catch (error: unknown) {
+    throw new StateDocumentError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 function normalizeReminder(
   value: unknown,
   index: number,
@@ -185,6 +197,7 @@ function normalizeReminder(
     id: value.id,
     title: value.title,
     ...due,
+    ...deliveryFieldsFromRecord(value, index),
     ...directCreateFields(value, `Reminder ${index}`),
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
   };

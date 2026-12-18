@@ -2,6 +2,10 @@ import { v } from "convex/values";
 
 import { collectBounded, requireOwner } from "./authHelpers.js";
 import { reminderValidator } from "./reminders.js";
+import {
+  reminderDeliveryFieldValidators,
+  storedDeliveryFields,
+} from "./reminderDeliveryValidators.js";
 import { taskValidator } from "./tasks.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { mutation, query } from "./_generated/server.js";
@@ -23,6 +27,7 @@ const restoreTaskValidator = v.object({
   completed: v.boolean(),
   category: v.string(),
   projectId: v.optional(v.string()),
+  ...reminderDeliveryFieldValidators,
   directCreateIdempotencyKey: v.optional(v.string()),
   directCreateFingerprint: v.optional(v.string()),
   updatedAt: v.optional(v.number()),
@@ -38,6 +43,7 @@ const restoreReminderValidator = v.object({
   dueAt: v.optional(v.number()),
   dueTimezone: v.optional(v.string()),
   projectId: v.optional(v.string()),
+  ...reminderDeliveryFieldValidators,
   directCreateIdempotencyKey: v.optional(v.string()),
   directCreateFingerprint: v.optional(v.string()),
   updatedAt: v.optional(v.number()),
@@ -267,6 +273,7 @@ export const restoreEmpty = mutation({
         title: source.title,
         ...(legacyDue === undefined ? {} : { due: legacyDue }),
         ...due,
+        ...storedDeliveryFields(source),
         ...restoredIdentity(source),
         createdAt: source.createdAt ?? Date.now(),
       });
