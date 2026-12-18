@@ -18,11 +18,14 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { PersistenceProvider, Reminder } from "../persistence/persistence.js";
 import { publicReminder } from "../persistence/publicRecords.js";
-import type { ReminderDue } from "../reminders/due.js";
 import type { ReminderUpdate } from "../persistence/updates.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
 import { JarvisProblem } from "./problemDetails.js";
-import { parseCreateReminder, parseUpdateReminder } from "./reminderRequest.js";
+import {
+  parseCreateReminder,
+  parseUpdateReminder,
+  type CreateReminderInput,
+} from "./reminderRequest.js";
 import { parseIdempotencyKey } from "./taskRequest.js";
 import { HTTP_PERSISTENCE } from "./tokens.js";
 
@@ -138,7 +141,7 @@ export class ReminderController {
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    let input: { title: string; due?: ReminderDue };
+    let input: CreateReminderInput;
     try {
       input = parseCreateReminder(body);
     } catch (error: unknown) {
@@ -199,10 +202,17 @@ export class ReminderController {
       reply.header("Location", `/api/v1/reminders/${reminder.id}`);
       return reminderResponse(reminder);
     }
-    const create = this.persistence.addReminder(input.title, input.due, {
-      idempotencyKey: key,
-      requestFingerprint: fingerprint,
-    });
+    const create = this.persistence.addReminder(
+      input.title,
+      input.due,
+      { idempotencyKey: key, requestFingerprint: fingerprint },
+      {
+        ...(input.priority === undefined ? {} : { priority: input.priority }),
+        ...(input.deliveryMechanism === undefined
+          ? {}
+          : { deliveryMechanism: input.deliveryMechanism }),
+      },
+    );
     this.pendingCreates.set(key, { fingerprint, reminder: create });
     try {
       const reminder = await create;

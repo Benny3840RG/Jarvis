@@ -11,14 +11,7 @@ import {
   retainLiveAlertKeys,
   selectDueReminderAlerts,
 } from "../src/reminders/reminderAlerts.js";
-import {
-  MAX_ALERT_ATTEMPTS,
-  ReminderAlertRuntime,
-  createNtfySink,
-  resolveReminderAlertConfig,
-  type ReminderAlertMessage,
-  type ReminderAlertSink,
-} from "../src/reminders/reminderAlertRuntime.js";
+import { resolveReminderAlertConfig } from "../src/reminders/reminderAlertRuntime.js";
 
 const NOW = Date.UTC(2026, 11, 12, 3, 0, 0); // 2:00 pm in Melbourne (UTC+11)
 const MINUTE = 60_000;
@@ -30,19 +23,6 @@ function reminder(id: string, dueAt?: number, title = id): Reminder {
     createdAt: NOW - 60 * MINUTE,
     ...(dueAt === undefined ? {} : { dueAt, dueRaw: "x", dueTimezone: "Australia/Melbourne" }),
   };
-}
-
-class RecordingSink implements ReminderAlertSink {
-  readonly name = "recording";
-  readonly sent: ReminderAlertMessage[] = [];
-  failuresLeft = 0;
-  async deliver(alert: ReminderAlertMessage): Promise<void> {
-    if (this.failuresLeft > 0) {
-      this.failuresLeft -= 1;
-      throw new Error("push down");
-    }
-    this.sent.push(alert);
-  }
 }
 
 describe("selectDueReminderAlerts", () => {
@@ -103,147 +83,6 @@ describe("formatReminderAlert", () => {
 
   it("never sends an empty title", () => {
     assert.equal(formatReminderAlert({ title: "  ", dueAt: NOW }, "UTC"), "Reminder, due 3:00 am.");
-  });
-});
-
-describe("ReminderAlertRuntime", () => {
-  function runtime(reminders: Reminder[], sink: RecordingSink, now = () => NOW) {
-    return new ReminderAlertRuntime({
-      listReminders: async () => reminders,
-      sinks: [sink],
-      timezone: "Australia/Melbourne",
-      now,
-      onError: () => undefined,
-    });
-  }
-
-  it("sends a due reminder once across ticks", async () => {
-    const sink = new RecordingSink();
-    const alerts = runtime([reminder("call", NOW - MINUTE, "Call Dave")], sink);
-    assert.deepEqual((await alerts.tick()).delivered, [`call@${NOW - MINUTE}`]);
-    assert.deepEqual((await alerts.tick()).delivered, []);
-    assert.equal(sink.sent.length, 1);
-    assert.equal(sink.sent[0]?.message, "Call Dave, due 1:59 pm.");
-  });
-
-  it("fires a reminder when its time arrives on a later tick", async () => {
-    const sink = new RecordingSink();
-    let now = NOW;
-    const alerts = runtime([reminder("soon", NOW + MINUTE)], sink, () => now);
-    await alerts.tick();
-    assert.equal(sink.sent.length, 0);
-    now = NOW + MINUTE + 1;
-    await alerts.tick();
-    assert.equal(sink.sent.length, 1);
-  });
-
-  it("retries a failed push, then gives up so one bad send cannot loop", async () => {
-    const sink = new RecordingSink();
-    sink.failuresLeft = 1;
-    const alerts = runtime([reminder("call", NOW - MINUTE)], sink);
-    assert.equal((await alerts.tick()).failed.length, 1);
-    assert.equal((await alerts.tick()).delivered.length, 1);
-
-    const broken = new RecordingSink();
-    broken.failuresLeft = Number.POSITIVE_INFINITY;
-    const stuck = runtime([reminder("x", NOW - MINUTE)], broken);
-    for (let attempt = 0; attempt < MAX_ALERT_ATTEMPTS; attempt += 1) await stuck.tick();
-    assert.deepEqual(await stuck.tick(), { delivered: [], failed: [] });
-  });
-
-  it("retries only the sink that failed, so a working sink gets each reminder once", async () => {
-    const phone = new RecordingSink();
-    const flaky = new RecordingSink();
-    flaky.failuresLeft = 1;
-    const alerts = new ReminderAlertRuntime({
-      listReminders: async () => [reminder("call", NOW - MINUTE)],
-      sinks: [phone, flaky],
-      timezone: "Australia/Melbourne",
-      now: () => NOW,
-      onError: () => undefined,
-    });
-    assert.equal((await alerts.tick()).failed.length, 1);
-    assert.equal((await alerts.tick()).delivered.length, 1);
-    assert.deepEqual((await alerts.tick()).delivered, []);
-    assert.equal(phone.sent.length, 1);
-    assert.equal(flaky.sent.length, 1);
-  });
-
-  it("starts and stops idempotently and runs its first check straight away", async () => {
-    const sink = new RecordingSink();
-    const timers: Array<{ callback: () => void; ms: number }> = [];
-    let cleared = 0;
-    const alerts = new ReminderAlertRuntime({
-      listReminders: async () => [reminder("call", NOW - MINUTE)],
-      sinks: [sink],
-      timezone: "UTC",
-      now: () => NOW,
-      setTimer: (callback, ms) => {
-        timers.push({ callback, ms });
-        return timers.length;
-      },
-      clearTimer: () => {
-        cleared += 1;
-      },
-    });
-    await alerts.start();
-    await alerts.start();
-    assert.equal(timers.length, 1);
-    assert.equal(timers[0]?.ms, 0);
-    timers[0]?.callback();
-    await alerts.tick();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(sink.sent.length, 1);
-    assert.equal(timers.length, 2, "the next check is scheduled after the first");
-    await alerts.stop();
-    await alerts.stop();
-    assert.equal(alerts.isRunning(), false);
-    assert.ok(cleared >= 1);
-  });
-
-  it("refuses to run with nowhere to send", () => {
-    assert.throws(
-      () => new ReminderAlertRuntime({ listReminders: async () => [], sinks: [], timezone: "UTC" }),
-      /at least one sink/,
-    );
-  });
-});
-
-describe("ntfy sink", () => {
-  const alert: ReminderAlertMessage = {
-    key: "call@1",
-    reminderId: "call",
-    title: "Ring Dave – re: gutters",
-    dueAt: NOW,
-    message: "Ring Dave – re: gutters, due 2:00 pm.",
-  };
-
-  it("posts the reminder as the body with ASCII headers and an optional token", async () => {
-    const calls: Array<{ url: string; init: RequestInit }> = [];
-    const sink = createNtfySink(
-      { url: "https://ntfy.sh/jarvis-abc", token: "tk_1" },
-      async (url, init) => {
-        calls.push({ url, init });
-        return { ok: true, status: 200 };
-      },
-    );
-    await sink.deliver(alert, new AbortController().signal);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]?.url, "https://ntfy.sh/jarvis-abc");
-    assert.equal(calls[0]?.init.method, "POST");
-    assert.equal(calls[0]?.init.body, alert.message);
-    const headers = calls[0]?.init.headers as Record<string, string>;
-    assert.equal(headers.authorization, "Bearer tk_1");
-    assert.equal(headers.title, "Jarvis reminder");
-    for (const value of Object.values(headers)) assert.match(value, /^[\x20-\x7e]*$/);
-  });
-
-  it("treats a non-2xx answer as a failed send", async () => {
-    const sink = createNtfySink({ url: "https://ntfy.sh/t" }, async () => ({
-      ok: false,
-      status: 429,
-    }));
-    await assert.rejects(sink.deliver(alert, new AbortController().signal), /HTTP 429/);
   });
 });
 

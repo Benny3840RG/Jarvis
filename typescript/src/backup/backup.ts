@@ -26,6 +26,17 @@ import type { Preference } from "../preferences/preference.js";
 import { JsonPreferenceStore } from "../preferences/jsonPreferenceStore.js";
 import type { MemoryStoreBundle } from "../importer/importMemoryStores.js";
 import { UuidRemapper } from "./uuidRemapper.js";
+import {
+  parseReminderDeliveryRecord,
+  recordKey,
+  reminderDeliveryFields,
+  withEvent,
+  type ReminderDeliveryRecord,
+} from "../reminders/reminderDelivery.js";
+import {
+  JsonReminderDeliveryStore,
+  type ReminderDeliveryStore,
+} from "../reminders/reminderDeliveryStore.js";
 
 const BACKUP_FORMAT = "jarvis-backup" as const;
 const BACKUP_VERSION = 3 as const;
@@ -59,6 +70,12 @@ export type BackupArchive = {
   upgrades: Upgrade[];
   assets: Asset[];
   preferences: Preference[];
+  /**
+   * Reminder delivery records (Persistent Presence v1). Optional: archives
+   * written before delivery tracking have neither field and still restore.
+   */
+  reminderDeliveries?: ReminderDeliveryRecord[];
+  reminderDeliveryTrackingSince?: number;
 };
 
 export type RestoreResult = {
@@ -72,6 +89,7 @@ export type RestoreResult = {
   upgradeCount: number;
   assetCount: number;
   preferenceCount: number;
+  reminderDeliveryCount: number;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,6 +173,7 @@ export function parseReminder(value: unknown, index: number, version: 1 | 2): Re
       id: value.id,
       title: value.title,
       ...(typeof value.due === "string" ? { dueRaw: value.due } : {}),
+      ...reminderDeliveryFields(value, `Backup reminder ${index}`),
       ...backupDirectCreate(value, index, "reminder"),
       createdAt: value.createdAt,
     };
@@ -208,6 +227,7 @@ export function parseReminder(value: unknown, index: number, version: 1 | 2): Re
           dueRaw: due.raw,
           ...(due.at === undefined ? {} : { dueAt: due.at, dueTimezone: due.timezone as string }),
         }),
+    ...reminderDeliveryFields(value, `Backup reminder ${index}`),
     ...backupDirectCreate(value, index, "reminder"),
     createdAt: value.createdAt,
   };
@@ -528,6 +548,8 @@ export function parseBackup(value: unknown): BackupArchive {
   assertUniqueIds(assets, "asset");
   assertUniqueIds(preferences, "preference");
 
+  const delivery = parseDeliverySection(value);
+
   const buildIds = new Set(builds.map((build) => build.id));
   for (const log of buildLogs) {
     if (!buildIds.has(log.buildId)) {
@@ -552,7 +574,42 @@ export function parseBackup(value: unknown): BackupArchive {
     upgrades: upgrades.map((upgrade) => ({ ...upgrade })),
     assets: assets.map((asset) => ({ ...asset })),
     preferences: preferences.map((preference) => ({ ...preference })),
+    ...delivery,
   };
+}
+
+function parseDeliverySection(
+  value: Record<string, unknown>,
+): Pick<BackupArchive, "reminderDeliveries" | "reminderDeliveryTrackingSince"> {
+  const result: Pick<BackupArchive, "reminderDeliveries" | "reminderDeliveryTrackingSince"> = {};
+  if (value.reminderDeliveryTrackingSince !== undefined) {
+    if (
+      typeof value.reminderDeliveryTrackingSince !== "number" ||
+      !Number.isFinite(value.reminderDeliveryTrackingSince)
+    ) {
+      throw new Error("Backup reminderDeliveryTrackingSince must be a finite number.");
+    }
+    result.reminderDeliveryTrackingSince = value.reminderDeliveryTrackingSince;
+  }
+  if (value.reminderDeliveries !== undefined) {
+    if (!Array.isArray(value.reminderDeliveries)) {
+      throw new Error("Backup reminderDeliveries must be an array.");
+    }
+    const records = value.reminderDeliveries.map((entry, index) =>
+      parseReminderDeliveryRecord(entry, `Backup reminder delivery ${index}`),
+    );
+    const keys = new Set<string>();
+    const ids = new Set<string>();
+    for (const record of records) {
+      if (keys.has(recordKey(record)) || ids.has(record.deliveryId)) {
+        throw new Error(`Backup reminder delivery ${record.deliveryId} is duplicated.`);
+      }
+      keys.add(recordKey(record));
+      ids.add(record.deliveryId);
+    }
+    result.reminderDeliveries = records;
+  }
+  return result;
 }
 
 /**
@@ -566,6 +623,7 @@ export async function exportBackup(
   provider: PersistenceProvider,
   now: () => Date = () => new Date(),
   memoryStores?: BackupMemoryStores,
+  deliveryStore?: ReminderDeliveryStore,
 ): Promise<BackupArchive> {
   if (!provider.snapshot) {
     throw new Error("Backup export requires an atomic persistence snapshot capability.");
@@ -583,6 +641,17 @@ export async function exportBackup(
     memoryStores.assets.list(),
     memoryStores.preferences.list(),
   ]);
+  // Read after the reminders, so a delivery recorded during the export is kept:
+  // a restore must never replay something that was already sent.
+  const deliverySection = deliveryStore
+    ? await (async () => {
+        const trackingSince = await deliveryStore.getTrackingSince();
+        return {
+          reminderDeliveries: await deliveryStore.list(),
+          ...(trackingSince === null ? {} : { reminderDeliveryTrackingSince: trackingSince }),
+        };
+      })()
+    : {};
   return parseBackup({
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -595,6 +664,7 @@ export async function exportBackup(
     upgrades,
     assets,
     preferences,
+    ...deliverySection,
   });
 }
 
@@ -681,6 +751,8 @@ function reminderSignatures(reminders: Reminder[]): string[] {
         reminder.dueRaw ?? null,
         reminder.dueAt ?? null,
         reminder.dueTimezone ?? null,
+        reminder.priority ?? null,
+        reminder.deliveryMechanism ?? null,
         reminder.projectId ?? null,
         reminder.directCreateIdempotencyKey ?? null,
         reminder.directCreateFingerprint ?? null,
@@ -769,6 +841,35 @@ function preferenceSignatures(preferences: Preference[]): string[] {
     .sort();
 }
 
+function deliverySignatures(
+  records: readonly ReminderDeliveryRecord[],
+  reminderSignatureById: ReadonlyMap<string, string>,
+): string[] {
+  return records
+    .map((record) =>
+      JSON.stringify([
+        record.deliveryId,
+        reminderSignatureById.get(record.reminderId) ?? null,
+        record.dueAt,
+        record.priority,
+        record.status,
+        record.ackState ?? null,
+        record.sends,
+        record.ackRetries,
+        record.late,
+        record.firstSentAt ?? null,
+        record.acknowledgedAt ?? null,
+      ]),
+    )
+    .sort();
+}
+
+function reminderSignatureMap(reminders: Reminder[]): Map<string, string> {
+  return new Map(
+    reminders.map((reminder) => [reminder.id, reminderSignatures([reminder])[0] as string]),
+  );
+}
+
 export function assertRestoredBackup(
   snapshot: PersistenceSnapshot,
   archive: BackupArchive,
@@ -793,6 +894,73 @@ export function assertRestoredBackup(
   ) {
     throw new Error("Restored reminders do not match the backup.");
   }
+}
+
+/**
+ * Delivery records for reminders that are in the archive, with reminder ids
+ * moved to the restored ids. Delivery ids never change, so an interrupted send
+ * resumed after a restore reuses its id. Records for reminders that are not in
+ * the archive can never be acted on and are left out.
+ */
+function restoredDeliveries(
+  archive: BackupArchive,
+  reminderIds: ReadonlyMap<string, string>,
+  at: number,
+): ReminderDeliveryRecord[] {
+  return (archive.reminderDeliveries ?? []).flatMap((record) => {
+    const reminderId = reminderIds.get(record.reminderId);
+    if (reminderId === undefined) return [];
+    return [
+      {
+        ...record,
+        reminderId,
+        version: 1,
+        updatedAt: at,
+        events: withEvent(record.events, { at, kind: "restored" }),
+      },
+    ];
+  });
+}
+
+async function assertDeliveryTargetEmpty(store: ReminderDeliveryStore): Promise<void> {
+  if ((await store.list()).length > 0 || (await store.getTrackingSince()) !== null) {
+    throw new Error("Restore refused: the target reminder delivery store is not empty.");
+  }
+}
+
+async function restoreDeliveries(
+  store: ReminderDeliveryStore,
+  archive: BackupArchive,
+  reminderIds: ReadonlyMap<string, string>,
+  restoredReminders: Reminder[],
+): Promise<number> {
+  // Old archives have no tracking start: treat the backup time as the start,
+  // so nothing that fell due before the backup is replayed.
+  const trackingSince = archive.reminderDeliveryTrackingSince ?? Date.parse(archive.createdAt);
+  await store.initTrackingSince(trackingSince);
+  const records = restoredDeliveries(archive, reminderIds, Date.now());
+  for (const record of records) {
+    if (!(await store.put(record, 0))) {
+      throw new Error(
+        `Restore failed: reminder delivery ${record.deliveryId} was already present.`,
+      );
+    }
+  }
+  const restored = await store.list();
+  const archiveReminderSignatures = reminderSignatureMap(archive.reminders);
+  const kept = (archive.reminderDeliveries ?? []).filter((record) =>
+    reminderIds.has(record.reminderId),
+  );
+  if (
+    !isDeepStrictEqual(
+      deliverySignatures(restored, reminderSignatureMap(restoredReminders)),
+      deliverySignatures(kept, archiveReminderSignatures),
+    ) ||
+    (await store.getTrackingSince()) !== trackingSince
+  ) {
+    throw new Error("Restored reminder deliveries do not match the backup.");
+  }
+  return restored.length;
 }
 
 type RestoredMemory = {
@@ -959,6 +1127,7 @@ export async function restoreBackupIntoEmptyProvider(
   provider: PersistenceProvider,
   archiveInput: BackupArchive,
   memoryStores?: BackupMemoryStores,
+  deliveryStore?: ReminderDeliveryStore,
 ): Promise<RestoreResult> {
   const archive = parseBackup(archiveInput);
   if (!provider.restoreSnapshotIntoEmpty) {
@@ -976,6 +1145,13 @@ export async function restoreBackupIntoEmptyProvider(
       "Backup restore refused: the archive contains build, build log, upgrade, asset, or preference records but no memory stores were supplied to restore them into.",
     );
   }
+
+  if ((archive.reminderDeliveries?.length ?? 0) > 0 && !deliveryStore) {
+    throw new Error(
+      "Backup restore refused: the archive contains reminder delivery records but no delivery store was supplied, so delivered reminders could be replayed.",
+    );
+  }
+  if (deliveryStore) await assertDeliveryTargetEmpty(deliveryStore);
 
   if (memoryStores) {
     const [
@@ -1020,6 +1196,15 @@ export async function restoreBackupIntoEmptyProvider(
     : EMPTY_RESTORED_MEMORY;
   assertRestoredMemoryStores(restoredMemory, archive);
 
+  const reminderDeliveryCount = deliveryStore
+    ? await restoreDeliveries(
+        deliveryStore,
+        archive,
+        restored.reminderIds,
+        restored.snapshot.reminders,
+      )
+    : 0;
+
   return {
     ...coreResult,
     buildIds: restoredMemory.buildIds,
@@ -1028,6 +1213,7 @@ export async function restoreBackupIntoEmptyProvider(
     upgradeCount: restoredMemory.upgrades.length,
     assetCount: restoredMemory.assets.length,
     preferenceCount: restoredMemory.preferences.length,
+    reminderDeliveryCount,
   };
 }
 
@@ -1042,7 +1228,12 @@ export async function verifyBackupRestore(archive: BackupArchive): Promise<Resto
       assets: new JsonAssetStore(path.join(directory, "assets.json")),
       preferences: new JsonPreferenceStore(path.join(directory, "preferences.json")),
     };
-    return await restoreBackupIntoEmptyProvider(provider, archive, memoryStores);
+    return await restoreBackupIntoEmptyProvider(
+      provider,
+      archive,
+      memoryStores,
+      new JsonReminderDeliveryStore(path.join(directory, "reminder-deliveries.json")),
+    );
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

@@ -1,3 +1,4 @@
+import { createReminderDeliveryStoreFromEnv } from "../persistence/reminderDeliveryStoreFactory.js";
 import { loadEnvFile } from "node:process";
 import { pathToFileURL } from "node:url";
 
@@ -95,13 +96,15 @@ async function main(): Promise<void> {
       createPersistenceFromEnv(),
       undefined,
       createMemoryStoresFromEnv(),
+      createReminderDeliveryStoreFromEnv(),
     );
     await writeBackupFile(filePath, archive);
     console.log(
       `Backup written: ${filePath} (${archive.tasks.length} task(s), ${archive.reminders.length} reminder(s), ` +
         `${archive.builds.length} build(s), ${archive.buildLogs.length} build log(s), ` +
         `${archive.upgrades.length} upgrade(s), ${archive.assets.length} asset(s), ` +
-        `${archive.preferences.length} preference(s)).`,
+        `${archive.preferences.length} preference(s), ` +
+        `${archive.reminderDeliveries?.length ?? 0} reminder delivery record(s)).`,
     );
     return;
   }
@@ -115,7 +118,8 @@ async function main(): Promise<void> {
     console.log(
       `Backup verified in isolated storage: ${result.taskCount} task(s), ${result.reminderCount} reminder(s), ` +
         `${result.buildCount} build(s), ${result.buildLogCount} build log(s), ${result.upgradeCount} upgrade(s), ` +
-        `${result.assetCount} asset(s), ${result.preferenceCount} preference(s), assistant state restored.`,
+        `${result.assetCount} asset(s), ${result.preferenceCount} preference(s), ` +
+        `${result.reminderDeliveryCount} reminder delivery record(s), assistant state restored.`,
     );
     return;
   }
@@ -126,11 +130,13 @@ async function main(): Promise<void> {
       createPersistenceFromEnv(),
       archive,
       createMemoryStoresFromEnv(),
+      createReminderDeliveryStoreFromEnv(),
     );
     console.log(
       `Backup restored into empty provider: ${result.taskCount} task(s), ${result.reminderCount} reminder(s), ` +
         `${result.buildCount} build(s), ${result.buildLogCount} build log(s), ${result.upgradeCount} upgrade(s), ` +
-        `${result.assetCount} asset(s), ${result.preferenceCount} preference(s), assistant state restored.`,
+        `${result.assetCount} asset(s), ${result.preferenceCount} preference(s), ` +
+        `${result.reminderDeliveryCount} reminder delivery record(s), assistant state restored.`,
     );
     return;
   }

@@ -3,6 +3,10 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api.js";
 import { assertAssistantState } from "./assistantState.js";
 import { validateReminderDue, type ReminderDue } from "../reminders/due.js";
+import {
+  keptReminderDeliveryFields,
+  reminderDeliveryFields,
+} from "../reminders/reminderDelivery.js";
 import type {
   AssistantState,
   CreateRequestIdentity,
@@ -10,6 +14,7 @@ import type {
   PersistenceRestoreResult,
   PersistenceSnapshot,
   Reminder,
+  ReminderCreateOptions,
   Task,
 } from "./types.js";
 import {
@@ -88,6 +93,8 @@ function reminderFromConvex(row: {
   dueAt?: number;
   dueTimezone?: string;
   projectId?: string;
+  priority?: "normal" | "important";
+  deliveryMechanism?: "server" | "apple-reminders";
   directCreateIdempotencyKey?: string;
   directCreateFingerprint?: string;
   updatedAt?: number;
@@ -101,6 +108,7 @@ function reminderFromConvex(row: {
     title: row.title,
     ...(dueRaw === undefined ? {} : { dueRaw }),
     ...(hasNormalized ? { dueAt: row.dueAt, dueTimezone: row.dueTimezone } : {}),
+    ...keptReminderDeliveryFields(row),
     ...copiedDirectCreate(row),
     createdAt: row.createdAt,
   };
@@ -228,8 +236,10 @@ export class ConvexPersistence implements PersistenceProvider {
     title: string,
     due?: ReminderDue,
     identity?: CreateRequestIdentity,
+    options?: ReminderCreateOptions,
   ): Promise<Reminder> {
     const normalized = due === undefined ? undefined : validateReminderDue(due);
+    const delivery = reminderDeliveryFields(options);
     const row = await this.client.mutation(reminderFunctions.create, {
       serviceToken: this.serviceToken,
       title,
@@ -250,6 +260,7 @@ export class ConvexPersistence implements PersistenceProvider {
             idempotencyKey: identity.idempotencyKey,
             requestFingerprint: identity.requestFingerprint,
           }),
+      ...delivery,
     });
     return reminderFromConvex(row);
   }
@@ -330,6 +341,7 @@ export class ConvexPersistence implements PersistenceProvider {
               dueAt: reminder.dueAt,
               dueTimezone: reminder.dueTimezone as string,
             }),
+        ...keptReminderDeliveryFields(reminder),
         ...copiedDirectCreate(reminder),
         createdAt: reminder.createdAt,
       })),
