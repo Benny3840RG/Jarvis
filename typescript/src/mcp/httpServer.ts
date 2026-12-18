@@ -69,7 +69,7 @@ function corsHeaders(origin: string | undefined): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "content-type, accept, mcp-session-id",
+    "Access-Control-Allow-Headers": "authorization, content-type, accept, mcp-session-id",
     "Access-Control-Expose-Headers": "Mcp-Session-Id",
     Vary: "Origin",
   };
