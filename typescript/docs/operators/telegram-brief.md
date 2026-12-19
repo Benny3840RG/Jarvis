@@ -121,6 +121,23 @@ from the chat id in `JARVIS_TELEGRAM_OWNER_CHAT_ID`. Anyone else who finds the
 bot gets no reply. Their messages are not passed to Jarvis and their text is not
 logged. Group chats are ignored, even yours.
 
+**Stranger alerts.** When another account sends the bot a fresh private text
+message, NOLAN tells you in your chat:
+
+```text
+An unknown Telegram account (id 555123) messaged NOLAN.
+It was ignored and got no reply. Further messages from it today won't be reported.
+```
+
+The alert carries only the account's numeric id, never its name, username or
+message text. You get at most one alert per account in 24 hours, and at most 5
+alerts in 24 hours in total, so many accounts can't flood your chat; the log
+notes when the limit is reached. Stale messages, group chats and non-text
+messages from strangers raise no alert. If an alert fails to send, the log says
+so and it is not retried. The alert count is kept in memory, so a restart can
+repeat an alert. Nothing gives a stranger access: to change who can talk to the
+bot, change `JARVIS_TELEGRAM_OWNER_CHAT_ID`.
+
 **Delivery and restarts.** A message counts as handled once its reply is sent
 (or once it is ignored). Telegram is told at the next poll. If a reply fails to
 send, that message is kept and retried after the backoff below. If the listener
