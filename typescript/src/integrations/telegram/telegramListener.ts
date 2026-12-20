@@ -16,6 +16,10 @@ import { resolveTelegramBriefConfig, type TelegramBriefConfig } from "./telegram
 export const TELEGRAM_POLL_TIMEOUT_SECONDS = 25;
 /** Messages older than this (a backlog after downtime) are confirmed but not answered. */
 export const TELEGRAM_MAX_MESSAGE_AGE_SECONDS = 600;
+/** One alert per unknown account in this window. */
+export const TELEGRAM_STRANGER_ALERT_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** At most this many stranger alerts in any window, whatever the number of accounts. */
+export const TELEGRAM_STRANGER_ALERT_DAILY_LIMIT = 5;
 const BACKOFF_START_MS = 5_000;
 const BACKOFF_MAX_MS = 60_000;
 const LIST_LIMIT = 5;
@@ -147,18 +151,60 @@ export async function answerTelegramText(
   }
 }
 
-function ownerText(
+type Classified =
+  { kind: "owner"; text: string } | { kind: "stranger"; accountId: string } | { kind: "ignored" };
+
+/**
+ * Owner: a fresh private text message from the owner's chat. Stranger: the same
+ * from any other private chat. Everything else (groups, non-text, stale) is
+ * ignored without an alert.
+ */
+function classify(
   update: TelegramUpdate,
   config: TelegramBriefConfig,
   nowSeconds: number,
-): string | null {
+): Classified {
   const message = update.message;
-  if (!message || typeof message.text !== "string" || message.text.trim() === "") return null;
-  if (message.chat?.type !== "private") return null;
-  if (String(message.chat.id) !== config.ownerChatId) return null;
-  if (typeof message.date !== "number") return null;
-  if (nowSeconds - message.date > TELEGRAM_MAX_MESSAGE_AGE_SECONDS) return null;
-  return message.text;
+  if (!message || typeof message.text !== "string" || message.text.trim() === "") {
+    return { kind: "ignored" };
+  }
+  if (message.chat?.type !== "private") return { kind: "ignored" };
+  if (typeof message.date !== "number") return { kind: "ignored" };
+  if (nowSeconds - message.date > TELEGRAM_MAX_MESSAGE_AGE_SECONDS) return { kind: "ignored" };
+  const chatId = String(message.chat.id);
+  if (chatId === config.ownerChatId) return { kind: "owner", text: message.text };
+  // Only digits reach the owner: never a name, username or message text.
+  if (!/^-?\d{1,20}$/.test(chatId)) return { kind: "ignored" };
+  return { kind: "stranger", accountId: chatId };
+}
+
+/** The owner's alert about an unknown account. Fixed text plus the numeric id. */
+export function formatStrangerAlert(accountId: string): string {
+  return [
+    `An unknown Telegram account (id ${accountId}) messaged NOLAN.`,
+    "It was ignored and got no reply. Further messages from it today won't be reported.",
+  ].join("\n");
+}
+
+/** Listener state kept between polls. Lost on restart, which at worst repeats an alert. */
+export interface TelegramListenerState {
+  offset?: number;
+  /** Unknown account id -> when its last alert was sent (ms). */
+  strangerAlerts?: Map<string, number>;
+}
+
+function strangerAlertAllowed(
+  state: TelegramListenerState,
+  accountId: string,
+  now: number,
+): "send" | "repeat" | "limit" {
+  const sent = (state.strangerAlerts ??= new Map());
+  for (const [id, at] of sent) {
+    if (now - at >= TELEGRAM_STRANGER_ALERT_WINDOW_MS) sent.delete(id);
+  }
+  if (sent.has(accountId)) return "repeat";
+  if (sent.size >= TELEGRAM_STRANGER_ALERT_DAILY_LIMIT) return "limit";
+  return "send";
 }
 
 export interface TelegramPollDeps {
@@ -173,16 +219,18 @@ export interface TelegramPollDeps {
 
 /**
  * One long-poll round. Only the owner's fresh private text messages are
- * answered. An update moves the offset past it once it is ignored or its reply
+ * answered. A fresh private message from anyone else gets no reply; the owner
+ * gets one alert per account per day, up to a daily limit. A failed alert is
+ * logged and not retried. An update moves the offset past it once it is ignored or its reply
  * is sent; Telegram counts it confirmed at the next poll. If a reply fails, the
  * offset stops at that update and the error is thrown, so it is retried after
  * backoff. Delivery is at least once: a crash before the next poll re-reads
  * the last batch.
  */
 export async function pollTelegramOnce(
-  state: { offset?: number },
+  state: TelegramListenerState,
   deps: TelegramPollDeps,
-): Promise<{ answered: number; ignored: number }> {
+): Promise<{ answered: number; ignored: number; alerted: number }> {
   const callOptions = {
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     ...(deps.signal ? { signal: deps.signal } : {}),
@@ -197,13 +245,42 @@ export async function pollTelegramOnce(
   );
   let answered = 0;
   let ignored = 0;
+  let alerted = 0;
+  let limitLogged = false;
+  const summary = () => {
+    if (answered + ignored > 0) {
+      deps.log(`Answered ${answered}, ignored ${ignored}, stranger alerts ${alerted}.`);
+    }
+  };
   for (const update of updates) {
-    const text = ownerText(update, deps.config, Math.floor(deps.now() / 1000));
-    if (text === null) {
+    const now = deps.now();
+    const classified = classify(update, deps.config, Math.floor(now / 1000));
+    if (classified.kind !== "owner") {
       ignored += 1;
       state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
+      if (classified.kind !== "stranger") continue;
+      const decision = strangerAlertAllowed(state, classified.accountId, now);
+      if (decision === "limit" && !limitLogged) {
+        deps.log("Stranger alert limit reached; further unknown accounts are not reported today.");
+        limitLogged = true;
+      }
+      if (decision !== "send") continue;
+      try {
+        await sendTelegramMessage(
+          deps.config,
+          formatStrangerAlert(classified.accountId),
+          callOptions,
+        );
+        state.strangerAlerts?.set(classified.accountId, now);
+        alerted += 1;
+      } catch (error: unknown) {
+        deps.log(
+          `Stranger alert failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+      }
       continue;
     }
+    const text = classified.text;
     const reply = await answerTelegramText(text, deps.jarvis, deps.now());
     try {
       await sendTelegramMessage(deps.config, reply, callOptions);
@@ -211,14 +288,14 @@ export async function pollTelegramOnce(
       // Leave this update unconfirmed: the next poll (after backoff) gets it
       // again, along with everything after it. The age rule ends retries.
       state.offset = Math.max(state.offset ?? 0, update.update_id);
-      if (answered + ignored > 0) deps.log(`Answered ${answered}, ignored ${ignored}.`);
+      summary();
       throw error;
     }
     answered += 1;
     state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
   }
-  if (answered + ignored > 0) deps.log(`Answered ${answered}, ignored ${ignored}.`);
-  return { answered, ignored };
+  summary();
+  return { answered, ignored, alerted };
 }
 
 export type TelegramListenerResult = { status: "off" } | { status: "stopped" };
@@ -253,7 +330,7 @@ export async function runTelegramListener(
     log,
   };
 
-  const state: { offset?: number } = {};
+  const state: TelegramListenerState = {};
   let backoff = BACKOFF_START_MS;
   while (!options.signal?.aborted) {
     try {

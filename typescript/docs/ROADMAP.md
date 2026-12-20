@@ -55,6 +55,18 @@
   1. A server-enforced read-only MCP tool profile.
   2. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
 
+## Telegram stranger alerts (2026-12-19)
+
+- Owner chose this in chat on 2026-12-19 (option 1 of 3: alert only, no pairing, no new access).
+- Completed:
+  - `pollTelegramOnce` sends the owner one alert when an unknown account sends a fresh private text message. The alert has fixed text plus the numeric account id only. The stranger gets no reply.
+  - Limits: one alert per account per 24 hours, at most 5 alerts per 24 hours in total. Failed alerts are logged, not retried, and never block owner replies.
+  - Tests in `tests/telegramListener.test.ts`; doc in `docs/operators/telegram-brief.md`.
+- Decisions:
+  - Pairing (letting a second account in) was not built: it widens access to the brief and needs the owner to say who and what they may see.
+  - Alert state is in memory only: no persistence, backup or OpenAPI change. A restart can repeat an alert.
+- Next: none queued for Telegram; pairing only if the owner asks.
+
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 
 - Owner named Claude builder in chat on 2026-12-14.
