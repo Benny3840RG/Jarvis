@@ -33,6 +33,11 @@ import { InMemoryQuoteStore } from "../quotes/inMemoryQuoteStore.js";
 import { JsonQuoteStore } from "../quotes/jsonQuoteStore.js";
 import { createQuoteRepositoryFromEnv } from "../quotes/quoteRepositoryFactory.js";
 import { createQuoteDeliveryRepositoryFromEnv } from "../quotes/quoteDeliveryRepositoryFactory.js";
+import { createReminderDeliveryStoreFromEnv } from "../persistence/reminderDeliveryStoreFactory.js";
+import {
+  InMemoryReminderDeliveryStore,
+  type ReminderDeliveryStore,
+} from "../reminders/reminderDeliveryStore.js";
 import { createQuotePdfArtifactRepositoryFromEnv } from "../quotes/quotePdfArtifactRepository.js";
 import type { QuoteDeliveryRepository } from "../quotes/quoteDeliveryRepository.js";
 import type { QuotePdfArtifactRepository } from "../quotes/quotePdfArtifactRepository.js";
@@ -192,6 +197,8 @@ export type CreateJarvisHttpAppOptions = (
   buildLogStore?: BuildLogStore;
   upgradeStore?: UpgradeStore;
   assetStore?: AssetStore;
+  /** Reminder delivery records for the OK endpoint (Persistent Presence v1). */
+  reminderDeliveryStore?: ReminderDeliveryStore | null;
   preferenceStore?: PreferenceStore;
   noteStore?: NoteStore;
   activityEventReader?: ActivityEventReader | null;
@@ -429,6 +436,12 @@ export async function createJarvisHttpApp(
     convex: () => new ConvexAssetStore(),
     inMemory: () => new InMemoryAssetStore(),
   });
+  const reminderDeliveryStore =
+    options.reminderDeliveryStore !== undefined
+      ? options.reminderDeliveryStore
+      : usesEnvironment
+        ? createReminderDeliveryStoreFromEnv()
+        : new InMemoryReminderDeliveryStore();
   const preferenceStore = selectMemoryStore(
     options.preferenceStore,
     usesEnvironment,
@@ -596,6 +609,7 @@ export async function createJarvisHttpApp(
       buildLogStore,
       upgradeStore,
       assetStore,
+      reminderDeliveryStore,
       preferenceStore,
       noteStore,
       activityEventReader,

@@ -33,6 +33,27 @@
   2. Resolving "that deck" from context.
   3. The phone view and the spoken brief.
 
+## NOLAN Persistent Presence v1, steps 1–4 (2026-12-17)
+
+- Spec and owner decisions: `../docs/NOLAN-Persistent-Presence-v1.md`. Steps 5–7 design: `../docs/plans/nolan-persistent-presence-steps-5-7.md`.
+- Completed:
+  - `src/reminders/reminderDelivery.ts`: durable delivery record per reminder occurrence with a stable `deliveryId`, a bounded event log, and a pure decision policy (first send, interrupted resend, transport retry with back-off, one acknowledgement retry for important reminders only, unconfirmed, expired, gave up).
+  - `src/reminders/reminderDeliveryStore.ts` (JSON, 0600, `.lock` protocol, corrupt-file quarantine) and `src/persistence/convexReminderDeliveries.ts` + `convex/reminderDeliveries.ts` (new `reminderDeliveries` and `reminderDeliveryTracking` tables). Both meet one compare-and-set contract (`tests/support/reminderDeliveryStoreConformance.ts`).
+  - `src/reminders/reminderAlertRuntime.ts` now claims, sends and completes through the record. Generic notification text and headers only; optional OK button (`JARVIS_REMINDER_ACK_BASE_URL`) carries the delivery id, never a credential.
+  - `POST /api/v1/reminder-deliveries/{deliveryId}/acknowledge` (contract first in `openapi/jarvis.openapi.json`).
+  - Reminders gain `priority` (`normal`|`important`) and `deliveryMechanism` (`server`|`apple-reminders`), set at creation only, kept through update, reschedule, restore and backup on JSON and Convex.
+  - JSON `addReminder` now honours the Idempotency-Key across restarts, as Convex already did.
+  - Classic backup carries delivery records and the tracking start; restore remaps reminder ids, keeps delivery ids and never replays delivered reminders. Archives without these fields still restore.
+- Decisions:
+  - Delivery records are separate from reminders, so reminder shapes and old backups stay compatible.
+  - The 30-minute catch-up window is replaced by a 24-hour stale limit; older or pre-tracking occurrences are recorded as expired, not replayed.
+  - The runtime reads only a two-day window of records, so the Convex bounded-read limit is not reached as records accumulate.
+- Not verified on real devices: ntfy iPhone support for the OK (`http`) button, Tailscale Serve reachability from the phone, the Shortcut, Apple Reminders (test 8), and all 14-day live tests.
+- Next:
+  1. Step 5: Outlook calendar check-in (needs `Calendars.Read`, held for Benny).
+  2. Step 6: Healthchecks.io heartbeat (needs an account, held for Benny).
+  3. Step 7: scheduled, encrypted, off-site, verified backups (needs tool and destination choice).
+
 ## Reminder alerts when due (2026-12-12)
 
 - Completed:
@@ -47,6 +68,37 @@
 - Next:
   1. Persist sent-alert keys if repeats after a restart turn out to matter.
   2. Show reminder-alert health in system status.
+
+## MCP inbound bearer token (#970, 2026-12-14)
+
+- Owner chose "required, with an explicit opt-out" in chat on 2026-12-14. Claude is the builder.
+- Completed:
+  - Contract first: `x-chatgpt-app.mcpInboundAuthentication` in `openapi/jarvis.openapi.json`.
+  - `resolveJarvisMcpConfig` now returns `inboundAuth`. It defaults to bearer and needs `JARVIS_MCP_BEARER_TOKEN`, which must be at least 32 characters, contain no whitespace, and differ from `JARVIS_SERVICE_TOKEN`. `JARVIS_MCP_AUTH=none` opts out, but not together with a token. Errors never echo the value.
+  - `src/mcp/httpServer.ts` answers MCP method requests without the right `Authorization: Bearer` with 401 and `WWW-Authenticate: Bearer`, before reading the body or calling Jarvis HTTP. The comparison uses sha256 digests and `timingSafeEqual`. `GET /` and `OPTIONS` stay open.
+  - The paddock probe, `smoke:mcp` and the run-jarvis-backend skill driver send the token. The driver also checks that an anonymous call gets 401.
+  - Docs: "MCP inbound authentication" in `docs/operators/chatgpt-preview.md`, the README and the skill doc.
+  - Tests: `tests/mcpInboundAuth.test.ts`. Hand-built MCP configs in older tests set `inboundAuth: { kind: "none" }`.
+- Decisions:
+  - A separate token from the service token, so a leaked MCP client config cannot call Jarvis HTTP directly.
+  - No change to Jarvis HTTP routes, Convex or backups.
+- Breaking for operators: `npm run paddock`, `start:preview` and `start:mcp` now refuse to start until `.env.local` has `JARVIS_MCP_BEARER_TOKEN` (or `JARVIS_MCP_AUTH=none`).
+- Unverified: whether ChatGPT Developer Mode can send a fixed bearer header. If it cannot, a tunnel session needs the opt-out.
+- Next:
+  1. A server-enforced read-only MCP tool profile.
+  2. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+
+## Telegram stranger alerts (2026-12-19)
+
+- Owner chose this in chat on 2026-12-19 (option 1 of 3: alert only, no pairing, no new access).
+- Completed:
+  - `pollTelegramOnce` sends the owner one alert when an unknown account sends a fresh private text message. The alert has fixed text plus the numeric account id only. The stranger gets no reply.
+  - Limits: one alert per account per 24 hours, at most 5 alerts per 24 hours in total. Failed alerts are logged, not retried, and never block owner replies.
+  - Tests in `tests/telegramListener.test.ts`; doc in `docs/operators/telegram-brief.md`.
+- Decisions:
+  - Pairing (letting a second account in) was not built: it widens access to the brief and needs the owner to say who and what they may see.
+  - Alert state is in memory only: no persistence, backup or OpenAPI change. A restart can repeat an alert.
+- Next: none queued for Telegram; pairing only if the owner asks.
 
 ## Telegram replies, slice 2 (#968, 2026-12-14)
 

@@ -255,7 +255,12 @@ async function startMcpServerOnFreePort(
   fetchImpl: typeof fetch,
 ): Promise<Awaited<ReturnType<typeof startJarvisMcpHttpServer>>> {
   for (let attempt = 1; ; attempt += 1) {
-    const config: JarvisMcpConfig = { host: "127.0.0.1", port: await freePort(), api };
+    const config: JarvisMcpConfig = {
+      host: "127.0.0.1",
+      port: await freePort(),
+      inboundAuth: { kind: "none" },
+      api,
+    };
     try {
       return await startJarvisMcpHttpServer(config, new JarvisApiClient(api, fetchImpl));
     } catch (error: unknown) {

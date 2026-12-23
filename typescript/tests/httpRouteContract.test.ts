@@ -67,6 +67,11 @@ const PUBLIC_OPERATIONS = new Set([
   // The Approvals page shell is loopback-public; the tool-action calls it
   // makes still need the service token, and approval the approval token.
   "GET /settings/approvals",
+  // The reminder notification's OK button (owner decision, 17 Dec 2026,
+  // Persistent Presence v1): the button must never carry a credential, so on a
+  // loopback bind it is authorised by Tailscale Serve's identity like the HUD.
+  // Off loopback it needs the service token (tests/reminderDeliveryHttp.test.ts).
+  "POST /api/v1/reminder-deliveries/{deliveryId}/acknowledge",
   // Voice routes (#567) are loopback-public on a local-serve bind — the same
   // posture as the HUD snapshot, so the tokenless local HUD can drive them.
   // On a non-local bind they require the service token (covered in
@@ -241,6 +246,8 @@ describe("HTTP route contract", () => {
       ["/api/v1/tasks/{taskId}/complete", "post"],
       ["/api/v1/reminders", "get"],
       ["/api/v1/reminders", "post"],
+      // The reminder notification's OK button (owner decision, 17 Dec 2026).
+      ["/api/v1/reminder-deliveries/{deliveryId}/acknowledge", "post"],
       // Read-only routes behind the browser HUD's Settings and quote inspector.
       ["/api/v1/settings/general", "get"],
       ["/api/v1/settings/persistence", "get"],

@@ -17,6 +17,7 @@ import {
   type QuoteSnapshot,
   QuoteVersionConflictError,
 } from "../src/quotes/quoteLifecycle.js";
+import { defaultQuoteValidUntil } from "../src/quotes/quoteDates.js";
 
 export const quoteCommercialStatusValidator = v.union(
   v.literal("open"),
@@ -333,9 +334,15 @@ export async function finalizeQuoteRevision(input: {
   if (input.revision.status !== "reviewed") {
     throw new QuoteInvalidTransitionError("Only a reviewed quote revision may be finalized.");
   }
-  const fingerprint = await convexQuoteRevisionFingerprint(input.aggregate, input.revision);
+  // A quote finalised without a validity date is valid for 30 days from its
+  // local issue date (owner feedback, 10 Dec 2026). It is set before the
+  // fingerprint, so the fingerprint covers it.
+  const withValidity: QuoteRevision = input.revision.validUntil
+    ? input.revision
+    : { ...input.revision, validUntil: defaultQuoteValidUntil(input.now) };
+  const fingerprint = await convexQuoteRevisionFingerprint(input.aggregate, withValidity);
   const revision: QuoteRevision = {
-    ...input.revision,
+    ...withValidity,
     status: "finalized",
     fingerprint,
     finalizedAt: input.now,

@@ -4,6 +4,10 @@ import { randomUUID } from "node:crypto";
 import { UuidRemapper } from "../backup/uuidRemapper.js";
 import { validateReminderDue, type ReminderDue } from "../reminders/due.js";
 import {
+  keptReminderDeliveryFields,
+  reminderDeliveryFields,
+} from "../reminders/reminderDelivery.js";
+import {
   DOCUMENT_VERSION,
   emptyDocument,
   cloneDocument,
@@ -28,7 +32,9 @@ import type {
   PersistenceSnapshot,
   PersistenceWarning,
   Reminder,
+  ReminderCreateOptions,
   Task,
+  CreateRequestIdentity,
 } from "./types.js";
 import {
   validateReminderUpdate,
@@ -127,6 +133,7 @@ function restoredReminder(id: string, reminder: Reminder): Reminder {
           dueRaw: due.raw,
           ...(due.at === undefined ? {} : { dueAt: due.at, dueTimezone: due.timezone as string }),
         }),
+    ...keptReminderDeliveryFields(reminder),
     ...keptDirectCreate(reminder),
     createdAt: Date.now(),
   };
@@ -297,11 +304,39 @@ export class JSONPersistence implements PersistenceProvider {
     return this.enqueue(async () => (await this.readDocument()).reminders.map(cloneReminder));
   }
 
-  async addReminder(title: string, due?: ReminderDue): Promise<Reminder> {
+  async addReminder(
+    title: string,
+    due?: ReminderDue,
+    identity?: CreateRequestIdentity,
+    options?: ReminderCreateOptions,
+  ): Promise<Reminder> {
+    const delivery = reminderDeliveryFields(options);
     return this.enqueue(() =>
       this.withWriteLock(async () => {
         const current = await this.readDocument(true);
-        const reminder = reminderFromDue(randomUUID(), title, Date.now(), due);
+        // A retried create (e.g. the iPhone Shortcut after a dropped reply or a
+        // server restart) returns the reminder it already made, as Convex does.
+        if (identity !== undefined) {
+          const existing = current.reminders.find(
+            (entry) => entry.directCreateIdempotencyKey === identity.idempotencyKey,
+          );
+          if (existing) {
+            if (existing.directCreateFingerprint !== identity.requestFingerprint) {
+              throw new Error("Reminder create idempotency key conflict.");
+            }
+            return cloneReminder(existing);
+          }
+        }
+        const reminder: Reminder = {
+          ...reminderFromDue(randomUUID(), title, Date.now(), due),
+          ...delivery,
+          ...(identity === undefined
+            ? {}
+            : {
+                directCreateIdempotencyKey: identity.idempotencyKey,
+                directCreateFingerprint: identity.requestFingerprint,
+              }),
+        };
         await this.writeDocument({
           ...current,
           reminders: [...current.reminders, reminder],
@@ -325,9 +360,17 @@ export class JSONPersistence implements PersistenceProvider {
         if (validated.due === undefined) {
           reminder = { ...existing, title };
         } else if (validated.due === null) {
-          reminder = { id: existing.id, title, createdAt: existing.createdAt };
+          reminder = {
+            id: existing.id,
+            title,
+            ...keptReminderDeliveryFields(existing),
+            createdAt: existing.createdAt,
+          };
         } else {
-          reminder = reminderFromDue(existing.id, title, existing.createdAt, validated.due);
+          reminder = {
+            ...reminderFromDue(existing.id, title, existing.createdAt, validated.due),
+            ...keptReminderDeliveryFields(existing),
+          };
         }
         const reminders = current.reminders.map((entry, reminderIndex) =>
           reminderIndex === index ? reminder : entry,

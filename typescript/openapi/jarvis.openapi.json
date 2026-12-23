@@ -93,6 +93,12 @@
     "mcpEndpoint": "/mcp",
     "widgetResourceUri": "ui://jarvis/dashboard-v1.html",
     "credentialHandling": "The MCP server injects JARVIS_SERVICE_TOKEN server-side. The model, widget, and tool arguments never receive it.",
+    "mcpInboundAuthentication": {
+      "default": "bearer",
+      "bearer": "Every MCP method request must carry Authorization: Bearer <JARVIS_MCP_BEARER_TOKEN>. A missing or wrong token gets 401 with WWW-Authenticate: Bearer before the body is read or any tool runs. The token is separate from JARVIS_SERVICE_TOKEN, at least 32 characters, and compared in constant time. The adapter refuses to start in this mode without it.",
+      "none": "JARVIS_MCP_AUTH=none is an explicit opt-out for the private ChatGPT preview tunnel. It cannot be combined with a bearer token.",
+      "unauthenticatedRoutes": "CORS preflight (OPTIONS) and GET / liveness carry no data and need no token."
+    },
     "remoteExposureRequirement": "Require OAuth 2.1 at the MCP boundary before any remote or multi-user deployment.",
     "publicSubmissionReady": false,
     "dataOperationIds": [
@@ -1733,6 +1739,62 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
+        }
+      }
+    },
+    "/api/v1/reminder-deliveries/{deliveryId}/acknowledge": {
+      "parameters": [
+        {
+          "name": "deliveryId",
+          "in": "path",
+          "required": true,
+          "description": "Delivery id from the notification's OK button.",
+          "schema": {
+            "$ref": "#/components/schemas/ReminderDeliveryId"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "acknowledgeReminderDelivery",
+        "summary": "Acknowledge a reminder notification",
+        "description": "Records that the owner saw a reminder notification (the OK button). Idempotent. An acknowledgement that arrives after the delivery was recorded as unconfirmed still counts. Acknowledgement is separate from delivery: it never sends anything or changes the reminder. The button carries only the delivery id, never a credential. Authentication is deployment-conditional: a local-serve loopback bind reached through Tailscale Serve is authorised by the tailnet identity; non-loopback binds keep the configured service-token/OIDC requirement.",
+        "tags": ["Reminders"],
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The acknowledgement is recorded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDeliveryAcknowledgementResponse"
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/UnprocessableEntity" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "500": { "$ref": "#/components/responses/InternalServerError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -4395,7 +4457,7 @@
       "post": {
         "operationId": "finalizeQuote",
         "summary": "Finalize a reviewed revision",
-        "description": "Generates and stores the exact client-ready PDF, then atomically transitions the reviewed revision to finalized and locks the artefact to its immutable fingerprint. Requires explicit issuer and client presentation snapshots; the server stamps the finalisation time. Requires the Convex persistence provider.",
+        "description": "Generates and stores the exact client-ready PDF, then atomically transitions the reviewed revision to finalized and locks the artefact to its immutable fingerprint. Requires explicit issuer and client presentation snapshots; the server stamps the finalisation time. A revision with no validUntil is given one 30 days after its issue date in Australia/Melbourne time, stored on the finalized revision and covered by its fingerprint; an existing validUntil is kept. Requires the Convex persistence provider.",
         "tags": ["Quotes"],
         "x-mcp-tool": {
           "exposed": false,
@@ -11661,10 +11723,63 @@
             "minLength": 1,
             "maxLength": 128
           },
+          "priority": {
+            "$ref": "#/components/schemas/ReminderPriority"
+          },
+          "deliveryMechanism": {
+            "$ref": "#/components/schemas/ReminderDeliveryMechanism"
+          },
           "createdAt": {
             "$ref": "#/components/schemas/TimestampMs"
           }
         }
+      },
+      "ReminderPriority": {
+        "type": "string",
+        "enum": ["normal", "important"],
+        "description": "How hard Jarvis tries to get an acknowledgement. An important reminder gets one re-send with the same delivery id if it is not acknowledged within 15 minutes; a normal reminder is never re-sent for a missing acknowledgement."
+      },
+      "ReminderDeliveryMechanism": {
+        "type": "string",
+        "enum": ["server", "apple-reminders"],
+        "description": "The one mechanism that delivers this reminder, chosen at creation and never switched. server: Jarvis pushes a generic notification through ntfy. apple-reminders: the iPhone's own Reminders app delivers it and Jarvis sends nothing."
+      },
+      "ReminderDeliveryAcknowledgement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["deliveryId", "status", "ackState"],
+        "description": "Delivery state only. Never carries reminder content.",
+        "properties": {
+          "deliveryId": {
+            "$ref": "#/components/schemas/ReminderDeliveryId"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["sending", "retrying", "sent", "failed", "expired"]
+          },
+          "ackState": {
+            "type": "string",
+            "enum": ["pending", "acknowledged", "unconfirmed"]
+          },
+          "acknowledgedAt": {
+            "$ref": "#/components/schemas/TimestampMs"
+          }
+        }
+      },
+      "ReminderDeliveryAcknowledgementResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReminderDeliveryAcknowledgement"
+          }
+        }
+      },
+      "ReminderDeliveryId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9-]{1,128}$",
+        "description": "Opaque delivery id. Stable across every send of one reminder occurrence: the first send, a resend after an interruption, a transport retry and the acknowledgement retry."
       },
       "CreateReminderRequest": {
         "type": "object",
@@ -11678,6 +11793,12 @@
           },
           "due": {
             "$ref": "#/components/schemas/ReminderDueInput"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/ReminderPriority"
+          },
+          "deliveryMechanism": {
+            "$ref": "#/components/schemas/ReminderDeliveryMechanism"
           }
         }
       },

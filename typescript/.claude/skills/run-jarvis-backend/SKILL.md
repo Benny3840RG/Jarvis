@@ -15,7 +15,7 @@ Node 24+ (repo requires `>=20`, tested here on 24.20.0). No OS packages needed �
 npm ci
 ```
 
-No env vars are required to run the driver — it sets its own local `JARVIS_SERVICE_TOKEN` and points the MCP server at its own HTTP instance automatically. See Gotchas for why no Convex credentials are needed.
+No env vars are required to run the driver — it sets its own local `JARVIS_SERVICE_TOKEN` and `JARVIS_MCP_BEARER_TOKEN`, and points the MCP server at its own HTTP instance automatically. See Gotchas for why no Convex credentials are needed.
 
 ## Build
 
@@ -60,7 +60,7 @@ This prints the service token and example `curl` commands, then blocks until Ctr
 | `smoke` (default) | Boot, run a full HTTP + MCP checklist, print PASS/FAIL per check, exit 0/1 |
 | `serve` | Boot and hold open for manual `curl`/MCP calls until Ctrl+C |
 
-The HTTP API surface (once running): `GET /healthz` (no auth), everything else under `/api/v1/*` needs `Authorization: Bearer <token>`. Mutating requests to tasks/reminders need an `Idempotency-Key` header (8–128 chars) — see Gotchas.
+The HTTP API surface (once running): `GET /healthz` (no auth), everything else under `/api/v1/*` needs `Authorization: Bearer <token>`. MCP method calls need `Authorization: Bearer <JARVIS_MCP_BEARER_TOKEN>` (a separate token; `serve` prints both); without it the MCP server answers 401. Mutating requests to tasks/reminders need an `Idempotency-Key` header (8–128 chars) — see Gotchas.
 
 ## Run (human path)
 
@@ -68,7 +68,7 @@ The project's own scripts assume a real Convex deployment and (for HTTP) a 32+ c
 
 ```bash
 JARVIS_SERVICE_TOKEN=<32+ chars> npm run start:http   # binds 127.0.0.1:3000
-JARVIS_SERVICE_TOKEN=<32+ chars> npm run start:mcp    # binds 127.0.0.1:8787, proxies to the HTTP API above
+JARVIS_SERVICE_TOKEN=<32+ chars> JARVIS_MCP_BEARER_TOKEN=<different 32+ chars> npm run start:mcp    # binds 127.0.0.1:8787, proxies to the HTTP API above
 npm run start                                         # CLI/agent REPL (src/index.ts) — not covered by this skill; not driven or verified this pass
 npm run start:preview                                 # preview server (src/preview/main.ts) — not covered by this skill; not driven or verified this pass
 ```

@@ -18,18 +18,19 @@ import {
   createReconciliationTelemetryObserver,
 } from "../observability/posthog.js";
 import { createPersistenceFromEnv } from "../persistence/providerSelection.js";
-import { resolveReminderTimezone } from "../reminders/due.js";
 import {
   ReminderAlertRuntime,
   createNtfySink,
   resolveReminderAlertConfig,
 } from "../reminders/reminderAlertRuntime.js";
+import { createReminderDeliveryStoreFromEnv } from "../persistence/reminderDeliveryStoreFactory.js";
 import { createJarvisHttpApp } from "./app.js";
 import { resolveHttpListenConfig } from "./config.js";
 
 /**
  * Due-reminder push alerts (off unless an ntfy topic is configured). Reads
- * reminders through its own read-only provider handle; never writes.
+ * reminders through its own read-only provider handle and records every send
+ * in the durable delivery store; never changes a reminder.
  */
 function createReminderAlertsFromEnv(): ReminderAlertRuntime | null {
   const config = resolveReminderAlertConfig();
@@ -37,10 +38,17 @@ function createReminderAlertsFromEnv(): ReminderAlertRuntime | null {
   const persistence = createPersistenceFromEnv();
   return new ReminderAlertRuntime({
     listReminders: () => persistence.listReminders(),
-    sinks: [createNtfySink(config.ntfy)],
-    timezone: resolveReminderTimezone(),
+    store: createReminderDeliveryStoreFromEnv(),
+    sink: createNtfySink(config.ntfy),
     intervalMs: config.intervalMs,
     onError: () => console.error("A reminder alert could not be checked or sent."),
+    // Ids and categories only: never a title or due time.
+    onEvent: (entry) =>
+      console.log(
+        `reminder-delivery ${entry.kind} delivery=${entry.deliveryId} reminder=${entry.reminderId}${
+          entry.detail ? ` detail=${entry.detail}` : ""
+        }`,
+      ),
   });
 }
 
