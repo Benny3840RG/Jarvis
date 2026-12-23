@@ -31,6 +31,10 @@ import { enquirySchema, invoiceSchema, registerBusinessTools } from "./businessT
 import { registerPersistenceSettingsTools } from "./persistenceSettingsTools.js";
 import { JARVIS_INSTRUCTIONS, JARVIS_PERSONA_MARKDOWN, JARVIS_PERSONA_URI } from "./persona.js";
 import { bundleHud } from "./hud/bundle.mjs";
+import {
+  REMINDER_DELIVERY_MECHANISMS,
+  REMINDER_PRIORITIES,
+} from "../reminders/reminderDelivery.js";
 
 export const JARVIS_DASHBOARD_URI = "ui://jarvis/dashboard-v1.html";
 
@@ -51,6 +55,8 @@ const reminderSchema = z.object({
   dueAt: z.number().optional(),
   dueTimezone: z.string().optional(),
   createdAt: z.number(),
+  priority: z.enum(REMINDER_PRIORITIES).optional(),
+  deliveryMechanism: z.enum(REMINDER_DELIVERY_MECHANISMS).optional(),
 });
 
 const clientContactSchema = z.object({
