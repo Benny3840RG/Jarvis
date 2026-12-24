@@ -1,6 +1,24 @@
 # Jarvis TypeScript Roadmap
 
-<<<<<<< origin/main
+## Telegram changes staged for approval (2026-12-24)
+
+- Owner asked in chat on 2026-12-24: stage on the existing `nolan-voice` project; tasks and reminders. Claude is the builder.
+- Completed:
+  - Contract first: `POST /api/v1/capture/proposals` (`stageCaptureProposal`), with `CaptureProposalRequest` and `CaptureProposal` schemas.
+  - `src/capture/captureProposal.ts`: validates the request, resolves the capture project and its revision server-side, and stages a T1, non-destructive tool action (`tasks:create` or `reminders:create`). It never approves or executes.
+  - The action id comes from channel plus message reference, so a redelivered Telegram message returns the existing proposal (`replayed: true`). A reused reference with different content is a 409.
+  - A reminder's exact time is fixed at staging in `JARVIS_TIMEZONE`, so a late approval doesn't move it. Replay ignores that resolved instant.
+  - `src/http/captureProposalController.ts`: 201, 422 for a bad body, 503 when tool actions or the capture project are missing, and 409 on conflict.
+  - Telegram listener: `add task …` and `remind me to … <day> <time>` stage a proposal. The message reference is `telegram:<chat>:<message id>`. Replies say nothing changes until approval. The help text says Telegram never approves.
+  - Docs: "Stage a change for approval" in `docs/operators/telegram-brief.md`.
+  - Tests: `tests/captureProposal.test.ts` and `tests/telegramPropose.test.ts`.
+- Decisions:
+  - Approval stays on the Approvals page with the separate approval token. Telegram has no approve path.
+  - Due-time reading reuses `parseReminderDue`: strict, so loose words never become a time.
+- Not done: the owner's first live staged message, and approval of it on the Lenovo.
+- Next:
+  1. Per-session MCP grants (a token can only narrow the deployment grant).
+  2. Telegram: tell the owner when a staged proposal is approved or executed.
 
 ## MCP read-only tool profile (2026-12-24)
 
@@ -18,7 +36,6 @@
 - Next:
   1. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
   2. Per-session MCP grants (a token can only narrow the deployment grant).
-     \=======
 
 ## NOLAN milestone 1, slice 1: a draft quote's labour by voice (#973, 2026-12-15)
 
@@ -52,8 +69,6 @@
   1. Resuming after a restart ("where did we get to").
   2. Resolving "that deck" from context.
   3. The phone view and the spoken brief.
-
-> > > > > > > origin/agent/issue-973-voice-quote-labour
 
 ## NOLAN Persistent Presence v1, steps 1–4 (2026-12-17)
 

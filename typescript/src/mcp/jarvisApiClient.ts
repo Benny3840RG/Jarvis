@@ -391,6 +391,18 @@ export class JarvisApiClient {
     ).data;
   }
 
+  /** Stage one captured change for owner approval. It never approves. */
+  async stageCaptureProposal(body: {
+    channel: "telegram";
+    messageRef: string;
+    kind: "task" | "reminder";
+    title: string;
+    category?: string;
+    dueRaw?: string;
+  }): Promise<{ toolActionId: string; projectId: string; state: string; replayed: boolean }> {
+    return this.request("POST", "/api/v1/capture/proposals", { body });
+  }
+
   async createTask(title: string, category?: string): Promise<Task> {
     return (
       await this.request<DataResponse<Task>>("POST", "/api/v1/tasks", {
