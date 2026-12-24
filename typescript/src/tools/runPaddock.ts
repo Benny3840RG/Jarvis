@@ -41,10 +41,16 @@ async function probeHttp(config: PaddockConfig): Promise<void> {
   assertPaddockStatus(await api.getStatus(), config.deployment);
 }
 
+function mcpAuthorization(token: string | undefined): { requestInit?: RequestInit } {
+  return token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : {};
+}
+
 async function probeMcp(config: PaddockConfig): Promise<void> {
   const client = new Client({ name: "jarvis-paddock", version: "0.1.0" });
   try {
-    await client.connect(new StreamableHTTPClientTransport(config.mcpUrl));
+    await client.connect(
+      new StreamableHTTPClientTransport(config.mcpUrl, mcpAuthorization(config.mcpBearerToken)),
+    );
 
     const toolList = await client.listTools();
     assertRequiredPaddockTools(toolList.tools.map((tool) => tool.name));

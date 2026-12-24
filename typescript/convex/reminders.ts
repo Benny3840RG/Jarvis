@@ -6,6 +6,10 @@ import { reminderActionResultValidator } from "./internalActionValidators.js";
 import { cleanRequiredText, requirePageSize } from "./toolActionLogic.js";
 import { mutation, query, type MutationCtx } from "./_generated/server.js";
 import { requireDirectlyMutableReminder } from "../src/persistence/directMutationPolicy.js";
+import {
+  reminderDeliveryFieldValidators,
+  storedDeliveryFields,
+} from "./reminderDeliveryValidators.js";
 
 export const reminderValidator = v.object({
   _id: v.id("reminders"),
@@ -17,6 +21,7 @@ export const reminderValidator = v.object({
   dueAt: v.optional(v.number()),
   dueTimezone: v.optional(v.string()),
   projectId: v.optional(v.string()),
+  ...reminderDeliveryFieldValidators,
   directCreateIdempotencyKey: v.optional(v.string()),
   directCreateFingerprint: v.optional(v.string()),
   updatedAt: v.optional(v.number()),
@@ -143,6 +148,7 @@ export const create = mutation({
     dueTimezone: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     requestFingerprint: v.optional(v.string()),
+    ...reminderDeliveryFieldValidators,
   },
   returns: reminderValidator,
   handler: async (ctx, args) => {
@@ -201,6 +207,7 @@ export const create = mutation({
       ownerId,
       title,
       ...due,
+      ...storedDeliveryFields(args),
       ...(identity.idempotencyKey === undefined
         ? {}
         : {
@@ -375,6 +382,7 @@ export const update = mutation({
       ownerId,
       title: title ?? reminder.title,
       ...due,
+      ...storedDeliveryFields(reminder),
       ...(reminder.directCreateIdempotencyKey === undefined
         ? {}
         : { directCreateIdempotencyKey: reminder.directCreateIdempotencyKey }),
@@ -512,6 +520,7 @@ export const rescheduleControlled = mutation({
       projectId,
       title: reminder.title,
       ...due,
+      ...storedDeliveryFields(reminder),
       ...(reminder.directCreateIdempotencyKey === undefined
         ? {}
         : { directCreateIdempotencyKey: reminder.directCreateIdempotencyKey }),

@@ -1,19 +1,34 @@
+import { randomUUID } from "node:crypto";
+
 import type { Reminder } from "../persistence/types.js";
 import {
-  DEFAULT_ALERT_CATCH_UP_MS,
-  formatReminderAlert,
-  retainLiveAlertKeys,
-  selectDueReminderAlerts,
-} from "./reminderAlerts.js";
+  DEFAULT_REMINDER_DELIVERY_POLICY,
+  ReminderTransportError,
+  classifyTransportError,
+  decideReminderDelivery,
+  dueServerReminders,
+  findRecordFor,
+  reminderPriority,
+  transientRetryDelayMs,
+  withEvent,
+  type ReminderDeliveryEventKind,
+  type ReminderDeliveryPolicy,
+  type ReminderDeliveryRecord,
+  type ReminderPriority,
+  type ReminderSendReason,
+} from "./reminderDelivery.js";
+import type { ReminderDeliveryStore } from "./reminderDeliveryStore.js";
 
 /**
  * Reminder alert runtime: a small loop inside the HTTP service that checks the
- * reminder list on a short interval and pushes each reminder once when it
- * falls due. It only reads reminders; it never changes them.
+ * reminder list on a short interval and delivers each due, server-delivered
+ * reminder through one sink (ntfy). It never changes reminders.
  *
- * Delivery goes through sinks. The one shipped sink is an ntfy topic, which
- * reaches the ntfy app on the owner's phone even when the HUD is closed. The
- * runtime is off unless a topic is configured.
+ * Every send goes through the durable delivery record (`reminderDelivery.ts`):
+ * a send is claimed (compare-and-set) before it leaves and completed after, so
+ * a restart, a crash between send and record, or a second worker cannot lose a
+ * reminder or send it twice without a logged reason. The notification itself
+ * is generic: no title, no time, no detail; those stay behind auth.
  *
  * Start and stop are idempotent so the security-halt supervisor can own the
  * runtime: `nolan sec halt` stops outbound alerts with the other runtimes.
@@ -22,57 +37,79 @@ import {
 export const DEFAULT_ALERT_INTERVAL_MS = 30_000;
 const MIN_ALERT_INTERVAL_MS = 5_000;
 const MAX_ALERT_INTERVAL_MS = 300_000;
-/** A failing alert is retried on later ticks, then dropped so one bad send cannot loop forever. */
-export const MAX_ALERT_ATTEMPTS = 3;
 const DELIVERY_TIMEOUT_MS = 10_000;
+/** Margin past the stale limit during which an occurrence still gets its final record. */
+const RECORD_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
 
-export type ReminderAlertMessage = Readonly<{
-  key: string;
-  reminderId: string;
-  title: string;
-  dueAt: number;
-  /** Plain sentence for a notification body or for speech. */
-  message: string;
+/** What a sink is asked to deliver. Deliberately carries no reminder content. */
+export type ReminderNotification = Readonly<{
+  deliveryId: string;
+  priority: ReminderPriority;
+  /** First sent more than the on-time limit after it fell due. */
+  late: boolean;
+  /** Not the first send of this delivery id (interrupted, transport or acknowledgement retry). */
+  repeat: boolean;
 }>;
 
 export type ReminderAlertSink = {
   readonly name: string;
-  deliver(alert: ReminderAlertMessage, signal: AbortSignal): Promise<void>;
+  deliver(notification: ReminderNotification, signal: AbortSignal): Promise<void>;
 };
+
+export type ReminderDeliveryLogEntry = Readonly<{
+  deliveryId: string;
+  reminderId: string;
+  kind: ReminderDeliveryEventKind;
+  detail?: string;
+}>;
 
 export type ReminderAlertRuntimeOptions = {
   listReminders: () => Promise<readonly Reminder[]>;
-  sinks: readonly ReminderAlertSink[];
-  timezone: string;
+  store: ReminderDeliveryStore;
+  sink: ReminderAlertSink;
   intervalMs?: number;
-  catchUpMs?: number;
+  policy?: ReminderDeliveryPolicy;
+  /** Names this worker in lease records. Defaults to a random id per process. */
+  workerId?: string;
   now?: () => number;
+  newDeliveryId?: () => string;
   onError?: (error: unknown) => void;
+  /** Every delivery event, for the service log. Ids and categories only. */
+  onEvent?: (entry: ReminderDeliveryLogEntry) => void;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 };
 
 export type ReminderAlertTickResult = Readonly<{
-  delivered: string[];
+  sent: string[];
   failed: string[];
+  expired: string[];
+  unconfirmed: string[];
+  /** Occurrences another worker holds or won the race for. */
+  skipped: string[];
 }>;
 
+type SendOutcome = "sent" | "failed" | "skipped";
+
 export class ReminderAlertRuntime {
-  private alerted = new Set<string>();
-  private attempts = new Map<string, number>();
-  /** Sinks (by position) that already took an alert being retried; a retry skips them. */
-  private sentTo = new Map<string, Set<number>>();
   private running = false;
   private timer: unknown;
   private ticking: Promise<ReminderAlertTickResult> | undefined;
   private abort = new AbortController();
+  private readonly policy: ReminderDeliveryPolicy;
+  private readonly workerId: string;
 
   constructor(private readonly options: ReminderAlertRuntimeOptions) {
-    if (options.sinks.length === 0) throw new Error("Reminder alerts need at least one sink.");
+    this.policy = options.policy ?? DEFAULT_REMINDER_DELIVERY_POLICY;
+    this.workerId = options.workerId ?? `worker-${randomUUID()}`;
   }
 
   private get intervalMs(): number {
     return this.options.intervalMs ?? DEFAULT_ALERT_INTERVAL_MS;
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
   }
 
   async start(): Promise<void> {
@@ -113,7 +150,7 @@ export class ReminderAlertRuntime {
     }, ms);
   }
 
-  /** One pass: read reminders, deliver what is newly due. Never overlaps itself. */
+  /** One pass over due reminders. Never overlaps itself within this worker. */
   tick(): Promise<ReminderAlertTickResult> {
     if (this.ticking) return this.ticking;
     this.ticking = this.runTick().finally(() => {
@@ -122,74 +159,299 @@ export class ReminderAlertRuntime {
     return this.ticking;
   }
 
-  private async runTick(): Promise<ReminderAlertTickResult> {
-    const reminders = await this.options.listReminders();
-    const now = (this.options.now ?? Date.now)();
-    this.alerted = retainLiveAlertKeys(this.alerted, reminders);
-    const retrying = retainLiveAlertKeys(new Set(this.attempts.keys()), reminders);
-    for (const key of [...this.attempts.keys()]) if (!retrying.has(key)) this.attempts.delete(key);
-    for (const key of [...this.sentTo.keys()]) if (!retrying.has(key)) this.sentTo.delete(key);
-    const due = selectDueReminderAlerts({
-      reminders,
-      now,
-      alerted: this.alerted,
-      catchUpMs: this.options.catchUpMs ?? DEFAULT_ALERT_CATCH_UP_MS,
+  private log(record: ReminderDeliveryRecord, kind: ReminderDeliveryEventKind, detail?: string) {
+    this.options.onEvent?.({
+      deliveryId: record.deliveryId,
+      reminderId: record.reminderId,
+      kind,
+      ...(detail === undefined ? {} : { detail }),
     });
-    const delivered: string[] = [];
-    const failed: string[] = [];
-    for (const { key, reminder } of due) {
+  }
+
+  private async runTick(): Promise<ReminderAlertTickResult> {
+    const { store } = this.options;
+    const reminders = await this.options.listReminders();
+    const now = this.now();
+    const trackingSince = (await store.getTrackingSince()) ?? (await store.initTrackingSince(now));
+    // Only a bounded window is read: anything older is past the stale limit
+    // and was expired or given up while it was still inside the window.
+    const windowStart = now - this.policy.staleAfterMs - RECORD_WINDOW_MARGIN_MS;
+    const records = await store.list({ dueAtOrAfter: windowStart });
+    const result = { sent: [], failed: [], expired: [], unconfirmed: [], skipped: [] } as {
+      [K in keyof ReminderAlertTickResult]: string[];
+    };
+
+    for (const reminder of dueServerReminders(reminders, now)) {
+      if (reminder.dueAt < windowStart) continue;
       if (this.abort.signal.aborted) break;
-      const message: ReminderAlertMessage = {
-        key,
-        reminderId: reminder.id,
-        title: reminder.title,
-        dueAt: reminder.dueAt,
-        message: formatReminderAlert(reminder, this.options.timezone),
-      };
-      let ok = true;
-      const sentTo = this.sentTo.get(key) ?? new Set<number>();
-      for (const [index, sink] of this.options.sinks.entries()) {
-        if (sentTo.has(index)) continue;
-        try {
-          await sink.deliver(message, this.abort.signal);
-          sentTo.add(index);
-        } catch (error: unknown) {
-          ok = false;
-          this.options.onError?.(error);
+      const record = findRecordFor(records, reminder.id, reminder.dueAt);
+      const decision = decideReminderDelivery(reminder, record, now, trackingSince, this.policy);
+      switch (decision.kind) {
+        case "none":
+          break;
+        case "expire": {
+          const expired = this.newRecord(reminder, now, "expired");
+          expired.events = withEvent([], { at: now, kind: "expired", detail: decision.reason });
+          if (await store.put(expired, 0)) {
+            this.log(expired, "expired", decision.reason);
+            result.expired.push(expired.deliveryId);
+          } else {
+            result.skipped.push(expired.deliveryId);
+          }
+          break;
+        }
+        case "give-up": {
+          const current = record as ReminderDeliveryRecord;
+          const next = this.transition(current, now, {
+            status: "failed",
+            event: { kind: "gave-up", detail: decision.reason },
+          });
+          if (await store.put(next, current.version)) {
+            this.log(next, "gave-up", decision.reason);
+            result.failed.push(next.deliveryId);
+          } else {
+            result.skipped.push(current.deliveryId);
+          }
+          break;
+        }
+        case "unconfirm": {
+          const current = record as ReminderDeliveryRecord;
+          const next = this.transition(current, now, {
+            ackState: "unconfirmed",
+            event: { kind: "unconfirmed" },
+          });
+          if (await store.put(next, current.version)) {
+            this.log(next, "unconfirmed");
+            result.unconfirmed.push(next.deliveryId);
+          } else {
+            result.skipped.push(current.deliveryId);
+          }
+          break;
+        }
+        case "send": {
+          const outcome = await this.send(reminder, record, decision.reason, now);
+          result[outcome.result].push(outcome.deliveryId);
+          break;
         }
       }
-      if (ok) {
-        this.alerted.add(key);
-        this.attempts.delete(key);
-        this.sentTo.delete(key);
-        delivered.push(key);
-        continue;
-      }
-      const tries = (this.attempts.get(key) ?? 0) + 1;
-      if (tries >= MAX_ALERT_ATTEMPTS) {
-        this.alerted.add(key);
-        this.attempts.delete(key);
-        this.sentTo.delete(key);
-      } else {
-        this.sentTo.set(key, sentTo);
-        this.attempts.set(key, tries);
-      }
-      failed.push(key);
     }
-    return { delivered, failed };
+    return result;
   }
+
+  private newRecord(
+    reminder: Reminder & { dueAt: number },
+    now: number,
+    status: ReminderDeliveryRecord["status"],
+  ): ReminderDeliveryRecord {
+    return {
+      deliveryId: (this.options.newDeliveryId ?? randomUUID)(),
+      reminderId: reminder.id,
+      dueAt: reminder.dueAt,
+      priority: reminderPriority(reminder),
+      status,
+      attempts: 0,
+      sends: 0,
+      ackRetries: 0,
+      late: false,
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+      events: [],
+    };
+  }
+
+  /** A copy with lease/retry/error bookkeeping cleared and the version bumped. */
+  private transition(
+    current: ReminderDeliveryRecord,
+    at: number,
+    change: Partial<ReminderDeliveryRecord> & {
+      event: { kind: ReminderDeliveryEventKind; detail?: string };
+    },
+  ): ReminderDeliveryRecord {
+    const { event, ...fields } = change;
+    const next: ReminderDeliveryRecord = { ...current, ...fields };
+    for (const key of ["leaseOwner", "leaseUntil", "nextAttemptAt", "sendReason"] as const) {
+      if (!(key in fields)) delete next[key];
+    }
+    next.updatedAt = at;
+    next.version = current.version + 1;
+    next.events = withEvent(current.events, { at, ...event });
+    return next;
+  }
+
+  private async send(
+    reminder: Reminder & { dueAt: number },
+    record: ReminderDeliveryRecord | undefined,
+    reason: ReminderSendReason,
+    now: number,
+  ): Promise<{ result: SendOutcome; deliveryId: string }> {
+    const { store, sink } = this.options;
+    const base = record ?? this.newRecord(reminder, now, "sending");
+    const claimed: ReminderDeliveryRecord = {
+      ...base,
+      status: "sending",
+      sendReason: reason,
+      attempts: base.attempts + 1,
+      leaseOwner: this.workerId,
+      leaseUntil: now + this.policy.leaseMs,
+      updatedAt: now,
+      version: (record?.version ?? 0) + 1,
+      events: withEvent(base.events, { at: now, kind: "claimed", detail: reason }),
+    };
+    delete claimed.nextAttemptAt;
+    if (!(await store.put(claimed, record?.version ?? 0))) {
+      return { result: "skipped", deliveryId: claimed.deliveryId };
+    }
+    this.log(claimed, "claimed", reason);
+
+    const lateIfSentNow = (at: number) =>
+      claimed.firstSentAt === undefined ? at - reminder.dueAt > this.policy.onTimeMs : claimed.late;
+    try {
+      await sink.deliver(
+        {
+          deliveryId: claimed.deliveryId,
+          priority: claimed.priority,
+          late: lateIfSentNow(this.now()),
+          repeat: reason !== "first",
+        },
+        this.abort.signal,
+      );
+    } catch (error: unknown) {
+      this.options.onError?.(error);
+      return this.recordFailure(claimed, reminder, reason, error);
+    }
+
+    const at = this.now();
+    const sent = this.transition(claimed, at, {
+      status: "sent",
+      sends: claimed.sends + 1,
+      firstSentAt: claimed.firstSentAt ?? at,
+      lastSentAt: at,
+      late: lateIfSentNow(at),
+      ackState: claimed.ackState === "acknowledged" ? "acknowledged" : "pending",
+      ackRetries: claimed.ackRetries + (reason === "ack-retry" ? 1 : 0),
+      event: { kind: "sent", detail: reason },
+    });
+    delete sent.lastError;
+    await this.complete(claimed, sent, "sent");
+    return { result: "sent", deliveryId: sent.deliveryId };
+  }
+
+  private async recordFailure(
+    claimed: ReminderDeliveryRecord,
+    reminder: Reminder & { dueAt: number },
+    reason: ReminderSendReason,
+    error: unknown,
+  ): Promise<{ result: SendOutcome; deliveryId: string }> {
+    const at = this.now();
+    const { errorClass, category } = classifyTransportError(error);
+    let next: ReminderDeliveryRecord;
+    if (reason === "ack-retry") {
+      // The reminder already reached the transport once; a failed nudge is
+      // logged and the next tick records the occurrence as unconfirmed.
+      next = this.transition(claimed, at, {
+        status: "sent",
+        ackState: claimed.ackState ?? "pending",
+        ackRetries: claimed.ackRetries + 1,
+        lastError: category,
+        event: { kind: "send-failed", detail: `ack-retry:${category}` },
+      });
+    } else if (
+      (errorClass === "permanent" && claimed.attempts >= this.policy.maxPermanentAttempts) ||
+      at - reminder.dueAt > this.policy.staleAfterMs
+    ) {
+      next = this.transition(claimed, at, {
+        status: "failed",
+        lastError: category,
+        event: { kind: "gave-up", detail: category },
+      });
+    } else {
+      next = this.transition(claimed, at, {
+        status: "retrying",
+        nextAttemptAt: at + transientRetryDelayMs(claimed.attempts, this.policy),
+        lastError: category,
+        event: { kind: "send-failed", detail: category },
+      });
+    }
+    await this.complete(claimed, next, next.status === "failed" ? "gave-up" : "send-failed");
+    return { result: "failed", deliveryId: next.deliveryId };
+  }
+
+  private async complete(
+    claimed: ReminderDeliveryRecord,
+    next: ReminderDeliveryRecord,
+    kind: ReminderDeliveryEventKind,
+  ): Promise<void> {
+    if (await this.options.store.put(next, claimed.version)) {
+      this.log(next, kind, next.events.at(-1)?.detail);
+      return;
+    }
+    // Another worker took the occurrence over after our lease ran out. Our send
+    // may have gone; theirs will be logged as an interrupted resend.
+    this.log(claimed, "completion-conflict");
+  }
+}
+
+/**
+ * Record Benny's OK for a delivery. Idempotent; an OK that arrives after the
+ * occurrence was marked unconfirmed still counts. Returns null for an unknown id.
+ */
+export async function acknowledgeReminderDelivery(
+  store: ReminderDeliveryStore,
+  deliveryId: string,
+  now: number = Date.now(),
+): Promise<ReminderDeliveryRecord | null> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = await store.getByDeliveryId(deliveryId);
+    if (!current) return null;
+    if (current.ackState === "acknowledged") return current;
+    const next: ReminderDeliveryRecord = {
+      ...current,
+      ackState: "acknowledged",
+      acknowledgedAt: now,
+      updatedAt: now,
+      version: current.version + 1,
+      events: withEvent(current.events, { at: now, kind: "acknowledged" }),
+    };
+    if (await store.put(next, current.version)) return next;
+  }
+  throw new Error("Reminder acknowledgement kept conflicting with delivery updates.");
 }
 
 export type NtfySinkConfig = Readonly<{
   url: string;
   token?: string;
+  /**
+   * Tailnet HTTPS origin of this Jarvis (e.g. https://host.tailnet.ts.net).
+   * When set, each notification gets an OK button that POSTs the delivery id
+   * back over Tailscale. No credential ever travels in the notification.
+   */
+  ackBaseUrl?: string;
 }>;
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Pick<Response, "ok" | "status">>;
 
+/** Fixed, content-free notification text. */
+export function genericReminderText(notification: ReminderNotification): string {
+  const ref = notification.deliveryId.slice(0, 8);
+  const lead = notification.late ? "You have a late reminder." : "You have a reminder.";
+  const repeat = notification.repeat ? " (repeat)" : "";
+  return `${lead}${repeat} Ref ${ref}.`;
+}
+
+export function reminderAckUrl(ackBaseUrl: string, deliveryId: string): string {
+  return `${ackBaseUrl.replace(/\/+$/, "")}/api/v1/reminder-deliveries/${encodeURIComponent(deliveryId)}/acknowledge`;
+}
+
+function isTransientStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
 /**
- * ntfy (https://ntfy.sh, or a self-hosted server): one POST per alert. The
- * reminder title travels in the body; headers stay ASCII-only.
+ * ntfy (https://ntfy.sh, or a self-hosted server): one POST per send. Body,
+ * title and tags are generic; nothing about the reminder leaves this machine
+ * except an opaque delivery id. The ntfy token authenticates to ntfy only and
+ * is never placed in the notification or its actions.
  */
 export function createNtfySink(
   config: NtfySinkConfig,
@@ -197,22 +459,38 @@ export function createNtfySink(
 ): ReminderAlertSink {
   return {
     name: "ntfy",
-    async deliver(alert, signal) {
+    async deliver(notification, signal) {
       const headers: Record<string, string> = {
         "content-type": "text/plain; charset=utf-8",
-        title: "Jarvis reminder",
-        priority: "high",
-        tags: "alarm_clock",
+        title: "Reminder",
+        priority: notification.priority === "important" ? "high" : "default",
       };
+      if (config.ackBaseUrl) {
+        headers.actions = `http, OK, ${reminderAckUrl(config.ackBaseUrl, notification.deliveryId)}, method=POST, clear=true`;
+      }
       if (config.token) headers.authorization = `Bearer ${config.token}`;
-      const response = await fetchImpl(config.url, {
-        method: "POST",
-        headers,
-        body: alert.message,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(DELIVERY_TIMEOUT_MS)]),
-      });
+      let response: Pick<Response, "ok" | "status">;
+      try {
+        response = await fetchImpl(config.url, {
+          method: "POST",
+          headers,
+          body: genericReminderText(notification),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(DELIVERY_TIMEOUT_MS)]),
+        });
+      } catch (error: unknown) {
+        const { category } = classifyTransportError(error);
+        throw new ReminderTransportError(
+          "Reminder push could not reach ntfy.",
+          "transient",
+          category,
+        );
+      }
       if (!response.ok) {
-        throw new Error(`Reminder alert push failed with HTTP ${response.status}.`);
+        throw new ReminderTransportError(
+          `Reminder push failed with HTTP ${response.status}.`,
+          isTransientStatus(response.status) ? "transient" : "permanent",
+          `http-${response.status}`,
+        );
       }
     },
   };
@@ -256,6 +534,36 @@ function parseNtfyUrl(raw: string): string {
   return url.toString();
 }
 
+/**
+ * The OK button's target: this Jarvis's tailnet origin. https only (http only
+ * on this machine), no user name, password, path, query or fragment, so no
+ * credential can ride along in a notification action.
+ */
+function parseAckBaseUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(
+      "JARVIS_REMINDER_ACK_BASE_URL must be a full origin such as https://<host>.<tailnet>.ts.net.",
+    );
+  }
+  if (url.username || url.password) {
+    throw new Error("JARVIS_REMINDER_ACK_BASE_URL must not carry a user name or password.");
+  }
+  const secure = url.protocol === "https:";
+  const loopback = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  if (!secure && !loopback) {
+    throw new Error("JARVIS_REMINDER_ACK_BASE_URL must use https (http only on this machine).");
+  }
+  if (url.pathname !== "/" || url.search || url.hash) {
+    throw new Error(
+      "JARVIS_REMINDER_ACK_BASE_URL must be an origin with no path, query or fragment.",
+    );
+  }
+  return url.origin;
+}
+
 function parseInterval(raw: string | undefined): number {
   const text = raw?.trim();
   if (!text) return DEFAULT_ALERT_INTERVAL_MS;
@@ -275,9 +583,14 @@ export function resolveReminderAlertConfig(
   const rawUrl = environment.JARVIS_REMINDER_ALERT_NTFY_URL?.trim();
   if (!rawUrl) return { enabled: false };
   const token = environment.JARVIS_REMINDER_ALERT_NTFY_TOKEN?.trim();
+  const rawAck = environment.JARVIS_REMINDER_ACK_BASE_URL?.trim();
   return {
     enabled: true,
-    ntfy: { url: parseNtfyUrl(rawUrl), ...(token ? { token } : {}) },
+    ntfy: {
+      url: parseNtfyUrl(rawUrl),
+      ...(token ? { token } : {}),
+      ...(rawAck ? { ackBaseUrl: parseAckBaseUrl(rawAck) } : {}),
+    },
     intervalMs: parseInterval(environment.JARVIS_REMINDER_ALERT_INTERVAL_MS),
   };
 }

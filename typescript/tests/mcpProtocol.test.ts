@@ -168,6 +168,8 @@ function mockFetch(): typeof fetch {
             title: "Review preview verdict",
             dueRaw: "Friday 9am",
             createdAt: 1,
+            priority: "important",
+            deliveryMechanism: "server",
           },
         ],
         count: 1,
@@ -189,6 +191,7 @@ function mockFetch(): typeof fetch {
 describe("Jarvis MCP preview protocol", () => {
   it("initialises, lists tools, calls the dashboard and serves the widget resource", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {
@@ -238,6 +241,8 @@ describe("Jarvis MCP preview protocol", () => {
             title: "Review preview verdict",
             dueRaw: "Friday 9am",
             createdAt: 1,
+            priority: "important",
+            deliveryMechanism: "server",
           },
         ],
         brief: BRIEF,
@@ -282,6 +287,7 @@ describe("Jarvis MCP preview protocol", () => {
       });
     }) as typeof fetch;
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {

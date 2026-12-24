@@ -55,6 +55,7 @@ it("registers one read-only situation tool and returns the existing sourced snap
     }),
   });
   const config: JarvisMcpConfig = {
+    inboundAuth: { kind: "none" },
     host: "127.0.0.1",
     port: 8787,
     api: { baseUrl: new URL("http://127.0.0.1:3000/"), serviceToken: TOKEN },

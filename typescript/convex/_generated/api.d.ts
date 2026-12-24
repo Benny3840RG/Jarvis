@@ -52,6 +52,8 @@ import type * as quotePdfArtifacts from "../quotePdfArtifacts.js";
 import type * as quoteValidators from "../quoteValidators.js";
 import type * as quotes from "../quotes.js";
 import type * as reasoningJournal from "../reasoningJournal.js";
+import type * as reminderDeliveries from "../reminderDeliveries.js";
+import type * as reminderDeliveryValidators from "../reminderDeliveryValidators.js";
 import type * as reminders from "../reminders.js";
 import type * as runtimeEventValidators from "../runtimeEventValidators.js";
 import type * as runtimeEvents from "../runtimeEvents.js";
@@ -117,6 +119,8 @@ declare const fullApi: ApiFromModules<{
   quoteValidators: typeof quoteValidators;
   quotes: typeof quotes;
   reasoningJournal: typeof reasoningJournal;
+  reminderDeliveries: typeof reminderDeliveries;
+  reminderDeliveryValidators: typeof reminderDeliveryValidators;
   reminders: typeof reminders;
   runtimeEventValidators: typeof runtimeEventValidators;
   runtimeEvents: typeof runtimeEvents;

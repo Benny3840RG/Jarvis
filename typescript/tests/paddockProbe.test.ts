@@ -132,6 +132,7 @@ function mockFetch(status: SystemStatus = STATUS): typeof fetch {
 describe("Jarvis paddock readiness probe", () => {
   it("accepts a live-shaped MCP preview end to end without a live deployment", async () => {
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: {
@@ -170,6 +171,7 @@ describe("Jarvis paddock readiness probe", () => {
       provider: { ...STATUS.provider, deploymentVersion: "dev:someone-elses-ram" },
     };
     const config: JarvisMcpConfig = {
+      inboundAuth: { kind: "none" },
       host: "127.0.0.1",
       port: await freePort(),
       api: { baseUrl: new URL("http://127.0.0.1:3000/"), serviceToken: "paddock-probe-token" },
