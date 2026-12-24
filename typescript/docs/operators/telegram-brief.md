@@ -4,9 +4,10 @@
 API (`GET /api/v1/brief`) and sends it as one plain-text message to your
 Telegram chat. It is the first slice of the Telegram channel (#966).
 
-**Read-only.** It changes nothing in Jarvis. To ask NOLAN questions by text,
-see [Ask NOLAN by text](#ask-nolan-by-text) below (#968). Making changes from
-Telegram is a later slice.
+**Read-only.** The brief changes nothing in Jarvis. To ask NOLAN questions by
+text, see [Ask NOLAN by text](#ask-nolan-by-text) below (#968). To stage a task
+or reminder for your approval, see
+[Stage a change for approval](#stage-a-change-for-approval).
 
 ## What you get
 
@@ -110,11 +111,44 @@ It uses the same two variables as the brief, and Jarvis HTTP must be running.
 | ----------------------------------- | -------------------------------------------------------------------------- |
 | `brief`, `today`, `what's on today` | the daily brief, as above                                                  |
 | `tomorrow`, `what's on tomorrow`    | jobs booked for tomorrow (not done) and reminders due tomorrow, with times |
+| `add task …`, `remind me to …`      | a proposal staged for your approval (see below)                            |
 | anything else, including `/start`   | a short list of what it can answer                                         |
 
-It is read-only. No message can change anything in Jarvis, and no AI model reads
-your messages: a fixed set of words decides the answer. If Jarvis is down, the
-reply is `I can't reach Jarvis right now. Try again shortly.`
+No AI model reads your messages: a fixed set of words decides the answer. If
+Jarvis is down, the reply is `I can't reach Jarvis right now. Try again shortly.`
+
+### Stage a change for approval
+
+Two kinds of message stage a change. Neither changes anything until you approve
+it on the Approvals page (`/settings/approvals` on Jarvis HTTP) with your
+separate approval token. Telegram has no way to approve, so one message can
+never both propose and approve a change.
+
+| You send                             | Staged as                                                     |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `add task Sharpen chainsaw`          | add task "Sharpen chainsaw", category personal                |
+| `remind me to call Sam tomorrow 9am` | reminder "call Sam", due tomorrow 9am                         |
+| `remind me to order bar oil`         | reminder "order bar oil" with no due time (the reply says so) |
+
+- **Times it reads.** A day and a time at the end, such as `tomorrow 9am`,
+  `today 3pm`, `monday 2:30pm`, or a date like `20/12/2026 9am`. An `at` before
+  the time is fine. Words on their own (`friday`, `tonight`, `in 2 hours`) are
+  not read as a time, so they stay in the reminder's title and it has no due time.
+- **The time is fixed when it is staged.** `tomorrow 9am` means the day after
+  you sent it, in `JARVIS_TIMEZONE`, even if you approve it later. Your wording
+  is kept beside it.
+- **Where it shows up.** On the capture project, `nolan-voice` (or
+  `JARVIS_VOICE_PROJECT_KEY`), the same project voice uses. If that project is
+  not commissioned yet, the reply is `Not staged: Jarvis isn't set up to take
+proposals yet.` Run `npm run commission:voice-project` once.
+- **No duplicates.** Each proposal is tied to your chat and the message id. If
+  Telegram delivers the same message again, the reply is `Already staged for
+your approval` and nothing new is staged.
+- **Limits.** Titles up to 200 characters. Only tasks and reminders. Anything
+  else, including "approve", gets the help list.
+
+It goes through `POST /api/v1/capture/proposals` with the service token. The
+proposal is a T1, non-destructive tool action, proposed by `user`.
 
 **Who gets an answer.** Only text messages in your private chat with the bot,
 from the chat id in `JARVIS_TELEGRAM_OWNER_CHAT_ID`. Anyone else who finds the
