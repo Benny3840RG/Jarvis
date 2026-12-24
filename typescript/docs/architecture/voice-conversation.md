@@ -33,6 +33,12 @@ What still holds, in code:
   query or web search, so a web page cannot talk the model into a change.
 - Queries stay limited to the active profile's read-only catalogue.
 - A reply over the limit ends at its last whole sentence (`speechDecision`).
+- Speech starts before the reply is complete. When the page accepts
+  `application/x-ndjson`, `ReplySpeaker` releases whole sentences as `{ say }`
+  lines, then the usual response as `{ result }`. A sentence goes out only once
+  the model has written past it, so a lone line before a tool call is not
+  spoken. Something already spoken cannot be recalled: if the turn then fails,
+  the page shows the failure notice after the part that was heard.
 
 What rests on instructions and the model, not code: that its wording matches the
 query answers, that it never claims an action happened, and that it keeps client

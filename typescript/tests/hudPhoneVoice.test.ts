@@ -96,7 +96,7 @@ describe("NOLAN's voice on an iPhone", () => {
   it("falls back to the browser voice for one reply only when playback is refused", () => {
     assert.match(
       html,
-      /error\.name === "NotAllowedError"\) \{ nolanPlayerUnlocked = false; if \(generation === speechGeneration\) browserSpeak\(text, generation\); \}/,
+      /error\.name === "NotAllowedError"\) \{ nolanPlayerUnlocked = false; useBrowser\(part\); \}\s+else fallBack\(part\);/,
     );
   });
 });

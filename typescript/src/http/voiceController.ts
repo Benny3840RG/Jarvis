@@ -1,3 +1,5 @@
+import { PassThrough } from "node:stream";
+
 import {
   Body,
   Controller,
@@ -12,6 +14,8 @@ import {
   Req,
   Res,
   type OnModuleDestroy,
+  Logger,
+  StreamableFile,
 } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -91,9 +95,18 @@ function ownerClock(): { now: number; timezone: string } | undefined {
   }
 }
 
+/** One JSON object per line: any number of `{ say }`, then `{ result }` with the usual response. */
+const SPOKEN_STREAM_TYPE = "application/x-ndjson";
+
+function acceptsSpokenStream(request: FastifyRequest): boolean {
+  return request.headers.accept?.includes(SPOKEN_STREAM_TYPE) === true;
+}
+
 @Controller("api/v1/voice")
 @LocalLoopbackRoute()
 export class VoiceController implements OnModuleDestroy {
+  private readonly logger = new Logger(VoiceController.name);
+
   constructor(
     @Inject(HTTP_VOICE_REGISTRY) private readonly registry: VoiceSessionRegistry,
     @Optional()
@@ -214,65 +227,25 @@ export class VoiceController implements OnModuleDestroy {
       !session.pending() &&
       !session.hasPendingClarification()
     ) {
-      const abort = new AbortController();
-      const onClose = () => abort.abort();
-      reply.raw.once("close", onClose);
-      request.raw.once("aborted", onClose);
-      try {
-        const outcome = await this.conversation.respond({
-          session,
-          transcript: prepared.transcript,
-          signal: abort.signal,
-          // Re-checked before every query, extra model call and the reply: a confirmation or
-          // clarification armed by a concurrent utterance ends this conversation turn.
-          live: () =>
-            this.registry.get(sessionId) === session &&
-            session.pending() === undefined &&
-            !session.hasPendingClarification(),
-        });
-        if (outcome.status === "proposed") {
-          // NOLAN understood a free-form request as one change. Its canonical
-          // sentence goes through the ordinary dictation path, so every guard,
-          // record lookup and the read-back apply. Low-risk adds and tick-offs
-          // then save at once (below); anything else is staged only on
-          // "Nolan confirm". A sentence the grammar refuses is reported as not
-          // understood, never guessed.
-          const proposed = await dispatchConversationProposal(session, outcome.utterance);
-          if (!proposed) {
-            return {
-              dispatch: {
-                decision: "conversation-unavailable" as const,
-                conversationReason: "ungrounded" as const,
-              },
-              pending: session.pending() ?? null,
-            };
-          }
-          // A low-risk add or tick-off saves at once with "Nolan undo", exactly
-          // like dictating the same sentence (owner decision, 24 Nov 2026).
-          const direct = await this.trySaveDirect(
-            session,
-            sessionId,
-            proposed,
-            prepared.wakeAuthorized,
-            parsed.projectId,
+      const turn = { session, sessionId, prepared, projectId: parsed.projectId, request, reply };
+      if (!acceptsSpokenStream(request)) return this.converse(this.conversation, turn);
+      const lines = new PassThrough();
+      // The page may leave mid-answer; the turn is aborted by the closed connection.
+      lines.on("error", () => {});
+      const write = (line: object) => {
+        if (!lines.destroyed) lines.write(`${JSON.stringify(line)}\n`);
+      };
+      void this.converse(this.conversation, { ...turn, onSay: (say) => write({ say }) })
+        .then((result) => write({ result }))
+        .catch((error: unknown) => {
+          // No result line: the page reports the voice service as unavailable.
+          this.logger.error(
+            `Streamed voice turn failed: ${error instanceof Error ? error.name : "unknown error"}`,
           );
-          if (direct) return direct;
-          return { dispatch: proposed, pending: session.pending() ?? null };
-        }
-        return {
-          dispatch:
-            outcome.status === "answered"
-              ? { decision: "conversation" as const, reply: outcome.reply }
-              : {
-                  decision: "conversation-unavailable" as const,
-                  conversationReason: outcome.reason,
-                },
-          pending: session.pending() ?? null,
-        };
-      } finally {
-        reply.raw.off("close", onClose);
-        request.raw.off("aborted", onClose);
-      }
+        })
+        .finally(() => lines.end());
+      reply.header("Cache-Control", "no-store");
+      return new StreamableFile(lines, { type: SPOKEN_STREAM_TYPE });
     }
     const direct = await this.trySaveDirect(
       session,
@@ -314,6 +287,82 @@ export class VoiceController implements OnModuleDestroy {
       dispatch: { ...dispatch, reason: staged.reason },
       pending: session.pending() ?? null,
     };
+  }
+
+  /** One conversational turn: a spoken answer, or a proposed change on its usual guarded path. */
+  private async converse(
+    conversation: VoiceConversationService,
+    turn: {
+      session: NonNullable<ReturnType<VoiceSessionRegistry["get"]>>;
+      sessionId: string;
+      prepared: ReturnType<typeof voiceUtteranceForSession>;
+      projectId: string | undefined;
+      request: FastifyRequest;
+      reply: FastifyReply;
+      onSay?: (text: string) => void;
+    },
+  ) {
+    const { session, sessionId, prepared, request, reply } = turn;
+    const abort = new AbortController();
+    const onClose = () => abort.abort();
+    reply.raw.once("close", onClose);
+    request.raw.once("aborted", onClose);
+    try {
+      const outcome = await conversation.respond({
+        session,
+        transcript: prepared.transcript,
+        signal: abort.signal,
+        ...(turn.onSay ? { onSay: turn.onSay } : {}),
+        // Re-checked before every query, extra model call and the reply: a confirmation or
+        // clarification armed by a concurrent utterance ends this conversation turn.
+        live: () =>
+          this.registry.get(sessionId) === session &&
+          session.pending() === undefined &&
+          !session.hasPendingClarification(),
+      });
+      if (outcome.status === "proposed") {
+        // NOLAN understood a free-form request as one change. Its canonical
+        // sentence goes through the ordinary dictation path, so every guard,
+        // record lookup and the read-back apply. Low-risk adds and tick-offs
+        // then save at once (below); anything else is staged only on
+        // "Nolan confirm". A sentence the grammar refuses is reported as not
+        // understood, never guessed.
+        const proposed = await dispatchConversationProposal(session, outcome.utterance);
+        if (!proposed) {
+          return {
+            dispatch: {
+              decision: "conversation-unavailable" as const,
+              conversationReason: "ungrounded" as const,
+            },
+            pending: session.pending() ?? null,
+          };
+        }
+        // A low-risk add or tick-off saves at once with "Nolan undo", exactly
+        // like dictating the same sentence (owner decision, 24 Nov 2026).
+        const direct = await this.trySaveDirect(
+          session,
+          sessionId,
+          proposed,
+          prepared.wakeAuthorized,
+          turn.projectId,
+        );
+        if (direct) return direct;
+        return { dispatch: proposed, pending: session.pending() ?? null };
+      }
+      return {
+        dispatch:
+          outcome.status === "answered"
+            ? { decision: "conversation" as const, reply: outcome.reply }
+            : {
+                decision: "conversation-unavailable" as const,
+                conversationReason: outcome.reason,
+              },
+        pending: session.pending() ?? null,
+      };
+    } finally {
+      reply.raw.off("close", onClose);
+      request.raw.off("aborted", onClose);
+    }
   }
 
   /**

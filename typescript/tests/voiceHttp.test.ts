@@ -154,6 +154,47 @@ describe("voice HTTP boundary", () => {
     assert.deepEqual(calls, ["tell me a joke"]);
   });
 
+  it("streams a conversation in speakable pieces only to a client that asks for it", async () => {
+    const reply = "Gum trees drop limbs to save water. It happens on hot, still days.";
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ onText }) => {
+        onText?.(reply);
+        return { status: "answered", reply };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const sessionId = await openSession(app, "client");
+    const ask = (transcript: string, accept: string) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/voice/sessions/${sessionId}/utterances`,
+        headers: { ...AUTH, accept },
+        payload: { transcript, isFinal: true },
+      });
+    const streamed = await ask("Nolan tell me a joke", "application/x-ndjson, application/json");
+    assert.equal(streamed.statusCode, 200);
+    assert.match(String(streamed.headers["content-type"]), /application\/x-ndjson/);
+    assert.deepEqual(
+      streamed.body
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+      [
+        { say: "Gum trees drop limbs to save water." },
+        { say: "It happens on hot, still days." },
+        { result: { dispatch: { decision: "conversation", reply }, pending: null } },
+      ],
+    );
+    const plain = await ask("Nolan tell me a joke", "application/json");
+    assert.deepEqual(plain.json(), {
+      dispatch: { decision: "conversation", reply },
+      pending: null,
+    });
+    // Fixed commands are unchanged, whatever the client accepts.
+    const command = await ask("Nolan any unpaid invoices", "application/x-ndjson");
+    assert.equal(command.json().dispatch.decision, "answered");
+  });
+
   it("never hands a refused dictation to conversation, but still converses otherwise", async () => {
     const calls: string[] = [];
     const reasoner: VoiceConversationReasoner = {

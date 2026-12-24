@@ -3,6 +3,7 @@ import type {
   BetaContentBlockParam,
   BetaMessage,
   BetaMessageParam,
+  BetaRawMessageStreamEvent,
   BetaToolResultBlockParam,
   MessageCreateParamsNonStreaming,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
@@ -35,6 +36,32 @@ export interface AnthropicVoiceMessages {
     params: MessageCreateParamsNonStreaming,
     options?: { timeout?: number; signal?: AbortSignal; maxRetries?: number },
   ): Promise<Pick<BetaMessage, "stop_reason" | "content">>;
+  /** Used when the caller wants the reply as it is written. */
+  stream?(
+    params: MessageCreateParamsNonStreaming,
+    options?: { timeout?: number; signal?: AbortSignal; maxRetries?: number },
+  ): AsyncIterable<BetaRawMessageStreamEvent> & {
+    finalMessage(): Promise<Pick<BetaMessage, "stop_reason" | "content">>;
+  };
+}
+
+/** Report the reply text as it grows, restarting after each tool block exactly like finalText. */
+async function readStream(
+  stream: ReturnType<NonNullable<AnthropicVoiceMessages["stream"]>>,
+  input: ConversationReasonerInput,
+): Promise<Pick<BetaMessage, "stop_reason" | "content">> {
+  let text = "";
+  for await (const event of stream) {
+    if (event.type === "content_block_start") {
+      const { type } = event.content_block;
+      if (type === "server_tool_use") input.onSearch?.();
+      if (type === "server_tool_use" || type.endsWith("_tool_result")) text = "";
+    } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      text += event.delta.text;
+      input.onText?.(text);
+    }
+  }
+  return stream.finalMessage();
 }
 
 /** At most this many model calls, and this many read-only lookups, for one spoken question. */
@@ -77,6 +104,14 @@ function spokenNow(clock: ConversationReasonerInput["clock"]): string {
 export function voiceConversationSystemPrompt(
   input: ConversationReasonerInput,
   options: { webSearch?: boolean } = {},
+): string {
+  return standingPrompt(input, options) + spokenNow(input.clock);
+}
+
+/** Everything that stays the same from one question to the next, so it can be cached. */
+function standingPrompt(
+  input: ConversationReasonerInput,
+  options: { webSearch?: boolean },
 ): string {
   const catalog = input.catalog
     .map((command) => `${command.id}: ${command.phrases.join(" / ")} — ${command.summary}`)
@@ -125,8 +160,7 @@ export function voiceConversationSystemPrompt(
     "and symbols as words. Match the length to the question: a sentence or two for something " +
     "simple, up to about 120 words when it deserves detail, and never more than that. " +
     "Safety and governance outrank tone.\n\n" +
-    `Active profile: ${input.profile}. Catalogue phrases:\n${catalog}` +
-    spokenNow(input.clock)
+    `Active profile: ${input.profile}. Catalogue phrases:\n${catalog}`
   );
 }
 
@@ -212,29 +246,49 @@ export function createAnthropicVoiceReasoner(
       ];
       let toolCalls = 0;
       let searched = false;
+      let deadline: AbortSignal | undefined;
       for (let turn = 0; turn < MAX_TURNS; turn += 1) {
         if (turn > 0 && !input.reserveNextCall()) {
           return { status: "unavailable", reason: "rate-limited" };
         }
         try {
-          const response = await client.parse(
-            {
-              model: config.model,
-              max_tokens: 8000,
-              output_config: { effort: "low" },
-              system: voiceConversationSystemPrompt(input, { webSearch: true }),
-              messages,
-              tools: [...voiceConversationTools(input), WEB_SEARCH_TOOL],
-              tool_choice: { type: "auto" },
-              betas: ["server-side-fallback-2026-07-01"],
-              fallbacks: "default",
-            },
-            {
-              timeout: config.timeoutMs,
-              ...(input.signal ? { signal: input.signal } : {}),
-              maxRetries: 0,
-            },
-          );
+          const now = spokenNow(input.clock).trim();
+          const params: MessageCreateParamsNonStreaming = {
+            model: config.model,
+            max_tokens: 8000,
+            output_config: { effort: "low" },
+            // The clock changes every minute, so it sits after the cached part.
+            system: [
+              {
+                type: "text",
+                text: standingPrompt(input, { webSearch: true }),
+                cache_control: { type: "ephemeral" },
+              },
+              ...(now ? [{ type: "text" as const, text: now }] : []),
+            ],
+            messages,
+            tools: [...voiceConversationTools(input), WEB_SEARCH_TOOL],
+            tool_choice: { type: "auto" },
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+          };
+          // A stream's own timeout only covers connecting, so the deadline is a signal as well.
+          deadline = AbortSignal.timeout(config.timeoutMs);
+          const response =
+            input.onText && client.stream
+              ? await readStream(
+                  client.stream(params, {
+                    timeout: config.timeoutMs,
+                    signal: input.signal ? AbortSignal.any([input.signal, deadline]) : deadline,
+                    maxRetries: 0,
+                  }),
+                  input,
+                )
+              : await client.parse(params, {
+                  timeout: config.timeoutMs,
+                  ...(input.signal ? { signal: input.signal } : {}),
+                  maxRetries: 0,
+                });
           // Never inspect content until the termination class has been accepted.
           if (response.stop_reason === "refusal")
             return { status: "unavailable", reason: "refused" };
@@ -310,6 +364,8 @@ export function createAnthropicVoiceReasoner(
           if (error instanceof Anthropic.RateLimitError)
             return { status: "unavailable", reason: "rate-limited" };
           if (error instanceof Anthropic.APIConnectionTimeoutError)
+            return { status: "unavailable", reason: "timeout" };
+          if (deadline?.aborted && !input.signal?.aborted)
             return { status: "unavailable", reason: "timeout" };
           if (error instanceof Anthropic.APIUserAbortError)
             return { status: "unavailable", reason: "unavailable" };
