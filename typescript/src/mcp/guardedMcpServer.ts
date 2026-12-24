@@ -1,14 +1,15 @@
 /**
  * Binds an McpCapabilityGuard to an McpServer so a tool outside the session's
- * grant is refused at call time (roadmap PR E — enforce AUTH-INV-03's
+ * grant is never registered (roadmap PR E — enforce AUTH-INV-03's
  * per-session capability guard).
  *
  * The guard is bound by wrapping the server's own `registerTool`, which every
  * tool registration funnels through (`registerAppTool` from `ext-apps` and any
  * direct call alike), so a single wrap covers the whole tool surface with no
- * per-tool edits. Each registered handler is wrapped to consult the guard
- * first: a denied call returns an `isError` result and never runs the real
- * handler, so it never reaches the operator API.
+ * per-tool edits. A tool outside the grant is not registered at all, so a
+ * client never sees it in tools/list. Each registered handler is still wrapped
+ * to consult the guard first (defence in depth): a denied call returns an
+ * `isError` result and never runs the real handler.
  *
  * The guard is fed a resolved grant set by the caller (see
  * `resolveMcpCapabilityGrant`); this module does no config lookup, which keeps
@@ -52,6 +53,9 @@ function guardToolCallback<Cb extends (...args: never[]) => unknown>(
 export function bindCapabilityGuard(server: McpServer, guard: McpCapabilityGuard): void {
   const original = server.registerTool.bind(server) as RegisterTool;
   const guarded = ((name: string, ...rest: unknown[]): unknown => {
+    // A tool outside the grant is never registered, so it is absent from
+    // tools/list and the SDK refuses a call to it as an unknown tool.
+    if (!guard.allows(name)) return undefined;
     // registerTool is `(name, config, callback)`. Guard the callback (the last
     // argument) and pass the rest through untouched.
     const callback = rest[rest.length - 1] as (...args: never[]) => unknown;

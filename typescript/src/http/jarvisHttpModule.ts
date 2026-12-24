@@ -78,6 +78,7 @@ import { HealthController, OperatorSystemController } from "./systemControllers.
 import { SystemStatusService } from "./systemStatusService.js";
 import { TaskController } from "./taskController.js";
 import { ToolActionController } from "./toolActionController.js";
+import { CaptureProposalController } from "./captureProposalController.js";
 import { TotalityController } from "./totalityController.js";
 import { VoiceController } from "./voiceController.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
@@ -204,6 +205,7 @@ export class JarvisHttpModule {
         ReminderController,
         ReminderDeliveryController,
         ToolActionController,
+        CaptureProposalController,
         BusinessSettingsController,
         EnquiryController,
         InvoiceController,

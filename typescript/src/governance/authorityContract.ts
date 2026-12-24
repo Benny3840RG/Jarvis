@@ -164,7 +164,12 @@ export const AUTHORITY_INVARIANTS: readonly AuthorityInvariant[] = [
       {
         suite: "check",
         file: "tests/mcpCapabilityEnforcement.test.ts",
-        test: "refuses an ungranted tool's call and never runs its handler; allows a granted one",
+        test: "never registers an ungranted tool, so its handler cannot run; registers a granted one",
+      },
+      {
+        suite: "check",
+        file: "tests/mcpCapabilityEnforcement.test.ts",
+        test: "still refuses at call time if a registered handler is somehow outside the grant",
       },
     ],
   },

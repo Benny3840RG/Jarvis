@@ -2,7 +2,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { operatorLocalDate, type DailyBrief } from "../../briefs/brief.js";
 import { resolveJarvisApiConfig } from "../../mcp/config.js";
-import { JarvisApiClient } from "../../mcp/jarvisApiClient.js";
+import { JarvisApiClient, JarvisApiError } from "../../mcp/jarvisApiClient.js";
+import { parseReminderDue } from "../../reminders/due.js";
 import { formatBriefForTelegram } from "./telegramBriefMessage.js";
 import {
   TelegramApiError,
@@ -30,17 +31,100 @@ export const TELEGRAM_HELP_REPLY = [
   "• brief: today's brief",
   "• tomorrow: jobs and reminders for tomorrow",
   "",
-  "Changes can't be made from Telegram yet.",
+  "NOLAN can stage, for your approval:",
+  "• add task <what>",
+  "• remind me to <what> <day> <time>, e.g. tomorrow 9am",
+  "",
+  "Approve on the Approvals page. Telegram never approves anything.",
 ].join("\n");
 
-/** The read-only Jarvis calls the listener uses. `JarvisApiClient` satisfies it. */
+export const TELEGRAM_NOT_READY_REPLY =
+  "Not staged: Jarvis isn't set up to take proposals yet. Check the Approvals setup.";
+export const TELEGRAM_CONFLICT_REPLY =
+  "Not staged: this message already staged something different.";
+export const TELEGRAM_NO_MESSAGE_ID_REPLY =
+  "Not staged: Telegram gave this message no id, so it can't be tracked. Send it again.";
+export const TELEGRAM_TOO_LONG_REPLY = "Not staged: keep it under 200 characters.";
+const CAPTURE_TITLE_LIMIT = 200;
+
+/** What the listener sends to stage one change. Never message text beyond the title and due words. */
+export type TelegramCaptureRequest =
+  | { channel: "telegram"; messageRef: string; kind: "task"; title: string }
+  | { channel: "telegram"; messageRef: string; kind: "reminder"; title: string; dueRaw?: string };
+
+/** The Jarvis calls the listener uses. `JarvisApiClient` satisfies it. */
 export interface TelegramJarvisReader {
   getDailyBrief(): Promise<DailyBrief>;
   listProjects(): Promise<Array<{ title: string; status: string; scheduledFor?: string }>>;
   listReminders(): Promise<Array<{ title: string; dueAt?: number }>>;
+  /** Stage only. There is no approve call on this interface. */
+  stageCaptureProposal?(
+    body: TelegramCaptureRequest,
+  ): Promise<{ toolActionId: string; projectId: string; state: string; replayed: boolean }>;
 }
 
 export type TelegramIntent = "brief" | "tomorrow" | "help";
+
+export type TelegramCommand =
+  | { kind: "read"; intent: "brief" | "tomorrow" }
+  | { kind: "help" }
+  | { kind: "too-long" }
+  | { kind: "task"; title: string }
+  | { kind: "reminder"; title: string; dueRaw?: string };
+
+const TASK_PATTERN = /^add (?:a )?task[\s:,-]+(.+)$/is;
+const REMINDER_PATTERN = /^remind me(?: to)?[\s:,-]+(.+)$/is;
+
+/**
+ * Find the longest tail of the words that the reminder parser reads as an
+ * exact time ("tomorrow 9am", "monday 2pm", a date). An "at" before the time
+ * is dropped. Nothing is guessed: no readable tail means no due time.
+ */
+function splitReminderDue(
+  body: string,
+  clock: { now: number; timezone?: string },
+): { title: string; dueRaw?: string } {
+  const words = body.split(/\s+/).filter(Boolean);
+  for (let start = 1; start < words.length; start += 1) {
+    // "at" anywhere, or a leading "on"/"by", is a connector the parser does not read.
+    const tail = words
+      .slice(start)
+      .filter((word, index) => !/^at$/i.test(word) && !(index === 0 && /^(?:on|by)$/i.test(word)))
+      .join(" ");
+    if (tail === "") continue;
+    const parsed = parseReminderDue(tail, {
+      now: new Date(clock.now),
+      ...(clock.timezone === undefined ? {} : { timezone: clock.timezone }),
+    });
+    if (parsed.at === undefined) continue;
+    const head = words.slice(0, start);
+    while (head.length > 0 && /^(?:at|on|by)$/i.test(head[head.length - 1]!)) head.pop();
+    if (head.length === 0) break;
+    return { title: head.join(" "), dueRaw: tail };
+  }
+  return { title: words.join(" ") };
+}
+
+/** A small fixed grammar. No model reads the message. Writes are checked first. */
+export function parseTelegramCommand(
+  text: string,
+  clock: { now: number; timezone?: string },
+): TelegramCommand {
+  const trimmed = oneLine(text);
+  const task = TASK_PATTERN.exec(trimmed);
+  if (task) {
+    const title = task[1]!.trim();
+    return title.length > CAPTURE_TITLE_LIMIT ? { kind: "too-long" } : { kind: "task", title };
+  }
+  const reminder = REMINDER_PATTERN.exec(trimmed);
+  if (reminder) {
+    const split = splitReminderDue(reminder[1]!.trim(), clock);
+    if (split.title.length > CAPTURE_TITLE_LIMIT) return { kind: "too-long" };
+    return { kind: "reminder", ...split };
+  }
+  const intent = parseTelegramIntent(trimmed);
+  return intent === "help" ? { kind: "help" } : { kind: "read", intent };
+}
 
 /** A small fixed grammar. No model reads the message. */
 export function parseTelegramIntent(text: string): TelegramIntent {
@@ -130,16 +214,62 @@ export function formatTomorrowForTelegram(input: {
   return lines.join("\n");
 }
 
+function describeStaged(command: Extract<TelegramCommand, { kind: "task" | "reminder" }>): string {
+  if (command.kind === "task") return `add task “${command.title}”`;
+  return command.dueRaw === undefined
+    ? `remind me “${command.title}” (no due time: I only read times like “tomorrow 9am”)`
+    : `remind me “${command.title}”, due ${command.dueRaw}`;
+}
+
+async function stageFromTelegram(
+  command: Extract<TelegramCommand, { kind: "task" | "reminder" }>,
+  jarvis: TelegramJarvisReader,
+  messageRef: string | undefined,
+): Promise<string> {
+  if (!jarvis.stageCaptureProposal) return TELEGRAM_NOT_READY_REPLY;
+  if (messageRef === undefined) return TELEGRAM_NO_MESSAGE_ID_REPLY;
+  const body: TelegramCaptureRequest =
+    command.kind === "task"
+      ? { channel: "telegram", messageRef, kind: "task", title: command.title }
+      : {
+          channel: "telegram",
+          messageRef,
+          kind: "reminder",
+          title: command.title,
+          ...(command.dueRaw === undefined ? {} : { dueRaw: command.dueRaw }),
+        };
+  try {
+    const result = await jarvis.stageCaptureProposal(body);
+    const lead = result.replayed ? "Already staged for your approval" : "Staged for your approval";
+    return [
+      `${lead}: ${describeStaged(command)}.`,
+      "Approve it on the Approvals page. Nothing changes until you approve it.",
+    ].join("\n");
+  } catch (error: unknown) {
+    if (error instanceof JarvisApiError && error.status === 409) return TELEGRAM_CONFLICT_REPLY;
+    if (error instanceof JarvisApiError && error.status === 503) return TELEGRAM_NOT_READY_REPLY;
+    return TELEGRAM_UNAVAILABLE_REPLY;
+  }
+}
+
 /** The reply to one owner message. Jarvis failures become a generic reply. */
 export async function answerTelegramText(
   text: string,
   jarvis: TelegramJarvisReader,
   now: number,
+  message: { ref?: string; timezone?: string } = {},
 ): Promise<string> {
-  const intent = parseTelegramIntent(text);
-  if (intent === "help") return TELEGRAM_HELP_REPLY;
+  const command = parseTelegramCommand(text, {
+    now,
+    ...(message.timezone === undefined ? {} : { timezone: message.timezone }),
+  });
+  if (command.kind === "help") return TELEGRAM_HELP_REPLY;
+  if (command.kind === "too-long") return TELEGRAM_TOO_LONG_REPLY;
+  if (command.kind === "task" || command.kind === "reminder") {
+    return stageFromTelegram(command, jarvis, message.ref);
+  }
   try {
-    if (intent === "brief") return formatBriefForTelegram(await jarvis.getDailyBrief());
+    if (command.intent === "brief") return formatBriefForTelegram(await jarvis.getDailyBrief());
     const [brief, projects, reminders] = await Promise.all([
       jarvis.getDailyBrief(),
       jarvis.listProjects(),
@@ -152,7 +282,9 @@ export async function answerTelegramText(
 }
 
 type Classified =
-  { kind: "owner"; text: string } | { kind: "stranger"; accountId: string } | { kind: "ignored" };
+  | { kind: "owner"; text: string; messageRef?: string }
+  | { kind: "stranger"; accountId: string }
+  | { kind: "ignored" };
 
 /**
  * Owner: a fresh private text message from the owner's chat. Stranger: the same
@@ -172,7 +304,12 @@ function classify(
   if (typeof message.date !== "number") return { kind: "ignored" };
   if (nowSeconds - message.date > TELEGRAM_MAX_MESSAGE_AGE_SECONDS) return { kind: "ignored" };
   const chatId = String(message.chat.id);
-  if (chatId === config.ownerChatId) return { kind: "owner", text: message.text };
+  if (chatId === config.ownerChatId) {
+    const id = message.message_id;
+    return Number.isSafeInteger(id) && (id as number) > 0
+      ? { kind: "owner", text: message.text, messageRef: `telegram:${chatId}:${id}` }
+      : { kind: "owner", text: message.text };
+  }
   // Only digits reach the owner: never a name, username or message text.
   if (!/^-?\d{1,20}$/.test(chatId)) return { kind: "ignored" };
   return { kind: "stranger", accountId: chatId };
@@ -213,6 +350,8 @@ export interface TelegramPollDeps {
   fetchImpl?: TelegramFetch;
   signal?: AbortSignal;
   now: () => number;
+  /** Operator time zone for reading reminder times. Unset uses JARVIS_TIMEZONE. */
+  timezone?: string;
   /** Receives counts and errors only, never message text. */
   log: (line: string) => void;
 }
@@ -281,7 +420,10 @@ export async function pollTelegramOnce(
       continue;
     }
     const text = classified.text;
-    const reply = await answerTelegramText(text, deps.jarvis, deps.now());
+    const reply = await answerTelegramText(text, deps.jarvis, deps.now(), {
+      ...(classified.messageRef === undefined ? {} : { ref: classified.messageRef }),
+      ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
+    });
     try {
       await sendTelegramMessage(deps.config, reply, callOptions);
     } catch (error: unknown) {
@@ -327,6 +469,7 @@ export async function runTelegramListener(
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     now: options.now ?? Date.now,
+    ...(env.JARVIS_TIMEZONE?.trim() ? { timezone: env.JARVIS_TIMEZONE.trim() } : {}),
     log,
   };
 

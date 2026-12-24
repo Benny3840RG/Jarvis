@@ -100,6 +100,8 @@ describe("MCP inbound auth configuration", () => {
   });
 });
 
+const BROWSER_ORIGIN = "http://127.0.0.1:3000";
+
 describe("MCP inbound auth at the HTTP boundary", () => {
   async function start(): Promise<{
     url: string;
@@ -110,6 +112,7 @@ describe("MCP inbound auth at the HTTP boundary", () => {
       host: "127.0.0.1",
       port: await freePort(),
       inboundAuth: { kind: "bearer", token: BEARER },
+      allowedOrigins: [BROWSER_ORIGIN],
       api: { baseUrl: new URL("http://127.0.0.1:3000/"), serviceToken: SERVICE },
     };
     let calls = 0;
@@ -188,6 +191,28 @@ describe("MCP inbound auth at the HTTP boundary", () => {
         headers: { "Access-Control-Request-Method": "POST" },
       });
       assert.equal(preflight.status, 204);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("lets an allowed browser origin send the Authorization header", async () => {
+    const server = await start();
+    try {
+      const preflight = await fetch(server.url, {
+        method: "OPTIONS",
+        headers: {
+          Origin: BROWSER_ORIGIN,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "authorization, content-type",
+        },
+      });
+      assert.equal(preflight.status, 204);
+      const allowed = (preflight.headers.get("access-control-allow-headers") ?? "")
+        .split(",")
+        .map((name) => name.trim().toLowerCase());
+      assert.ok(allowed.includes("authorization"), `allowed headers: ${allowed.join(", ")}`);
+      assert.equal(preflight.headers.get("access-control-allow-origin"), BROWSER_ORIGIN);
     } finally {
       await server.close();
     }

@@ -20,6 +20,13 @@ export type McpInboundAuth = { kind: "bearer"; token: string } | { kind: "none" 
 
 export const MCP_BEARER_TOKEN_MIN_LENGTH = 32;
 
+/**
+ * Which slice of the declared MCP surface a deployment exposes. `full` is every
+ * declared tool; `read-only` is only tools whose every operation is a GET.
+ * Either is narrowed further by `capabilities`.
+ */
+export type McpToolProfile = "full" | "read-only";
+
 export type JarvisMcpConfig = {
   host: string;
   port: number;
@@ -32,6 +39,8 @@ export type JarvisMcpConfig = {
    * into a guard (`resolveMcpCapabilityGrant`).
    */
   capabilities?: readonly string[];
+  /** Unset means `full`. `resolveJarvisMcpConfig` always sets it. */
+  toolProfile?: McpToolProfile;
   api: JarvisApiConfig;
 };
 
@@ -199,12 +208,19 @@ function parseCapabilities(value: string | undefined): readonly string[] | undef
   ];
 }
 
+function parseToolProfile(value: string | undefined): McpToolProfile {
+  const profile = optionalText(value)?.toLowerCase() ?? "full";
+  if (profile === "full" || profile === "read-only") return profile;
+  throw new Error("JARVIS_MCP_PROFILE must be full or read-only.");
+}
+
 export function resolveJarvisMcpConfig(env: NodeJS.ProcessEnv = process.env): JarvisMcpConfig {
   return {
     host: resolveHost(env),
     port: parsePort(env.JARVIS_MCP_PORT),
     allowedOrigins: parseAllowedOrigins(env.JARVIS_MCP_ALLOWED_ORIGINS),
     capabilities: parseCapabilities(env.JARVIS_MCP_CAPABILITIES),
+    toolProfile: parseToolProfile(env.JARVIS_MCP_PROFILE),
     api: resolveJarvisApiConfig(env),
     // Resolved after the API config so a missing service token is reported first.
     inboundAuth: resolveMcpInboundAuth(env),
