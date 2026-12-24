@@ -49,6 +49,18 @@ import {
   type VoiceCompletionResolver,
 } from "./voiceCompletion.js";
 import { matchVoiceRundown } from "./voiceRundown.js";
+import {
+  QUOTE_LABOUR_COMMAND,
+  QUOTE_LABOUR_COMMAND_ID,
+  classifyQuoteLabour,
+  planQuoteLabour,
+  sameQuoteLabourUtterance,
+} from "./voiceQuoteLabour.js";
+import {
+  VOICE_QUOTE_EDIT_RECORDS_REASON,
+  VOICE_QUOTE_EDIT_UNAVAILABLE_REASON,
+  type VoiceQuoteEditSource,
+} from "./voiceQuoteEdit.js";
 import { interpretIntent } from "./voiceIntentInterpreter.js";
 import { parseUtterance } from "./voiceParser.js";
 import type { VoiceQueryProvider } from "./voiceQuery.js";
@@ -59,6 +71,8 @@ import { resolveReminderTimezone } from "../reminders/due.js";
 
 const DEFAULT_HISTORY_LIMIT = 20;
 const DEFAULT_CONFIRMATION_TTL_MS = 30_000;
+/** How long "make that six" can still correct the last quote change (#973). */
+export const QUOTE_LABOUR_CORRECTION_WINDOW_MS = 10 * 60_000;
 
 /** Resolve a catalog command by id, for mapping an interpreter proposal. */
 const COMMAND_BY_ID: ReadonlyMap<string, VoiceCommand> = new Map(
@@ -169,6 +183,12 @@ function dictationAlternativeCandidates(
 ): readonly string[] {
   const candidates = new Set<string>();
   for (const alternative of alternatives ?? []) {
+    // A quote change heard in any hypothesis competes with every other intent.
+    const labour = classifyQuoteLabour(alternative).status;
+    if (profile === "client" && (labour === "set" || labour === "correct")) {
+      if (topKey !== QUOTE_LABOUR_COMMAND_ID) candidates.add(QUOTE_LABOUR_COMMAND_ID);
+      continue;
+    }
     const result = classifyVoiceDictation(alternative, profile, due);
     if (result.status === "rejected") candidates.add("dictation.rejected");
     else if (result.status === "captured") {
@@ -290,6 +310,21 @@ export type VoiceSessionOptions = Readonly<{
    * with a reason unless the owner has enabled it.
    */
   rescheduleReminders?: boolean;
+  /**
+   * The quote records "on quote 1042 allow eight hours …" reads and resolves
+   * against (#973). Absent means a spoken quote change is refused as unavailable.
+   */
+  quoteEdits?: VoiceQuoteEditSource;
+}>;
+
+/** The last labour figure read back in this session, for "make that six". */
+type LastQuoteLabour = Readonly<{
+  quoteId: string;
+  hours: number;
+  rateCents: number;
+  /** The number that sentence changed: what a unitless correction replaces. */
+  subject: "hours" | "rate";
+  at: number;
 }>;
 
 export type VoiceSessionInput = Readonly<{
@@ -318,6 +353,8 @@ export class VoiceSession {
   readonly #timezone: string | undefined;
   readonly #completions: VoiceCompletionResolver | undefined;
   readonly #rescheduleReminders: boolean;
+  readonly #quoteEdits: VoiceQuoteEditSource | undefined;
+  #lastQuoteLabour: LastQuoteLabour | undefined;
   readonly #history: VoiceHistoryEntry[] = [];
   #pending: PendingConfirmation | undefined;
   #clarification: PendingClarification | undefined;
@@ -334,6 +371,7 @@ export class VoiceSession {
     this.#timezone = options.timezone;
     this.#completions = options.completions;
     this.#rescheduleReminders = options.rescheduleReminders === true;
+    this.#quoteEdits = options.quoteEdits;
   }
 
   /** The owner clock and timezone spoken due times resolve in, or undefined when unset. */
@@ -382,6 +420,7 @@ export class VoiceSession {
   setProfile(profile: VoiceProfile, now?: number): void {
     this.#profile = profile;
     this.#invalidatePending();
+    this.#lastQuoteLabour = undefined;
     void now;
   }
 
@@ -389,6 +428,7 @@ export class VoiceSession {
   reset(now?: number): void {
     this.#history.length = 0;
     this.#invalidatePending();
+    this.#lastQuoteLabour = undefined;
     void now;
   }
 
@@ -588,6 +628,8 @@ export class VoiceSession {
     // the current request through the ordinary guarded interpreter below.
     if (clarification) this.#clarification = undefined;
     if (input.wakeAuthorized === true) {
+      const labour = this.#handleQuoteLabour(now, normalizedTranscript, input);
+      if (labour) return labour;
       // The daily rundown is a read-only query outside the pinned catalog.
       const rundown = matchVoiceRundown(input.transcript, this.#profile);
       if (rundown) return this.#handleRecognized(now, normalizedTranscript, rundown);
@@ -700,6 +742,107 @@ export class VoiceSession {
       return this.#handleCompletion(now, normalizedTranscript, dictation);
     }
     return this.#arm(now, normalizedTranscript, dictation);
+  }
+
+  /**
+   * "On quote 1042 allow eight hours at a hundred an hour" and its correction
+   * "make that six" (#973). Wake-authorised client speech only. It resolves
+   * exactly one open quote, plans the change from the record and arms the
+   * read-back; it never saves. Anything unclear (no quote, two quotes, a
+   * figure heard two ways, nothing to correct) arms nothing and asks.
+   */
+  #handleQuoteLabour(
+    now: number,
+    normalizedTranscript: string,
+    input: VoiceSessionInput,
+  ): Promise<VoiceDispatch> | undefined {
+    if (this.#profile !== "client") return undefined;
+    const top = classifyQuoteLabour(input.transcript);
+    if (top.status === "none") return undefined;
+    const last =
+      this.#lastQuoteLabour && now - this.#lastQuoteLabour.at <= QUOTE_LABOUR_CORRECTION_WINDOW_MS
+        ? this.#lastQuoteLabour
+        : undefined;
+    // "make it blue" with no quote change in hand is not ours to answer.
+    if (top.status === "unreadable" && top.kind === "correct" && !last) return undefined;
+    return this.#resolveQuoteLabour(now, normalizedTranscript, input, top, last);
+  }
+
+  async #resolveQuoteLabour(
+    now: number,
+    normalizedTranscript: string,
+    input: VoiceSessionInput,
+    top: ReturnType<typeof classifyQuoteLabour>,
+    last: LastQuoteLabour | undefined,
+  ): Promise<VoiceDispatch> {
+    const replaced = this.#pending;
+    this.#invalidatePending();
+    const ask = (reason: string): VoiceDispatch => {
+      this.#invalidatePending();
+      this.#record(now, normalizedTranscript, "completion-unresolved", QUOTE_LABOUR_COMMAND_ID);
+      return { decision: "completion-unresolved", command: QUOTE_LABOUR_COMMAND, reason };
+    };
+    if (top.status === "unreadable") return ask("I didn't catch the figure. Say it again?");
+    // A figure heard two ways is never guessed between.
+    for (const alternative of input.alternatives ?? []) {
+      if (!sameQuoteLabourUtterance(classifyQuoteLabour(alternative), top)) {
+        return ask("I heard two different versions of that. Say it again?");
+      }
+    }
+    const source = this.#quoteEdits;
+    if (!source) return ask(VOICE_QUOTE_EDIT_UNAVAILABLE_REASON);
+    let quote;
+    let hours: number;
+    let rateCents: number;
+    let subject: "hours" | "rate";
+    if (top.status === "set") {
+      let found;
+      try {
+        found = await source.find(top.reference);
+      } catch {
+        return ask(VOICE_QUOTE_EDIT_RECORDS_REASON);
+      }
+      if (found.status !== "found") return ask(found.reason);
+      quote = found.quote;
+      hours = top.hours;
+      rateCents = Math.round(top.rate * 100);
+      subject = "hours";
+    } else if (top.status === "correct") {
+      if (!last) {
+        return ask(`Which quote, and is ${top.value} the hours or the rate?`);
+      }
+      try {
+        quote = await source.get(last.quoteId);
+      } catch {
+        return ask(VOICE_QUOTE_EDIT_RECORDS_REASON);
+      }
+      if (!quote) return ask("I can't find that quote open any more. Which quote?");
+      subject = top.unit ?? last.subject;
+      hours = subject === "hours" ? top.value : last.hours;
+      rateCents = subject === "rate" ? Math.round(top.value * 100) : last.rateCents;
+    } else {
+      /* c8 ignore next -- "none" returned before this point */
+      return ask("Which quote?");
+    }
+    const replacing =
+      replaced?.command.id === QUOTE_LABOUR_COMMAND_ID &&
+      replaced.capture?.targetId === quote.quoteId &&
+      replaced.capture.quoteLabour !== undefined &&
+      now < replaced.expiresAt
+        ? replaced.capture.quoteLabour.amountCents
+        : undefined;
+    const plan = planQuoteLabour({
+      quote,
+      hours,
+      rateCents,
+      ...(replacing === undefined ? {} : { replacingCents: replacing }),
+    });
+    if (plan.status !== "planned") return ask(plan.reason);
+    this.#lastQuoteLabour = { quoteId: quote.quoteId, hours, rateCents, subject, at: now };
+    return this.#arm(now, normalizedTranscript, {
+      command: QUOTE_LABOUR_COMMAND,
+      capture: plan.capture,
+    });
   }
 
   #arm(now: number, normalizedTranscript: string, dictation: VoiceDictation): VoiceDispatch {
@@ -851,6 +994,8 @@ export class VoiceSession {
     const pending = this.#pending;
     if (!pending) return { decision: "confirmation-not-pending" };
     this.#pending = undefined;
+    // A cancelled quote change was never made, so there is nothing to correct.
+    if (pending.command.id === QUOTE_LABOUR_COMMAND_ID) this.#lastQuoteLabour = undefined;
     return { decision: "cancelled", command: pending.command };
   }
 
