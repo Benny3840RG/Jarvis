@@ -2715,6 +2715,65 @@
         }
       }
     },
+    "/api/v1/capture/proposals": {
+      "post": {
+        "operationId": "stageCaptureProposal",
+        "summary": "Stage a captured change for owner approval",
+        "description": "Stages one safe write (add a task, or add a reminder) captured from an owner channel such as Telegram. The server resolves the capture project (JARVIS_VOICE_PROJECT_KEY, default nolan-voice) and its current revision, then stages a T1, non-destructive tool-action proposal. It never approves or executes: the owner approves on the Approvals page with the separate approval token. The same channel and messageRef always name the same proposal, so a redelivered message returns the existing proposal with replayed true instead of staging a second one.",
+        "tags": ["Tool Actions"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureProposalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposal staged, or the existing proposal for this message returned.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureProposal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/tool-actions": {
       "get": {
         "operationId": "listToolActions",
@@ -12578,6 +12637,66 @@
           },
           "requiresApproval": {
             "const": true
+          }
+        }
+      },
+      "CaptureProposalRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel", "messageRef", "kind", "title"],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": ["telegram"]
+          },
+          "messageRef": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9:_-]{1,128}$",
+            "description": "The channel's stable identity for the message, for example chat id and message id. Never message text."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["task", "reminder"]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "enum": ["personal", "work", "builds", "money", "life"],
+            "description": "Task only. Defaults to personal."
+          },
+          "dueRaw": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Reminder only. The owner's own wording for when it is due, kept as written."
+          }
+        }
+      },
+      "CaptureProposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["toolActionId", "projectId", "state", "replayed"],
+        "properties": {
+          "toolActionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "state": {
+            "$ref": "#/components/schemas/ToolActionState"
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "True when this message had already staged a proposal and that proposal is returned unchanged."
           }
         }
       },
