@@ -72,6 +72,28 @@ describe("voice HUD console logic (extracted from dashboard-v1.html)", () => {
       assert.equal(gate.isFinal, true);
     });
 
+    it("hears the wake word after a short greeting, like the server does", () => {
+      const morning = logic.voiceWakeGate("Morning, Nolan. What actually needs me today?", true);
+      assert.equal(morning.status, "command");
+      assert.equal(morning.transcript, "What actually needs me today");
+      assert.equal(logic.voiceWakeGate("G'day Nolan, give me the rundown", true).status, "command");
+      assert.equal(logic.voiceWakeGate("Hey Nolan", true).status, "awake");
+      const prepared = logic.prepareVoiceDispatch(
+        "Good morning Nolan, what needs me today",
+        true,
+        [],
+      );
+      assert.ok(prepared);
+      assert.equal(prepared.transcript, "what needs me today");
+      // Only a fixed list of greetings: other leading words still leave it idle.
+      assert.equal(
+        logic.voiceWakeGate("Morning everyone, Nolan give me the rundown", true).status,
+        "idle",
+      );
+      assert.equal(logic.voiceWakeGate("I asked Nolan to send it", true).status, "idle");
+      assert.equal(logic.voiceWakeGate("Morning", true).status, "idle");
+    });
+
     it("does not treat a word merely containing the wake word as awake", () => {
       assert.equal(logic.voiceWakeGate("jarvisland tour", true).status, "idle");
       assert.equal(logic.voiceWakeGate("Jarvisx add a task", true).status, "idle");

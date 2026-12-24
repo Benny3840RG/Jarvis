@@ -883,24 +883,32 @@
         }
         // NOLAN is the public wake word; legacy "Jarvis" stays accepted, matching the server splitter.
         var VOICE_WAKE_WORDS = ["nolan", "jarvis"];
+        var VOICE_WAKE_GREETING = /^(?:(?:good )?(?:morning|afternoon|evening|arvo)|g'?day|hey|hi|hello|oi|righto|ok|okay)(?: mate)?[\s.,!?;:]+/;
         function voiceWakeGate(raw, isFinal, wakeWord) {
           var words = (Array.isArray(wakeWord) ? wakeWord : wakeWord ? [wakeWord] : VOICE_WAKE_WORDS)
             .map(normalizeVoicePhrase);
           var text = normalizeVoicePhrase(raw);
           var cased = voicePhrasePreservingCase(raw);
-          for (var i = 0; i < words.length; i += 1) {
-            var word = words[i];
-            if (!word) continue;
-            if (text === word) return { status: "awake" };
-            if (text.indexOf(word) !== 0) continue;
-            var after = text.slice(word.length);
-            var separator = /^[\s.,!?;:]+/.exec(after);
-            if (!separator) continue;
-            var rest = after.slice(separator[0].length).trim();
-            if (!rest) return { status: "awake" };
-            var casedRest = cased === null ? null : cased.slice(word.length + separator[0].length).trim();
-            if (casedRest === null || casedRest.toLowerCase() !== rest) casedRest = rest;
-            return { status: "command", transcript: casedRest, isFinal: !!isFinal };
+          // "Morning, Nolan. …": one short greeting may come first, the same closed list the server accepts.
+          var greeting = VOICE_WAKE_GREETING.exec(text);
+          var offsets = greeting ? [0, greeting[0].length] : [0];
+          for (var o = 0; o < offsets.length; o += 1) {
+            var offset = offsets[o];
+            var spoken = text.slice(offset);
+            for (var i = 0; i < words.length; i += 1) {
+              var word = words[i];
+              if (!word) continue;
+              if (spoken === word) return { status: "awake" };
+              if (spoken.indexOf(word) !== 0) continue;
+              var after = spoken.slice(word.length);
+              var separator = /^[\s.,!?;:]+/.exec(after);
+              if (!separator) continue;
+              var rest = after.slice(separator[0].length).trim();
+              if (!rest) return { status: "awake" };
+              var casedRest = cased === null ? null : cased.slice(offset + word.length + separator[0].length).trim();
+              if (casedRest === null || casedRest.toLowerCase() !== rest) casedRest = rest;
+              return { status: "command", transcript: casedRest, isFinal: !!isFinal };
+            }
           }
           return { status: "idle" };
         }
