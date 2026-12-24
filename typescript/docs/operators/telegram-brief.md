@@ -147,6 +147,27 @@ your approval` and nothing new is staged.
 - **Limits.** Titles up to 200 characters. Only tasks and reminders. Anything
   else, including "approve", gets the help list.
 
+**When you decide.** After you approve, reject or revoke a proposal on the
+Approvals page, or it expires, NOLAN tells you in Telegram, once:
+
+```text
+Approved: add task “Sharpen chainsaw”.
+Check the Approvals page to see that it ran.
+```
+
+Rejected, expired and revoked proposals say that nothing was changed. An approval
+notice does not say the change was made, because the proposal's state records the
+approval, not the run. The Approvals page shows whether it ran.
+
+- The listener checks each proposal it staged after every poll, about every 25
+  seconds, with `GET /api/v1/projects/{projectId}/tool-actions/{actionId}`.
+- It watches at most 20 proposals, dropping the oldest, and stops watching one
+  after 7 days with no message.
+- The list is kept in memory. After a restart, proposals staged before it get no
+  notice. Check the Approvals page for those.
+- If the notice can't be sent, or Jarvis can't be read, it tries again next round.
+  A proposal that no longer exists is dropped quietly.
+
 It goes through `POST /api/v1/capture/proposals` with the service token. The
 proposal is a T1, non-destructive tool action, proposed by `user`.
 
