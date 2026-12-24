@@ -136,7 +136,61 @@ describe("stageCaptureProposal", () => {
     const row = service.rows[0]!;
     assert.equal(row.tool, "reminders");
     assert.equal(row.operation, "create");
-    assert.deepEqual(row.arguments, { title: "Call Sam", dueRaw: "tomorrow 9am" });
+    assert.equal(row.arguments.title, "Call Sam");
+    assert.equal(row.arguments.dueRaw, "tomorrow 9am");
+  });
+
+  it("fixes a relative due time when staged, so a late approval does not move it", async () => {
+    const service = new Actions();
+    // 14 Dec 2026, 10:00 in Melbourne (AEDT, UTC+11).
+    const now = new Date("2026-12-13T23:00:00Z");
+    await stageCaptureProposal({
+      service,
+      target: target(),
+      now,
+      timezone: "Australia/Melbourne",
+      input: parseCaptureProposal({
+        channel: "telegram",
+        messageRef: "telegram:111:44",
+        kind: "reminder",
+        title: "Call Sam",
+        dueRaw: "tomorrow 9am",
+      }),
+    });
+    const args = service.rows[0]!.arguments;
+    assert.equal(args.dueRaw, "tomorrow 9am");
+    assert.equal(args.dueTimezone, "Australia/Melbourne");
+    // 15 Dec 2026 09:00 AEDT is 14 Dec 22:00 UTC.
+    assert.equal(args.dueAt, Date.parse("2026-12-14T22:00:00Z"));
+  });
+
+  it("treats a redelivery the next day as the same reminder", async () => {
+    const service = new Actions();
+    const input = parseCaptureProposal({
+      channel: "telegram",
+      messageRef: "telegram:111:45",
+      kind: "reminder",
+      title: "Call Sam",
+      dueRaw: "tomorrow 9am",
+    });
+    const timezone = "Australia/Melbourne";
+    await stageCaptureProposal({
+      service,
+      target: target(),
+      input,
+      timezone,
+      now: new Date("2026-12-13T23:00:00Z"),
+    });
+    const again = await stageCaptureProposal({
+      service,
+      target: target(),
+      input,
+      timezone,
+      now: new Date("2026-12-14T23:00:00Z"),
+    });
+    assert.ok(!("reason" in again));
+    assert.equal(again.replayed, true);
+    assert.equal(service.stageCalls, 1);
   });
 
   it("returns the existing proposal for a redelivered message, even after the revision moved", async () => {

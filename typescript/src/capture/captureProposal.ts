@@ -9,6 +9,9 @@
  *   - Only two safe writes: add a task, add a reminder. Both T1, non-destructive.
  *   - The server resolves the capture project and its current revision, so the
  *     channel never supplies either.
+ *   - A reminder's due wording is resolved to an instant when it is staged, so
+ *     "tomorrow 9am" means the day after the message, not the day of approval.
+ *     The owner's wording is kept beside it.
  *   - The action id comes from the channel and its message reference, not the
  *     revision, so a redelivered message returns the existing proposal instead of
  *     staging a second one, even if the project revision has moved since.
@@ -26,6 +29,7 @@ import {
   TASK_TOOL,
 } from "../actions/taskReminderTools.js";
 import type { ToolActionService, ToolActionState } from "../actions/toolActions.js";
+import { parseReminderDue } from "../reminders/due.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
 
 export const CAPTURE_CHANNELS = ["telegram"] as const;
@@ -102,7 +106,10 @@ export function parseCaptureProposal(body: unknown): CaptureProposalInput {
   };
 }
 
-function proposalFor(input: CaptureProposalInput): {
+function proposalFor(
+  input: CaptureProposalInput,
+  clock: { now: Date; timezone?: string },
+): {
   tool: string;
   operation: string;
   arguments: Record<string, unknown>;
@@ -121,10 +128,18 @@ function proposalFor(input: CaptureProposalInput): {
       rationale: `${source}: add task “${args.title}” (${args.category})`,
     };
   }
-  const args = createReminderArgumentsSchema.parse({
-    title: input.title,
-    ...(input.dueRaw === undefined ? {} : { dueRaw: input.dueRaw }),
-  });
+  let due: { dueRaw: string; dueAt?: number; dueTimezone?: string } | undefined;
+  if (input.dueRaw !== undefined) {
+    const parsed = parseReminderDue(input.dueRaw, {
+      now: clock.now,
+      ...(clock.timezone === undefined ? {} : { timezone: clock.timezone }),
+    });
+    due =
+      parsed.at !== undefined && parsed.timezone !== undefined
+        ? { dueRaw: input.dueRaw, dueAt: parsed.at, dueTimezone: parsed.timezone }
+        : { dueRaw: input.dueRaw };
+  }
+  const args = createReminderArgumentsSchema.parse({ title: input.title, ...due });
   return {
     tool: REMINDER_TOOL,
     operation: CREATE_REMINDER_OPERATION,
@@ -134,6 +149,12 @@ function proposalFor(input: CaptureProposalInput): {
         ? `${source}: remind me “${args.title}”`
         : `${source}: remind me “${args.title}”, due “${input.dueRaw}”`,
   };
+}
+
+/** The arguments that identify the request. The resolved due instant is left out on purpose. */
+function identity(args: Record<string, unknown>): string {
+  const { dueAt: _dueAt, dueTimezone: _dueTimezone, ...rest } = args;
+  return canonicalJson(rest);
 }
 
 function captureActionId(input: {
@@ -152,9 +173,14 @@ export async function stageCaptureProposal(deps: {
   service: ToolActionService | null | undefined;
   target: VoiceWriteTarget | null | undefined;
   input: CaptureProposalInput;
+  now?: Date;
+  timezone?: string;
 }): Promise<CaptureProposalResult | { reason: string }> {
   if (!deps.service || !deps.target) return { reason: CAPTURE_UNAVAILABLE_REASON };
-  const proposal = proposalFor(deps.input);
+  const proposal = proposalFor(deps.input, {
+    now: deps.now ?? new Date(),
+    ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
+  });
   const resolved = await deps.target.resolve();
   if ("reason" in resolved) return { reason: resolved.reason };
   const { projectId, expectedRevision } = resolved;
@@ -169,7 +195,7 @@ export async function stageCaptureProposal(deps: {
     const same =
       existing.tool === proposal.tool &&
       existing.operation === proposal.operation &&
-      canonicalJson(existing.arguments) === canonicalJson(proposal.arguments);
+      identity(existing.arguments) === identity(proposal.arguments);
     if (!same) throw new Error("Tool action ID already exists with different contents.");
     return { toolActionId: existing.actionId, projectId, state: existing.state, replayed: true };
   }

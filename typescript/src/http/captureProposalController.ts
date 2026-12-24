@@ -3,8 +3,9 @@ import { Body, Controller, HttpCode, Inject, Post } from "@nestjs/common";
 import type { ToolActionService } from "../actions/toolActions.js";
 import { parseCaptureProposal, stageCaptureProposal } from "../capture/captureProposal.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
+import type { HttpAppConfig } from "./config.js";
 import { JarvisProblem } from "./problemDetails.js";
-import { HTTP_TOOL_ACTIONS, HTTP_VOICE_WRITE_TARGET } from "./tokens.js";
+import { HTTP_APP_CONFIG, HTTP_TOOL_ACTIONS, HTTP_VOICE_WRITE_TARGET } from "./tokens.js";
 
 function captureProblem(error: unknown): JarvisProblem {
   const message = error instanceof Error ? error.message : String(error);
@@ -43,6 +44,8 @@ export class CaptureProposalController {
     private readonly service: ToolActionService | null,
     @Inject(HTTP_VOICE_WRITE_TARGET)
     private readonly target: VoiceWriteTarget | null,
+    @Inject(HTTP_APP_CONFIG)
+    private readonly config: HttpAppConfig,
   ) {}
 
   @Post()
@@ -65,6 +68,7 @@ export class CaptureProposalController {
         service: this.service,
         target: this.target,
         input,
+        ...(this.config.timezone === undefined ? {} : { timezone: this.config.timezone }),
       });
     } catch (error: unknown) {
       throw captureProblem(error);

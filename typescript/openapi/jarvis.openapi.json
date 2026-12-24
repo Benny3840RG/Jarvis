@@ -12672,7 +12672,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "Reminder only. The owner's own wording for when it is due, kept as written."
+            "description": "Reminder only. The owner's own wording for when it is due, kept as written. When the reminder parser reads it as an exact time, the server fixes that instant in JARVIS_TIMEZONE at staging time, so a later approval does not move it."
           }
         }
       },
