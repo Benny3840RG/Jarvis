@@ -1,27 +1,45 @@
 /**
- * Durable record of the NOLAN job workbench: the working drafts and where the
- * conversation got to (active job, last activity, an open "which job?"
- * question). It is what lets "Nolan, where did we get to yesterday?" work after
- * a restart.
+ * Durable record of NOLAN's working context: which job and quote we're on,
+ * changes noted that aren't on the quote yet, "hold off sending", the last
+ * quote change saved, and when. It is what lets "Nolan, where did we get to
+ * yesterday?" work after a restart.
+ *
+ * It holds **no quote figures**. Labour, materials and totals live only in the
+ * quote register (edited through the #973 voice quote path), so there is one
+ * source of truth for the current draft.
  *
  * One JSON document, written atomically under the shared file lock. A document
  * that cannot be read is never replaced or set aside: the workbench reports
- * itself unavailable and the file is left for the owner (no silent loss of
- * drafts).
+ * itself unavailable and the file is left for the owner.
  */
 import { promises as fs } from "node:fs";
 import { writePrivateJsonFile } from "../persistence/atomicJsonFile.js";
 import { jarvisDataFile } from "../persistence/jarvisDataPaths.js";
 import { JsonFileLock } from "../persistence/jsonFileLock.js";
-import type { JobDraft } from "./jobDraft.js";
 
-export const WORKBENCH_DOCUMENT_VERSION = 1 as const;
+export const WORKBENCH_DOCUMENT_VERSION = 2 as const;
+
+/** Noted changes kept for the active job. Older ones drop off first. */
+export const NOTED_CHANGES_LIMIT = 20;
+export const NOTED_CHANGE_MAX_CHARS = 200;
 
 export type WorkbenchChoiceOption = { projectId: string; title: string };
+
+export type WorkbenchQuoteRef = { quoteId: string; number: string };
+
+export type WorkbenchNote = { text: string; at: number };
 
 export type WorkbenchContext = {
   activeProjectId?: string;
   activeProjectTitle?: string;
+  /** The job's quote, when it has one. Quote figures are read from the register. */
+  activeQuote?: WorkbenchQuoteRef;
+  /** Said for this job but not on the quote: "make the screen vertical, last bay only". */
+  notedChanges?: WorkbenchNote[];
+  /** "Hold off sending." Nothing is sent from here anyway; this records the owner's word. */
+  held?: boolean;
+  /** The read-back of the last quote change saved by voice ("Nolan confirm"). */
+  lastQuoteChange?: { readBack: string; at: number };
   lastActivityAt?: number;
   /** The last thing NOLAN said on the workbench, for the phone view. */
   lastReply?: string;
@@ -37,7 +55,6 @@ export type WorkbenchContext = {
 export type WorkbenchDocument = {
   version: typeof WORKBENCH_DOCUMENT_VERSION;
   context: WorkbenchContext;
-  drafts: JobDraft[];
 };
 
 export class WorkbenchUnavailableError extends Error {
@@ -54,7 +71,7 @@ export interface WorkbenchStore {
 }
 
 export function emptyWorkbenchDocument(): WorkbenchDocument {
-  return { version: WORKBENCH_DOCUMENT_VERSION, context: {}, drafts: [] };
+  return { version: WORKBENCH_DOCUMENT_VERSION, context: {} };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,75 +82,108 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function validDraftState(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (!Array.isArray(value.scopeChanges)) return false;
-  for (const change of value.scopeChanges) {
-    if (!isRecord(change) || typeof change.text !== "string" || !isFiniteNumber(change.addedAt)) {
-      return false;
-    }
-  }
-  if (value.labour !== undefined) {
-    const labour = value.labour;
-    if (
-      !isRecord(labour) ||
-      !isFiniteNumber(labour.hours) ||
-      !Number.isInteger(labour.rateCents) ||
-      (labour.rateSource !== "spoken" && labour.rateSource !== "business-default")
-    ) {
-      return false;
-    }
-  }
-  const materials = value.materials;
-  if (!isRecord(materials)) return false;
-  if (materials.status === "set") {
-    if (!Number.isInteger(materials.amountCents)) return false;
-  } else if (materials.status !== "pending") {
-    return false;
-  }
-  if (!["unconfirmed", "exclusive", "inclusive"].includes(value.gst as string)) return false;
-  return typeof value.held === "boolean";
+function malformed(): never {
+  throw new WorkbenchUnavailableError("The workbench record is malformed.");
 }
 
-/** Strict structural check. Throws on anything it does not recognise. */
+function optionalString(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") malformed();
+  return value;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (!isFiniteNumber(value)) malformed();
+  return value;
+}
+
+function parseContext(value: unknown): WorkbenchContext {
+  if (!isRecord(value)) malformed();
+  const context: WorkbenchContext = {};
+  const activeProjectId = optionalString(value.activeProjectId);
+  if (activeProjectId !== undefined) context.activeProjectId = activeProjectId;
+  const activeProjectTitle = optionalString(value.activeProjectTitle);
+  if (activeProjectTitle !== undefined) context.activeProjectTitle = activeProjectTitle;
+  if (value.activeQuote !== undefined) {
+    const quote = value.activeQuote;
+    if (!isRecord(quote) || typeof quote.quoteId !== "string" || typeof quote.number !== "string") {
+      malformed();
+    }
+    context.activeQuote = { quoteId: quote.quoteId, number: quote.number };
+  }
+  if (value.notedChanges !== undefined) {
+    if (!Array.isArray(value.notedChanges)) malformed();
+    context.notedChanges = value.notedChanges.map((note) => {
+      if (!isRecord(note) || typeof note.text !== "string" || !isFiniteNumber(note.at)) malformed();
+      return { text: note.text, at: note.at };
+    });
+  }
+  if (value.held !== undefined) {
+    if (typeof value.held !== "boolean") malformed();
+    context.held = value.held;
+  }
+  if (value.lastQuoteChange !== undefined) {
+    const change = value.lastQuoteChange;
+    if (!isRecord(change) || typeof change.readBack !== "string" || !isFiniteNumber(change.at)) {
+      malformed();
+    }
+    context.lastQuoteChange = { readBack: change.readBack, at: change.at };
+  }
+  const lastActivityAt = optionalNumber(value.lastActivityAt);
+  if (lastActivityAt !== undefined) context.lastActivityAt = lastActivityAt;
+  const lastReply = optionalString(value.lastReply);
+  if (lastReply !== undefined) context.lastReply = lastReply;
+  if (value.pendingChoice !== undefined) {
+    const choice = value.pendingChoice;
+    if (
+      !isRecord(choice) ||
+      !Array.isArray(choice.options) ||
+      !isFiniteNumber(choice.askedAt) ||
+      typeof choice.jobPhrase !== "string" ||
+      typeof choice.explicit !== "boolean"
+    ) {
+      malformed();
+    }
+    context.pendingChoice = {
+      options: choice.options.map((option) => {
+        if (
+          !isRecord(option) ||
+          typeof option.projectId !== "string" ||
+          typeof option.title !== "string"
+        ) {
+          malformed();
+        }
+        return { projectId: option.projectId, title: option.title };
+      }),
+      askedAt: choice.askedAt,
+      jobPhrase: choice.jobPhrase,
+      explicit: choice.explicit,
+    };
+  }
+  return context;
+}
+
+/**
+ * Strict structural check. Version 1 files (from the first #974 builds) kept
+ * their own draft figures; those are dropped, and only the context is kept,
+ * because figures now live only in the quote register.
+ */
 export function parseWorkbenchDocument(value: unknown): WorkbenchDocument {
-  if (!isRecord(value) || value.version !== WORKBENCH_DOCUMENT_VERSION) {
+  if (!isRecord(value) || (value.version !== 1 && value.version !== WORKBENCH_DOCUMENT_VERSION)) {
     throw new WorkbenchUnavailableError("The workbench record has an unknown version.");
   }
-  if (!isRecord(value.context) || !Array.isArray(value.drafts)) {
-    throw new WorkbenchUnavailableError("The workbench record is malformed.");
-  }
-  for (const draft of value.drafts) {
-    if (
-      !isRecord(draft) ||
-      typeof draft.id !== "string" ||
-      typeof draft.projectId !== "string" ||
-      typeof draft.projectTitle !== "string" ||
-      !Number.isInteger(draft.version) ||
-      !validDraftState(draft.state) ||
-      !Array.isArray(draft.history) ||
-      !draft.history.every(
-        (entry) =>
-          isRecord(entry) &&
-          Number.isInteger(entry.version) &&
-          isFiniteNumber(entry.at) &&
-          typeof entry.change === "string" &&
-          validDraftState(entry.state),
-      ) ||
-      !isFiniteNumber(draft.createdAt) ||
-      !isFiniteNumber(draft.updatedAt) ||
-      (draft.promotion !== undefined &&
-        (!isRecord(draft.promotion) ||
-          typeof draft.promotion.quoteId !== "string" ||
-          typeof draft.promotion.quoteNumber !== "string" ||
-          !Number.isInteger(draft.promotion.revision) ||
-          !Number.isInteger(draft.promotion.draftVersion) ||
-          !isFiniteNumber(draft.promotion.at)))
-    ) {
-      throw new WorkbenchUnavailableError("A workbench draft is malformed.");
-    }
-  }
-  return value as WorkbenchDocument;
+  if (!isRecord(value.context)) malformed();
+  const legacy = value.version === 1;
+  const raw = legacy
+    ? {
+        activeProjectId: value.context.activeProjectId,
+        activeProjectTitle: value.context.activeProjectTitle,
+        lastActivityAt: value.context.lastActivityAt,
+        lastReply: value.context.lastReply,
+      }
+    : value.context;
+  return { version: WORKBENCH_DOCUMENT_VERSION, context: parseContext(raw) };
 }
 
 export class JsonWorkbenchStore implements WorkbenchStore {
@@ -167,8 +217,8 @@ export class JsonWorkbenchStore implements WorkbenchStore {
 
   async update(change: (doc: WorkbenchDocument) => WorkbenchDocument): Promise<WorkbenchDocument> {
     return this.lock.run(async () => {
-      const next = change(await this.read());
-      await writePrivateJsonFile(this.filePath, parseWorkbenchDocument(next));
+      const next = parseWorkbenchDocument(change(await this.read()));
+      await writePrivateJsonFile(this.filePath, next);
       return next;
     }, "workbench update");
   }

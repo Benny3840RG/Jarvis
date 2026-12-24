@@ -1,5 +1,7 @@
 # Jarvis TypeScript Roadmap
 
+<<<<<<< origin/main
+
 ## MCP read-only tool profile (2026-12-24)
 
 - Owner asked in chat on 2026-12-24: full by default, write tools hidden (not listed) in read-only mode. Claude is the builder.
@@ -16,6 +18,7 @@
 - Next:
   1. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
   2. Per-session MCP grants (a token can only narrow the deployment grant).
+     \=======
 
 ## NOLAN milestone 1, slice 1: a draft quote's labour by voice (#973, 2026-12-15)
 
@@ -49,6 +52,8 @@
   1. Resuming after a restart ("where did we get to").
   2. Resolving "that deck" from context.
   3. The phone view and the spoken brief.
+
+> > > > > > > origin/agent/issue-973-voice-quote-labour
 
 ## NOLAN Persistent Presence v1, steps 1–4 (2026-12-17)
 

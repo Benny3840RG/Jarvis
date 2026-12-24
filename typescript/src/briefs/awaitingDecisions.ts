@@ -29,13 +29,18 @@ export async function readAwaitingDecisions(sources: {
   }
   if (sources.workbench) {
     try {
-      const draft = (await sources.workbench.view()).draft;
-      if (draft && draft.version > 0) {
-        const open = draft.outstanding.filter((item) => !item.startsWith("your approval"));
-        items.push(
-          `the ${draft.projectTitle} draft${draft.held ? ", on hold" : ""}` +
-            (open.length > 0 ? `, still open: ${open.join(", ")}` : ""),
-        );
+      const view = await sources.workbench.view();
+      const job = view.context.activeProjectTitle;
+      if (job && view.needsDecision) {
+        const bits: string[] = [];
+        if (view.quote && view.quote !== "unavailable" && view.quote.status !== "finalized") {
+          bits.push(`quote ${view.quote.number} revision ${view.quote.revision} not finalized`);
+        }
+        const notes = view.context.notedChanges.length;
+        if (notes > 0)
+          bits.push(`${notes === 1 ? "a change" : `${notes} changes`} not on the quote yet`);
+        if (view.context.held) bits.push("on hold");
+        items.push(`the ${job} job${bits.length > 0 ? `: ${bits.join(", ")}` : ""}`);
       }
     } catch {
       items.push("the job workbench couldn't be read");

@@ -70,7 +70,7 @@ re-sorted or re-stamped.
 
 ## What an archive does not hold
 
-Every v4 manifest lists one standing exclusion: `data/jarvis-workbench.json`, the NOLAN job workbench's working drafts and "where we got to" context (see [workbench.md](workbench.md)). No archive group carries it yet. To keep the drafts, copy that file alongside the archive. Otherwise, re-dictate the draft after a restore: the approved quotes and jobs it refers to are in the archive. An exclusion does not change `completeness`.
+Every v4 manifest lists one standing exclusion: `data/jarvis-workbench.json`, the NOLAN job workbench's working context (which job and quote, change notes not yet on the quote, a hold, the last saved change; see [workbench.md](workbench.md)). It holds no quote figures: those are in the quote register. No archive group carries it yet. To keep it, copy that file alongside the archive. Otherwise, after a restore say `Nolan, what did we settle on for …` the job again. An exclusion does not change `completeness`.
 
 ## Derived values must agree with their inputs
 

@@ -46,11 +46,11 @@ export type ArchiveV4 = {
 export const STANDING_EXCLUSIONS: readonly ArchiveExclusion[] = Object.freeze([
   Object.freeze({
     subject:
-      "data/jarvis-workbench.json (NOLAN job workbench working drafts and conversation context)",
+      "data/jarvis-workbench.json (NOLAN job workbench working context: which job and quote, change notes, hold, last saved change)",
     reason:
-      "No archive group carries it yet. Drafts are unapproved working notes; approved quotes live in the quote register.",
+      "No archive group carries it yet. It is working context only; every quote figure lives in the quote register.",
     recoveryMethod:
-      "Copy data/jarvis-workbench.json alongside the archive, or re-dictate the draft: the approved quote and the job record it starts from are restored from this archive.",
+      "Copy data/jarvis-workbench.json alongside the archive, or say 'what did we settle on for' the job after a restore: quote figures live in the quote register and job records are restored from this archive.",
   }),
 ]);
 

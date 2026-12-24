@@ -24,6 +24,7 @@ export type ApprovedScope =
   | {
       /** The current revision is not finalized: a later suggestion, not an approval. */
       status: "unfinalized";
+      quoteId: string;
       number: string;
       revision: number;
       totalCents: number;
@@ -42,7 +43,11 @@ export function approvedScopeFromQuotes(repository: QuoteRepository | null): App
     async forProject(projectId) {
       if (!repository) return { status: "unavailable" };
       try {
-        const summaries = await repository.listQuotes({ projectId, limit: 20 });
+        // Filtered here too: a register that ignores the filter must not hand
+        // back another job's quote.
+        const summaries = (await repository.listQuotes({ projectId, limit: 20 })).filter(
+          (summary) => summary.projectId === projectId,
+        );
         if (summaries.length === 0) return { status: "none" };
         const latest = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt)[0];
         const snapshot = await repository.getQuote(latest.quoteId);
@@ -51,6 +56,7 @@ export function approvedScopeFromQuotes(repository: QuoteRepository | null): App
         if (revision.status !== "finalized") {
           return {
             status: "unfinalized",
+            quoteId: aggregate.quoteId,
             number: aggregate.number,
             revision: revision.revision,
             totalCents: cents(revision.total),

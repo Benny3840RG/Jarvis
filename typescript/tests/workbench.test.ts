@@ -5,16 +5,16 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import type { Project } from "../src/projects/project.js";
-import type { ApprovedScope, ApprovedScopeSource } from "../src/workbench/approvedScope.js";
-import { applyDraftEdits, newJobDraft } from "../src/workbench/jobDraft.js";
-import { parseSpokenNumber } from "../src/workbench/spokenNumber.js";
-import { parseWorkbenchUtterance } from "../src/workbench/workbenchGrammar.js";
+import type { QuoteRepository } from "../src/quotes/quoteRepository.js";
+import { approvedScopeFromQuotes } from "../src/workbench/approvedScope.js";
+import { parseWorkbenchUtterance, quoteLabourSentence } from "../src/workbench/workbenchGrammar.js";
 import { relativeDay, WorkbenchService } from "../src/workbench/workbenchService.js";
 import {
   InMemoryWorkbenchStore,
   JsonWorkbenchStore,
   type WorkbenchStore,
 } from "../src/workbench/workbenchStore.js";
+import { VoiceQuoteRepositoryFake } from "./support/voiceQuoteRepository.js";
 
 // All names and figures are synthetic.
 const TZ = "Australia/Melbourne";
@@ -30,104 +30,92 @@ function project(id: string, title: string, extra: Partial<Project> = {}): Proje
 const PROJECTS: Project[] = [
   project("p-deck", "Testerson back deck", { notes: "Client asked about a privacy screen." }),
   project("p-fence", "Example St fence"),
-  project("p-old", "Sample shed", { status: "done" }),
 ];
 
-const APPROVED: ApprovedScope = {
-  status: "found",
-  quote: {
-    quoteId: "q1",
+function register(): VoiceQuoteRepositoryFake {
+  const quotes = new VoiceQuoteRepositoryFake();
+  quotes.seed({
+    quoteId: "q-deck",
     number: "BTQ-0001",
-    revision: 2,
-    lineDescriptions: ["Merbau decking 24 m2", "Privacy screen, horizontal slats"],
-    subtotalCents: 480_000,
-    totalCents: 528_000,
+    projectId: "p-deck",
+    status: "finalized",
     taxRate: 0.1,
-    commercialStatus: "open",
-  },
-};
-
-function scopeSource(result: ApprovedScope = APPROVED): ApprovedScopeSource {
-  return { forProject: async (id) => (id === "p-deck" ? result : { status: "none" }) };
+    lineItems: [
+      { description: "Merbau decking 24 m2", quantity: 24, unitPrice: 200 },
+      { description: "Labour", quantity: 10, unitPrice: 100 },
+    ],
+  });
+  return quotes;
 }
 
 function service(
   store: WorkbenchStore,
   clock: () => number,
-  overrides: Partial<ConstructorParameters<typeof WorkbenchService>[0]> = {},
+  quotes: VoiceQuoteRepositoryFake | null = register(),
+  projects: Project[] = PROJECTS,
 ): WorkbenchService {
-  let n = 0;
+  const repository = quotes as unknown as QuoteRepository | null;
   return new WorkbenchService({
     store,
-    projects: { list: async () => PROJECTS },
-    approvedScope: scopeSource(),
+    projects: { list: async () => projects },
+    approvedScope: approvedScopeFromQuotes(repository),
+    quotes: repository,
     clock,
     timezone: TZ,
-    newId: () => `draft-${++n}`,
-    ...overrides,
   });
 }
 
-describe("spoken numbers", () => {
-  it("reads the figures a tradie says", () => {
-    assert.equal(parseSpokenNumber("eight"), 8);
-    assert.equal(parseSpokenNumber("six"), 6);
-    assert.equal(parseSpokenNumber("a hundred"), 100);
-    assert.equal(parseSpokenNumber("one hundred and twenty"), 120);
-    assert.equal(parseSpokenNumber("six and a half"), 6.5);
-    assert.equal(parseSpokenNumber("$1,250"), 1250);
-    assert.equal(parseSpokenNumber("seven point five"), undefined);
-    assert.equal(parseSpokenNumber("a"), undefined);
-    assert.equal(parseSpokenNumber("six seven"), undefined);
-  });
-});
-
 describe("workbench grammar", () => {
-  it("splits the revision utterance into three edits", () => {
-    const intent = parseWorkbenchUtterance(
-      "Make the screen vertical, last bay only. Allow eight hours at a hundred an hour. Leave materials open.",
+  it("splits the revision sentence into a note, a labour clause and materials", () => {
+    assert.deepEqual(
+      parseWorkbenchUtterance(
+        "Make the screen vertical, last bay only. Allow eight hours at a hundred an hour. Leave materials open.",
+      ),
+      {
+        kind: "work",
+        notes: ["Make the screen vertical, last bay only"],
+        labour: "allow eight hours at a hundred an hour",
+        materialsOpen: true,
+        hold: false,
+      },
     );
-    assert.equal(intent.kind, "edit");
-    assert.ok(intent.kind === "edit");
-    assert.deepEqual(intent.edits, [
-      { kind: "scope", text: "Make the screen vertical, last bay only" },
-      { kind: "labour", hours: 8, rateCents: 10_000 },
-      { kind: "materials-pending" },
-    ]);
   });
 
   it("splits without punctuation, as browser speech gives it", () => {
     const intent = parseWorkbenchUtterance(
       "make the screen vertical last bay only and allow eight hours at a hundred an hour and leave materials open",
     );
-    assert.ok(intent.kind === "edit");
-    assert.equal(intent.edits.length, 3);
+    assert.ok(intent.kind === "work");
+    assert.equal(intent.labour, "allow eight hours at a hundred an hour");
+    assert.equal(intent.materialsOpen, true);
+    assert.equal(intent.notes.length, 1);
   });
 
-  it("reads a correction and a request for the change", () => {
-    const intent = parseWorkbenchUtterance("Actually make that six. What changed?");
-    assert.ok(intent.kind === "edit");
-    assert.deepEqual(intent.edits, [{ kind: "correct-last", value: 6 }]);
-    assert.equal(intent.reportChange, true);
-  });
-
-  it("refuses the whole utterance when a figure isn't understood", () => {
-    const intent = parseWorkbenchUtterance(
-      "Allow eight hours at a hundred an hour. Blah blah blah",
+  it("builds the sentence the quote path reads", () => {
+    assert.equal(
+      quoteLabourSentence("BTQ-0001", "allow eight hours at a hundred an hour", true),
+      "on quote BTQ-0001 allow eight hours at a hundred an hour, leave materials open",
     );
-    assert.equal(intent.kind, "not-understood");
   });
 
-  it("leaves other NOLAN requests alone", () => {
+  it("leaves corrections, named quotes and other requests to the rest of NOLAN", () => {
     for (const text of [
+      "actually make that six. what changed?",
+      "on quote 1042 allow eight hours at a hundred an hour",
       "add a task: order bar oil",
       "make a note to call the client",
       "put milk on the shopping list",
       "give me the rundown",
-      "what's the weather",
     ]) {
       assert.equal(parseWorkbenchUtterance(text).kind, "none", text);
     }
+  });
+
+  it("refuses the whole sentence when part of it isn't understood", () => {
+    assert.equal(
+      parseWorkbenchUtterance("Allow eight hours at a hundred an hour. Blah blah blah").kind,
+      "not-understood",
+    );
   });
 
   it("recognises resume, recall, hold and phone", () => {
@@ -139,29 +127,7 @@ describe("workbench grammar", () => {
     });
     assert.equal(parseWorkbenchUtterance("Show me on my phone.").kind, "show-phone");
     const hold = parseWorkbenchUtterance("Hold off sending.");
-    assert.ok(hold.kind === "edit");
-    assert.deepEqual(hold.edits, [{ kind: "hold" }]);
-  });
-});
-
-describe("job draft arithmetic", () => {
-  it("is all-or-nothing and keeps versions", () => {
-    const draft = newJobDraft({ id: "d", projectId: "p", projectTitle: "X", base: null, now: 1 });
-    assert.throws(() => applyDraftEdits(draft, [{ kind: "labour", hours: 8 }], 2));
-    const v1 = applyDraftEdits(draft, [{ kind: "labour", hours: 8, rateCents: 10_000 }], 2);
-    assert.throws(() => applyDraftEdits(v1, [{ kind: "correct-last", value: 0 }], 3));
-    const v2 = applyDraftEdits(v1, [{ kind: "correct-last", value: 6 }], 3);
-    assert.equal(v2.version, 2);
-    assert.equal(v2.history.length, 2);
-    assert.equal(v2.history[0].state.labour?.hours, 8);
-    assert.equal(v2.state.labour?.hours, 6);
-  });
-
-  it("uses the business default rate only when set", () => {
-    const draft = newJobDraft({ id: "d", projectId: "p", projectTitle: "X", base: null, now: 1 });
-    const v1 = applyDraftEdits(draft, [{ kind: "labour", hours: 2 }], 2, 9_500);
-    assert.equal(v1.state.labour?.rateSource, "business-default");
-    assert.equal(v1.state.labour?.rateCents, 9_500);
+    assert.ok(hold.kind === "work" && hold.hold);
   });
 });
 
@@ -169,114 +135,159 @@ describe("Melbourne day boundaries", () => {
   it("calls the previous Melbourne date yesterday across midnight", () => {
     assert.equal(relativeDay(DAY_ONE, DAY_TWO, TZ), "yesterday");
     assert.equal(relativeDay(DAY_TWO - 60_000, DAY_TWO, TZ), "earlier today");
-    // 11:50 pm and 12:10 am Melbourne are different days even 20 minutes apart.
     const beforeMidnight = Date.parse("2026-12-14T12:50:00.000Z");
     const afterMidnight = Date.parse("2026-12-14T13:10:00.000Z");
     assert.equal(relativeDay(beforeMidnight, afterMidnight, TZ), "yesterday");
   });
 });
 
-describe("NOLAN job workbench — acceptance scenario steps 2 to 6", () => {
-  it("recalls, drafts, corrects, holds and resumes after a restart", async () => {
+describe("NOLAN job workbench: context only, figures in the quote register", () => {
+  it("recalls, hands labour to the quote path, remembers, and resumes after a restart", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "workbench-"));
     const file = path.join(dir, "jarvis-workbench.json");
+    const quotes = register();
     try {
       let now = DAY_ONE;
-      const first = service(new JsonWorkbenchStore(file), () => now);
+      const first = service(new JsonWorkbenchStore(file), () => now, quotes);
 
-      // Step 2: contextual recall of the approved scope.
+      // Step 2: contextual recall of the approved scope; the job's quote becomes context.
       const recall = await first.handle("What did we settle on for that deck?");
       assert.ok(recall);
-      assert.match(recall.reply, /Testerson back deck/);
-      assert.match(recall.reply, /quote BTQ-0001 revision 2, \$4,800 ex GST, \$5,280 with GST/);
+      assert.match(recall.reply, /^Testerson back deck\. Last approved: quote BTQ-0001 revision 1/);
       assert.match(recall.reply, /Job notes, not a commitment/);
 
-      // Step 3: a revision, preserving the approved quote.
+      // Step 3: the labour clause is rewritten for the #973 quote path; the note is kept.
       now += 60_000;
-      const revise = await first.handle(
+      const prepared = await first.prepareUtterance(
         "Make the screen vertical, last bay only. Allow eight hours at a hundred an hour. Leave materials open.",
+        ["make the screen vertical last bay only allow eight hours at a hundred an hour"],
       );
-      assert.ok(revise);
-      assert.match(revise.reply, /Labour 8 hours at \$100 an hour, \$800\./);
-      assert.match(revise.reply, /Materials still open, so there's no total yet\./);
-      assert.match(revise.reply, /ex GST, as on the approved quote/);
-      assert.match(revise.reply, /Quote BTQ-0001 is unchanged\./);
-      assert.doesNotMatch(revise.reply, /final quote is|your quote is/i);
+      assert.deepEqual(prepared, {
+        transcript:
+          "on quote BTQ-0001 allow eight hours at a hundred an hour, leave materials open",
+        alternatives: ["on quote BTQ-0001 allow eight hours at a hundred an hour"],
+      });
 
-      // Step 4: correction, "six" means hours.
+      // The quote path saves after "Nolan confirm"; the workbench records the read-back.
       now += 60_000;
-      const corrected = await first.handle("Actually make that six. What changed?");
-      assert.ok(corrected);
-      assert.match(corrected.reply, /Labour is now \$600, down \$200/);
-      assert.match(corrected.reply, /Kept: Make the screen vertical, last bay only\./);
-
-      // Step 5: phone and hold.
-      now += 60_000;
-      const phone = await first.handle("Show me on my phone.");
-      assert.match(phone?.reply ?? "", /Job draft/);
-      const view = await first.view();
-      assert.equal(view.draft?.labour?.amountCents, 60_000);
-      assert.equal(view.draft?.sendable, false);
-      assert.deepEqual(view.draft?.scopeChanges, ["Make the screen vertical, last bay only"]);
+      await first.recordQuoteChange(
+        "Quote BTQ-0001: labour 6 hours at $100 an hour = $600 ex GST, down $200 from $800.",
+      );
       now += 60_000;
       const hold = await first.handle("Hold off sending.");
-      assert.match(hold?.reply ?? "", /Nothing has been sent/);
+      assert.match(
+        hold?.reply ?? "",
+        /Holding Testerson back deck's quote BTQ-0001\. Nothing has been sent/,
+      );
 
-      // Step 6: restart (a new service over the same file), next Melbourne day.
+      // The record holds no figures.
+      const saved = JSON.parse(await readFile(file, "utf8"));
+      assert.equal(saved.version, 2);
+      assert.deepEqual(Object.keys(saved), ["version", "context"]);
+      assert.deepEqual(saved.context.activeQuote, { quoteId: "q-deck", number: "BTQ-0001" });
+
+      // Step 6: restart, next Melbourne day.
       now = DAY_TWO;
-      const second = service(new JsonWorkbenchStore(file), () => now);
+      const second = service(new JsonWorkbenchStore(file), () => now, quotes);
       const resumed = await second.handle("Where did we get to yesterday?");
       assert.ok(resumed);
-      assert.match(resumed.reply, /^Yesterday, about 4:1\d pm, we were on Testerson back deck\./);
-      assert.match(resumed.reply, /version 3/);
-      assert.match(resumed.reply, /Labour 6 hours, \$600/);
-      assert.match(resumed.reply, /Still to decide: materials and your approval/);
-      assert.match(resumed.reply, /on hold and nothing has been sent/);
+      assert.match(
+        resumed.reply,
+        /^Yesterday, about 4:1\d pm, we were on Testerson back deck, quote BTQ-0001\./,
+      );
+      assert.match(
+        resumed.reply,
+        /Last saved: Quote BTQ-0001: labour 6 hours at \$100 an hour = \$600 ex GST/,
+      );
+      assert.match(
+        resumed.reply,
+        /Noted, not on the quote yet: Make the screen vertical, last bay only\./,
+      );
+      assert.match(resumed.reply, /It's on hold and nothing has been sent\./);
 
-      // The record holds every version; the approved quote was only referenced.
-      const saved = JSON.parse(await readFile(file, "utf8"));
-      assert.equal(saved.drafts.length, 1);
-      assert.equal(saved.drafts[0].history.length, 3);
-      assert.equal(saved.drafts[0].base.number, "BTQ-0001");
+      const view = await second.view();
+      assert.equal(view.context.activeQuoteNumber, "BTQ-0001");
+      assert.ok(view.quote && view.quote !== "unavailable");
+      assert.equal(view.quote.labour?.hours, 10); // the register's figure, untouched by the workbench
+      assert.equal(view.needsDecision, true);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 
+  it("doesn't rewrite labour when no job is in context, and asks which job", async () => {
+    const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE);
+    assert.equal(await wb.prepareUtterance("Allow eight hours at a hundred an hour"), null);
+    const reply = await wb.handle("Allow eight hours at a hundred an hour");
+    assert.match(reply?.reply ?? "", /^Which job is that for\?/);
+    assert.equal(await wb.handle("Make the screen vertical"), null);
+  });
+
+  it("says when the job has no quote to put labour on", async () => {
+    const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE);
+    await wb.handle("What did we settle on for the fence?");
+    assert.equal(await wb.prepareUtterance("Allow eight hours at a hundred an hour"), null);
+    const reply = await wb.handle("Allow eight hours at a hundred an hour");
+    assert.match(reply?.reply ?? "", /no quote for Example St fence yet/);
+  });
+
   it("asks one short question when two jobs fit, then takes the answer", async () => {
-    const store = new InMemoryWorkbenchStore();
     const projects = [project("a", "Testerson deck"), project("b", "Sampleton deck")];
-    const wb = service(store, () => DAY_ONE, { projects: { list: async () => projects } });
+    const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE, register(), projects);
     const asked = await wb.handle("What did we settle on for the deck?");
     assert.equal(asked?.reply, "2 jobs fit: Testerson deck or Sampleton deck. Which one?");
     const answered = await wb.handle("Sampleton");
-    assert.match(answered?.reply ?? "", /^Sampleton deck\. There's no approved quote/);
+    assert.match(answered?.reply ?? "", /^Sampleton deck\. There's no quote on record/);
     assert.equal((await wb.view()).context.activeProjectId, "b");
   });
 
   it("never guesses a commitment when the quote register is down", async () => {
-    const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE, {
+    const wb = new WorkbenchService({
+      store: new InMemoryWorkbenchStore(),
+      projects: { list: async () => PROJECTS },
       approvedScope: { forProject: async () => ({ status: "unavailable" }) },
+      clock: () => DAY_ONE,
     });
     const reply = await wb.handle("What did we settle on for the deck?");
     assert.match(reply?.reply ?? "", /can't read the quote register/);
     assert.doesNotMatch(reply?.reply ?? "", /\$/);
   });
 
-  it("does not claim free-text changes with no job in context", async () => {
+  it("starts a different job fresh: notes and hold belong to their own job", async () => {
     const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE);
-    assert.equal(await wb.handle("Make the screen vertical"), null);
-    const figures = await wb.handle("Allow eight hours at a hundred an hour");
-    assert.equal(figures?.reply, "Which job is that for? Nothing changed.");
+    await wb.handle("What did we settle on for the deck?");
+    await wb.handle("Make the screen vertical, last bay only. Hold off sending.");
+    await wb.handle("What did we settle on for the fence?");
+    const view = await wb.view();
+    assert.deepEqual(view.context.notedChanges, []);
+    assert.equal(view.context.held, false);
+    assert.equal(view.context.activeQuoteNumber, null);
   });
 
-  it("asks for a rate rather than inventing one", async () => {
-    const wb = service(new InMemoryWorkbenchStore(), () => DAY_ONE, {
-      defaultLabourRateCents: async () => 0,
-    });
-    await wb.handle("What did we settle on for the fence?");
-    const reply = await wb.handle("Allow eight hours");
-    assert.equal(reply?.reply, "I need an hourly rate for that labour. Nothing changed.");
+  it("reads a first-build file: keeps the context, drops its draft figures", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "workbench-"));
+    const file = path.join(dir, "jarvis-workbench.json");
+    try {
+      await writeFile(
+        file,
+        JSON.stringify({
+          version: 1,
+          context: {
+            activeProjectId: "p-deck",
+            activeProjectTitle: "Testerson back deck",
+            lastActivityAt: DAY_ONE,
+          },
+          drafts: [
+            { id: "d1", projectId: "p-deck", state: { labour: { hours: 6, rateCents: 10_000 } } },
+          ],
+        }),
+      );
+      const view = await service(new JsonWorkbenchStore(file), () => DAY_TWO).view();
+      assert.equal(view.context.activeProjectTitle, "Testerson back deck");
+      assert.equal(view.quote, null);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("reports an unreadable record and changes nothing", async () => {
@@ -289,23 +300,9 @@ describe("NOLAN job workbench — acceptance scenario steps 2 to 6", () => {
       assert.match(reply?.reply ?? "", /can't be read right now/);
       assert.equal(await readFile(file, "utf8"), "{not json");
       assert.equal(await wb.handle("give me the rundown"), null);
+      assert.equal(await wb.prepareUtterance("allow eight hours at a hundred an hour"), null);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe("uncertain recognition", () => {
-  it("confirms a figure heard two ways and changes nothing", async () => {
-    const store = new InMemoryWorkbenchStore();
-    const wb = service(store, () => DAY_ONE);
-    await wb.handle("What did we settle on for the deck?");
-    await wb.handle("Allow eight hours at a hundred an hour");
-    const asked = await wb.handle("Actually make that six", ["Actually make that sixty"]);
-    assert.match(asked?.reply ?? "", /heard that two ways.*Nothing changed/);
-    assert.equal((await wb.view()).draft?.labour?.hours, 8);
-    // Alternatives that agree on the figure don't block it.
-    const ok = await wb.handle("Actually make that six", ["actually make that 6"]);
-    assert.match(ok?.reply ?? "", /\$600, down \$200/);
   });
 });

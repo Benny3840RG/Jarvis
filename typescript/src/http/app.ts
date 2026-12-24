@@ -436,8 +436,6 @@ export async function createJarvisHttpApp(
             (usesEnvironment ? new JsonWorkbenchStore() : new InMemoryWorkbenchStore()),
           projects: projectStore,
           approvedScope: approvedScopeFromQuotes(quoteRepository),
-          defaultLabourRateCents: async () =>
-            (await businessSettingsStore.get()).pricing.defaultLabourRateCents,
           timezone: workbenchTimezone(config.timezone),
           quotes: quoteRepository,
         });
