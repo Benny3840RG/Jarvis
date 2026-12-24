@@ -18,12 +18,12 @@
  * silently ignoring it, so a typo'd or stale grant is a loud configuration
  * error, not a quiet hole.
  *
- * Not yet wired into the live `callTool` path: that needs a per-session grant
- * source (the HTTP transport has no session identity today) and per-handler
- * interception in `createJarvisMcpServer`, which is the next PR-E slice. Until
- * the guard is enforced at the boundary it is not cited as AUTH-INV-03
- * evidence.
+ * Enforced at the HTTP entrypoint: `startJarvisMcpHttpServer` builds a guard
+ * from `JARVIS_MCP_CAPABILITIES` and `JARVIS_MCP_PROFILE`, and
+ * `bindCapabilityGuard` leaves every tool outside it unregistered. There is no
+ * per-session grant yet; the grant is per deployment.
  */
+import { type McpToolProfile } from "./config.js";
 import { MCP_TOOL_OPERATIONS } from "./operationContract.js";
 
 // The complete set of tools a capability grant may name: the declared MCP
@@ -33,6 +33,19 @@ import { MCP_TOOL_OPERATIONS } from "./operationContract.js";
 // grantable universe is exactly the declared surface. Membership is exposed
 // through `isGrantableMcpTool` / `grantableMcpTools` instead.
 const GRANTABLE_MCP_TOOLS: ReadonlySet<string> = new Set(Object.keys(MCP_TOOL_OPERATIONS));
+
+// Tools that only read: every declared operation is a GET. Derived from the
+// operation contract, so a new write tool can never land in this set by default.
+const READ_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set(
+  Object.entries(MCP_TOOL_OPERATIONS)
+    .filter(([, operations]) => operations.every((operation) => operation.method === "GET"))
+    .map(([tool]) => tool),
+);
+
+/** The read-only MCP tools as a fresh sorted array — never the backing set. */
+export function readOnlyMcpTools(): string[] {
+  return [...READ_ONLY_MCP_TOOLS].sort();
+}
 
 /** Whether `tool` is part of the declared, grantable MCP surface. */
 export function isGrantableMcpTool(tool: string): boolean {
@@ -99,12 +112,22 @@ export class McpCapabilityGuard {
  * `effectiveGrant = configuredCeiling ∩ sessionGrant`: a later session-scoped
  * grant can only ever narrow what this returns, never widen it.
  */
-export function resolveMcpCapabilityGrant(capabilities?: readonly string[]): string[] {
-  if (capabilities === undefined) return grantableMcpTools();
+export function resolveMcpCapabilityGrant(
+  capabilities?: readonly string[],
+  profile: McpToolProfile = "full",
+): string[] {
+  if (capabilities === undefined) {
+    return profile === "read-only" ? readOnlyMcpTools() : grantableMcpTools();
+  }
   for (const tool of capabilities) {
     if (!isGrantableMcpTool(tool)) {
       throw new McpCapabilityGuardError(
         `Configured MCP capability "${tool}" is not part of the declared MCP surface.`,
+      );
+    }
+    if (profile === "read-only" && !READ_ONLY_MCP_TOOLS.has(tool)) {
+      throw new McpCapabilityGuardError(
+        `Configured MCP capability "${tool}" is a write tool; JARVIS_MCP_PROFILE=read-only cannot grant it.`,
       );
     }
   }

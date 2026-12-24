@@ -99,6 +99,12 @@
       "none": "JARVIS_MCP_AUTH=none is an explicit opt-out for the private ChatGPT preview tunnel. It cannot be combined with a bearer token.",
       "unauthenticatedRoutes": "CORS preflight (OPTIONS) and GET / liveness carry no data and need no token."
     },
+    "mcpToolProfile": {
+      "default": "full",
+      "full": "JARVIS_MCP_PROFILE unset or full exposes every declared MCP tool, narrowed only by JARVIS_MCP_CAPABILITIES.",
+      "read-only": "JARVIS_MCP_PROFILE=read-only exposes only tools whose every declared operation is a GET. Write tools are not registered, so they are absent from tools/list and a call to one fails as an unknown tool. A JARVIS_MCP_CAPABILITIES entry naming a write tool refuses startup.",
+      "hiddenTools": "Under either profile, a tool outside the effective grant is not listed."
+    },
     "remoteExposureRequirement": "Require OAuth 2.1 at the MCP boundary before any remote or multi-user deployment.",
     "publicSubmissionReady": false,
     "dataOperationIds": [

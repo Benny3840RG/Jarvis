@@ -22,7 +22,7 @@ function fakeServer(): { server: McpServer; registered: Map<string, ToolCallback
 }
 
 describe("MCP capability enforcement wiring (PR E)", () => {
-  it("refuses an ungranted tool's call and never runs its handler; allows a granted one", async () => {
+  it("never registers an ungranted tool, so its handler cannot run; registers a granted one", async () => {
     const { server, registered } = fakeServer();
     bindCapabilityGuard(server, new McpCapabilityGuard(["list_tasks"]));
 
@@ -38,13 +38,32 @@ describe("MCP capability enforcement wiring (PR E)", () => {
     });
 
     const granted = (await registered.get("list_tasks")!({}, {})) as Record<string, unknown>;
-    const denied = (await registered.get("create_task")!({}, {})) as Record<string, unknown>;
-
     assert.equal(grantedRan, true);
     assert.notEqual(granted.isError, true);
 
-    // The denied tool's real handler never ran and the caller got an error result.
+    // The ungranted tool is absent from the server, so nothing can call it.
+    assert.equal(registered.has("create_task"), false);
     assert.equal(deniedRan, false);
+  });
+
+  it("still refuses at call time if a registered handler is somehow outside the grant", async () => {
+    const { server, registered } = fakeServer();
+    const grant = new Set(["list_tasks"]);
+    // A guard whose grant shrinks after registration: the wrapped handler must re-check.
+    const guard = {
+      allows: (tool: string) => grant.has(tool),
+    } as unknown as McpCapabilityGuard;
+    bindCapabilityGuard(server, guard);
+
+    let ran = false;
+    server.registerTool("list_tasks", {}, () => {
+      ran = true;
+      return { content: [{ type: "text", text: "ok" }] };
+    });
+    grant.clear();
+
+    const denied = (await registered.get("list_tasks")!({}, {})) as Record<string, unknown>;
+    assert.equal(ran, false);
     assert.equal(denied.isError, true);
     assert.match(JSON.stringify(denied.content), /not in this session's capability grant/);
   });
