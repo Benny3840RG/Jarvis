@@ -64,6 +64,10 @@ export type ConversationReasonerInput = Readonly<{
   /** Count a malformed provider tool request (no read is made) toward attempt precedence. */
   rejectMalformedRequest: () => void;
   reserveNextCall: () => boolean;
+  /** The reply text so far, whenever it grows; it starts again after a tool. Absent: no streaming. */
+  onText?: (textSoFar: string) => void;
+  /** A web search has started, so the answer will take a few seconds. */
+  onSearch?: () => void;
   signal?: AbortSignal;
 }>;
 
@@ -133,6 +137,8 @@ export class VoiceConversationService {
     transcript: string;
     signal?: AbortSignal;
     live?: () => boolean;
+    /** Receives the reply in speakable pieces as it is written. */
+    onSay?: (text: string) => void;
   }): Promise<ConversationResult> {
     const { session, transcript } = input;
     if (transcript.length > this.#maxUtteranceLength) {
@@ -167,6 +173,7 @@ export class VoiceConversationService {
     // Every query attempt this turn: a proposal may never ride along with one.
     const attempts: VoiceQueryAnswer[] = [];
     const clock = session.spokenDueContext();
+    const speaker = input.onSay ? new ReplySpeaker(input.onSay, this.#maxReplyLength) : undefined;
     let result: ReasonerResult;
     try {
       result = await this.#reasoner.reply({
@@ -191,6 +198,16 @@ export class VoiceConversationService {
           attempts.push({ status: "unavailable", reason: "Malformed tool request." });
         },
         reserveNextCall: () => stillLive() && this.#reserveCall(),
+        ...(speaker
+          ? {
+              onText: (textSoFar: string) => {
+                if (stillLive()) speaker.text(textSoFar);
+              },
+              onSearch: () => {
+                if (stillLive()) speaker.search();
+              },
+            }
+          : {}),
         signal,
       });
     } catch {
@@ -222,6 +239,7 @@ export class VoiceConversationService {
     const decision = speechDecision(result.reply, this.#maxReplyLength);
     if (decision.status !== "answered") return decision;
     const reply = decision.reply;
+    speaker?.finish(reply);
     activeContext.messages.push(
       { role: "user", content: transcript },
       { role: "assistant", content: reply },
@@ -282,4 +300,52 @@ export function isSpokenQuestion(transcript: string): boolean {
   return /^(?:(?:and|so|but|ok|okay|hey|well)[\s,]+)*(?:who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|has|have|should)(?:['’]?s|['’]?re|['’]?d)?\b/i.test(
     transcript.trim(),
   );
+}
+
+/** Said once when a web search starts, so the owner is not left in silence. */
+export const SEARCHING_LINE = "Let me look that up.";
+/** The first piece goes as soon as it is worth saying; later ones are grouped so speech flows. */
+const FIRST_PIECE_CHARS = 30;
+const NEXT_PIECE_CHARS = 160;
+
+/**
+ * Turns a reply being written into pieces to speak. A piece always ends at a
+ * sentence, and is only released once the model has carried on past it: a lone
+ * line before a tool call ("Adding that now.") is therefore never spoken.
+ */
+export class ReplySpeaker {
+  #said = "";
+  #started = false;
+
+  constructor(
+    private readonly say: (text: string) => void,
+    private readonly maxLength: number,
+  ) {}
+
+  #emit(text: string): void {
+    this.#started = true;
+    this.say(text.trim());
+  }
+
+  search(): void {
+    if (!this.#started) this.#emit(SEARCHING_LINE);
+  }
+
+  text(textSoFar: string): void {
+    const text = textSoFar.trimStart();
+    if (!text.startsWith(this.#said)) this.#said = "";
+    const piece = /^[\s\S]*[.!?]\s+(?=\S)/.exec(text.slice(this.#said.length))?.[0];
+    if (!piece || piece.length < (this.#said ? NEXT_PIECE_CHARS : FIRST_PIECE_CHARS)) return;
+    if (this.#said.length + piece.trimEnd().length > this.maxLength) return;
+    this.#said += piece;
+    this.#emit(piece);
+  }
+
+  /** Say whatever is left. Does nothing if no piece was spoken: the caller speaks it whole. */
+  finish(reply: string): void {
+    if (!this.#started) return;
+    const said = this.#said.trimEnd();
+    const rest = reply.startsWith(said) ? reply.slice(said.length) : reply;
+    if (rest.trim()) this.#emit(rest);
+  }
 }

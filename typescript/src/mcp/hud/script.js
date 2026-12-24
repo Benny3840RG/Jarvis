@@ -1291,46 +1291,7 @@
             try { nolanAudio.pause(); } catch (error) { /* best-effort */ }
             nolanAudio = null;
           }
-          function speak(label) {
-            var generation = ++speechGeneration;
-            speechInFlight = false;
-            stopNolanAudio();
-            var text = String(label || "");
-            if ((nolanVoice === "browser" && Date.now() < nolanVoiceRetryAt) || text.length > 900 || typeof fetch !== "function" || typeof window.Audio !== "function" || !window.URL || typeof window.URL.createObjectURL !== "function") {
-              browserSpeak(text, generation);
-              return;
-            }
-            speechInFlight = true;
-            speechStatus("Fetching NOLAN's voice.");
-            // Any failure keeps the browser voice for 5 minutes before ElevenLabs is tried again.
-            var fallBack = function () { nolanVoice = "browser"; nolanVoiceRetryAt = Date.now() + 300000; if (generation === speechGeneration) browserSpeak(text, generation); };
-            fetch("/api/v1/hud/speech", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: text }) })
-              .then(function (response) {
-                if (!response.ok) throw new Error("speech " + response.status);
-                return response.blob();
-              })
-              .then(function (blob) {
-                if (generation !== speechGeneration) return;
-                nolanVoice = "elevenlabs";
-                var url = window.URL.createObjectURL(blob);
-                var audio = nolanAudioPlayer() || new window.Audio();
-                nolanAudio = audio;
-                var done = function () { try { window.URL.revokeObjectURL(url); } catch (error) { /* best-effort */ } if (nolanAudio === audio) nolanAudio = null; };
-                audio.onended = function () { done(); if (generation === speechGeneration) { speechInFlight = false; speechStatus("NOLAN finished speaking."); } };
-                audio.onerror = function () { done(); fallBack(); };
-                audio.src = url;
-                speechStatus("NOLAN is speaking.");
-                var played = audio.play();
-                // A browser that blocks playback says so with NotAllowedError: use the browser voice for
-                // this reply only, because NOLAN's voice works again after the next tap.
-                if (played && typeof played.catch === "function") played.catch(function (error) {
-                  done();
-                  if (error && error.name === "NotAllowedError") { nolanPlayerUnlocked = false; if (generation === speechGeneration) browserSpeak(text, generation); }
-                  else fallBack();
-                });
-              })
-              .catch(fallBack);
-          }
+          /*hud:include scripts/12-spoken-reply.js*/
           function browserSpeak(label, generation) {
             speechInFlight = false;
             if (!caps.synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
@@ -1380,14 +1341,18 @@
               el.textContent = "";
             }
           }
-          function renderResult(dispatch) {
+          function renderResult(dispatch, spoken) {
             var info = describeVoiceDispatch(dispatch, state.catalog, state.profile);
             var el = document.getElementById("voice-result");
             if (el) {
               el.textContent = info.label;
               el.setAttribute("data-tone", info.tone);
             }
-            if (!info.notice) speak(info.speech || info.label);
+            if (spoken) {
+              // The answer itself was already spoken piece by piece; anything else still needs saying.
+              if (!info.notice && dispatch.decision !== "conversation") spoken.say(info.speech || info.label);
+              spoken.end();
+            } else if (!info.notice) speak(info.speech || info.label);
           }
           function renderLatency(startedAt, endedAt, failed) {
             var elapsed = voiceLatencyMs(startedAt, endedAt);
@@ -1467,13 +1432,14 @@
                   if (heardTranscript) utterance.heardTranscript = heardTranscript;
                   return api("/sessions/" + encodeURIComponent(id) + "/utterances", {
                     method: "POST",
+                    headers: { "content-type": "application/json", accept: "application/x-ndjson, application/json" },
                     body: JSON.stringify(utterance),
-                  }).then(readResponse);
+                  }).then(function (response) { return readSpokenResponse(response, function () { return generation === state.generation; }); });
                 })
                 .then(function (payload) {
                   if (!payload || generation !== state.generation) return;
                   renderLatency(startedAt, voiceClock(), false);
-                  renderResult(payload.dispatch);
+                  renderResult(payload.dispatch, payload.spoken);
                   renderPending(payload.pending);
                   var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone");
                   if (written && typeof callTool === "function") callTool("show_jarvis_dashboard").catch(function () { /* the next poll catches up */ });

@@ -90,15 +90,15 @@ found`, use the full path to `npm`.
 
 ## Failures
 
-| Exit and message                                                         | Meaning                                                                                  |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `... is off: set JARVIS_TELEGRAM_BOT_TOKEN and ...`                      | Neither variable is set. Nothing was sent.                                               |
-| `... is required when ... is set`                                        | Only one of the two is set.                                                              |
-| `... is not a Telegram bot token` / `must be a numeric Telegram chat id` | A value is malformed. The value is never printed.                                        |
-| A Jarvis API error                                                       | Jarvis HTTP is not running, or the service token is wrong. Nothing was sent to Telegram. |
-| `Telegram refused sendMessage (401)`                                     | The bot token was revoked or mistyped.                                                   |
-| `Telegram refused sendMessage (400): Bad Request: chat not found`        | Wrong chat id, or you never messaged the bot.                                            |
-| `Telegram sendMessage request failed: ...`                               | No network, or no answer within 15 seconds.                                              |
+| Exit and message                                                         | Meaning                                                                                                                                                          |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `... is off: set JARVIS_TELEGRAM_BOT_TOKEN and ...`                      | Neither variable is set. Nothing was sent.                                                                                                                       |
+| `... is required when ... is set`                                        | Only one of the two is set.                                                                                                                                      |
+| `... is not a Telegram bot token` / `must be a numeric Telegram chat id` | A value is malformed. The value is never printed.                                                                                                                |
+| A Jarvis API error                                                       | Jarvis HTTP is not running, a store could not be read, or the service token is wrong. It tried four times over about four minutes. Nothing was sent to Telegram. |
+| `Telegram refused sendMessage (401)`                                     | The bot token was revoked or mistyped.                                                                                                                           |
+| `Telegram refused sendMessage (400): Bad Request: chat not found`        | Wrong chat id, or you never messaged the bot.                                                                                                                    |
+| `Telegram sendMessage request failed: ...`                               | No network, or no answer within 15 seconds.                                                                                                                      |
 
 The bot token never appears in any message or log line from this command.
 

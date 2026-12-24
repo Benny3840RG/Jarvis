@@ -14,7 +14,10 @@ import {
   TelegramSendError,
   sendTelegramMessage,
 } from "../src/integrations/telegram/telegramClient.js";
-import { runTelegramBrief } from "../src/integrations/telegram/telegramBrief.js";
+import {
+  BRIEF_RETRY_DELAYS_MS,
+  runTelegramBrief,
+} from "../src/integrations/telegram/telegramBrief.js";
 
 const TOKEN = "123456789:AAH-secret_token_value_0123456789abcd";
 const CHAT = "987654321";
@@ -334,7 +337,45 @@ describe("runTelegramBrief", () => {
         detail: "x",
       });
     };
-    await assert.rejects(runTelegramBrief({ env, fetchImpl }));
+    const waits: number[] = [];
+    await assert.rejects(
+      runTelegramBrief({ env, fetchImpl, wait: async (ms) => void waits.push(ms) }),
+    );
+    assert.deepEqual(waits, [...BRIEF_RETRY_DELAYS_MS]);
     assert.ok(calls.every((url) => new URL(url).hostname !== "api.telegram.org"));
+  });
+
+  it("tries again when the first read fails, and sends the brief once", async () => {
+    const hosts: string[] = [];
+    const fetchImpl = async (url: string | URL | Request) => {
+      const { hostname } = new URL(String(url));
+      hosts.push(hostname);
+      if (hostname === "api.telegram.org")
+        return jsonResponse(200, { ok: true, result: { message_id: 8 } });
+      if (hosts.length === 1)
+        return jsonResponse(503, { status: 503, title: "Brief Unavailable", detail: "x" });
+      return jsonResponse(200, { data: brief({}) });
+    };
+    const waits: number[] = [];
+    const result = await runTelegramBrief({
+      env,
+      fetchImpl,
+      wait: async (ms) => void waits.push(ms),
+    });
+    assert.deepEqual(result, { status: "sent", messageId: 8 });
+    assert.deepEqual(waits, [BRIEF_RETRY_DELAYS_MS[0]]);
+    assert.equal(hosts.filter((host) => host === "api.telegram.org").length, 1);
+  });
+
+  it("never retries sending, which could deliver the brief twice", async () => {
+    let sends = 0;
+    const fetchImpl = async (url: string | URL | Request) => {
+      if (new URL(String(url)).hostname !== "api.telegram.org")
+        return jsonResponse(200, { data: brief({}) });
+      sends += 1;
+      return jsonResponse(500, { ok: false });
+    };
+    await assert.rejects(runTelegramBrief({ env, fetchImpl, wait: async () => {} }));
+    assert.equal(sends, 1);
   });
 });

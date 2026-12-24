@@ -66,11 +66,16 @@ ElevenLabs voice id) for the server, and the HUD speaks NOLAN's replies in
 that voice. The page posts the reply text to `POST /api/v1/hud/speech`
 (loopback, same-origin only), which calls ElevenLabs (`eleven_flash_v2_5`,
 MP3) and returns the audio. Only the text is sent. Text is limited to 900
-characters and calls to 120 an hour; the last 24 phrases are cached in
+characters and calls to 400 an hour; the last 24 phrases are cached in
 memory. Without either variable the route answers 503 and the HUD uses the
 browser voice, as before. If ElevenLabs fails or refuses a call (for example
 an account limit), that reply is spoken in the browser voice and the HUD
 stays on it for 5 minutes before trying ElevenLabs again.
+
+A conversation is spoken as it is written: NOLAN starts on the first sentence
+while the rest is still coming, and says "Let me look that up." when a web
+search starts. Each piece is one speech call, so a reply uses several. Stop
+ends the reply and requests no further pieces.
 
 The character allowance left on the ElevenLabs plan appears on Settings →
 Limits as "NOLAN voice characters (ElevenLabs)", read from

@@ -14,7 +14,8 @@ const ELEVENLABS_API_ORIGIN = "https://api.elevenlabs.io";
 export const ELEVENLABS_MODEL_ID = "eleven_flash_v2_5";
 const OUTPUT_FORMAT = "mp3_44100_128";
 export const SPEECH_MAX_CHARS = 900;
-export const SPEECH_CALLS_PER_HOUR = 120;
+/** One reply is now several short calls, so this is about 100 replies. Characters are what cost. */
+export const SPEECH_CALLS_PER_HOUR = 400;
 const SPEECH_CACHE_ENTRIES = 24;
 const SPEECH_TIMEOUT_MS = 15_000;
 const HOUR_MS = 60 * 60 * 1000;

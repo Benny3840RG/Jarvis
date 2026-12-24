@@ -369,6 +369,12 @@
                 "schema": {
                   "$ref": "#/components/schemas/VoiceDispatchResponse"
                 }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "description": "Sent only when the request accepts application/x-ndjson and the utterance becomes a conversation. One JSON object per line: zero or more {\"say\": string} pieces to speak in order, then {\"result\": VoiceDispatchResponse}. A stream that ends without a result line failed."
+                }
               }
             }
           },
