@@ -28,6 +28,24 @@ describe("NOLAN identity and guarded voice compatibility", () => {
     }
   });
 
+  it("hears the wake word after a short greeting", () => {
+    for (const input of [
+      "Morning, Nolan. Add a task",
+      "Good morning Nolan, add a task",
+      "G'day Nolan add a task",
+      "Hey Nolan, add a task",
+    ]) {
+      const heard = splitVoiceWakeWord(input);
+      assert.equal(heard.heard, true, input);
+      assert.equal(heard.rest, "add a task", input);
+      assert.equal(heard.restCased.toLowerCase(), "add a task", input);
+    }
+    assert.equal(splitVoiceWakeWord("Morning Nolanx add a task").heard, false);
+    assert.equal(splitVoiceWakeWord("Morning everyone, Nolan add a task").heard, false);
+    assert.equal(splitVoiceWakeWord("Morning").heard, false);
+    assert.equal(voiceUtteranceForSession({ transcript: "Morning, Nolan" }).wakeAuthorized, false);
+  });
+
   it("rejects similarly prefixed words and unauthorised indirect transcripts", () => {
     for (const input of [
       "nolanx add a task",

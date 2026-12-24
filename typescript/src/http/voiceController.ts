@@ -34,6 +34,7 @@ import {
 } from "../voice/voiceDirectWrite.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import type { WorkbenchService } from "../workbench/workbenchService.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateVoiceSession,
@@ -44,6 +45,7 @@ import {
   HTTP_TOOL_ACTIONS,
   HTTP_VOICE_CONVERSATION,
   HTTP_VOICE_DIRECT_WRITER,
+  HTTP_WORKBENCH,
   HTTP_VOICE_REGISTRY,
   HTTP_VOICE_WRITE_TARGET,
 } from "./tokens.js";
@@ -110,6 +112,9 @@ export class VoiceController implements OnModuleDestroy {
     @Optional()
     @Inject(HTTP_VOICE_DIRECT_WRITER)
     private readonly directWriter?: VoiceDirectWriter | null,
+    @Optional()
+    @Inject(HTTP_WORKBENCH)
+    private readonly workbench?: WorkbenchService | null,
   ) {
     if (this.conversation) this.registry.onRemove((session) => this.conversation?.clear(session));
   }
@@ -179,11 +184,26 @@ export class VoiceController implements OnModuleDestroy {
         pending: session.pending() ?? null,
       };
     }
+    // "Allow eight hours at a hundred an hour" with no quote named: the
+    // workbench names the quote of the job we're on, so the quote path (#973)
+    // reads it back and saves it on "Nolan confirm". Change notes said with it
+    // are kept as context. Alternatives get the same rewrite, so a recogniser
+    // disagreement on a figure still makes the turn ambiguous.
+    const quoteContext =
+      this.workbench && parsed.isFinal && prepared.wakeAuthorized
+        ? await this.workbench.prepareUtterance(prepared.transcript, prepared.alternatives ?? [])
+        : null;
     const dispatch = await session.handle({
-      transcript: prepared.transcript,
+      transcript: quoteContext?.transcript ?? prepared.transcript,
       isFinal: parsed.isFinal,
       wakeAuthorized: prepared.wakeAuthorized,
-      ...(prepared.alternatives ? { alternatives: prepared.alternatives } : {}),
+      ...(quoteContext
+        ? quoteContext.alternatives.length > 0
+          ? { alternatives: quoteContext.alternatives }
+          : {}
+        : prepared.alternatives
+          ? { alternatives: prepared.alternatives }
+          : {}),
     });
     if (
       dispatch.decision === "unrecognized" &&
@@ -192,6 +212,18 @@ export class VoiceController implements OnModuleDestroy {
       !hadPending &&
       !session.lastTurnRejectedDictation()
     ) {
+      // The job workbench ("what did we settle on for the deck", "hold off
+      // sending", "where did we get to") answers from its own record of what
+      // we were working on. It is deterministic and never sends anything.
+      if (this.workbench) {
+        const worked = await this.workbench.handle(prepared.transcript);
+        if (worked) {
+          return {
+            dispatch: { decision: "workbench" as const, reply: worked.reply.slice(0, 2000) },
+            pending: session.pending() ?? null,
+          };
+        }
+      }
       // "Thanks mate" gets a friendly fixed reply, not the model and not a refusal.
       const smallTalk = smallTalkReply(prepared.transcript, ownerClock());
       if (smallTalk) {
@@ -419,6 +451,12 @@ export class VoiceController implements OnModuleDestroy {
     });
     if (saved.status === "refused")
       return unsaved(`${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} ${saved.reason}`);
+    // The workbench remembers the saved change for "where did we get to". It
+    // is context only: a failure to record it never undoes the save.
+    const readBack = dispatch.capture.quoteLabour?.readBack;
+    if (this.workbench && readBack) {
+      await this.workbench.recordQuoteChange(readBack).catch(() => undefined);
+    }
     return {
       dispatch: {
         decision: "saved" as const,

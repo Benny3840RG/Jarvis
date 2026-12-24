@@ -45,6 +45,7 @@ import {
   nodeNetworkTelemetryDeps,
   readNetworkTelemetry,
 } from "./networkTelemetry.js";
+import type { WorkbenchService } from "../workbench/workbenchService.js";
 import { JarvisProblem } from "./problemDetails.js";
 import { PublicRoute } from "./publicRoute.js";
 import { SystemStatusService } from "./systemStatusService.js";
@@ -55,6 +56,7 @@ import {
   HTTP_CREDENTIALS,
   HTTP_DEVELOPMENT_LIVE_WORK,
   HTTP_LIMITS,
+  HTTP_WORKBENCH,
   HTTP_ENQUIRY_STORE,
   HTTP_ERRAND_STORE,
   HTTP_INVOICE_STORE,
@@ -132,6 +134,9 @@ export class HudController {
     @Optional()
     @Inject(HTTP_LIMITS)
     private readonly limits?: LimitsReader,
+    @Optional()
+    @Inject(HTTP_WORKBENCH)
+    private readonly workbench?: WorkbenchService | null,
   ) {}
 
   @PublicRoute()
@@ -182,6 +187,7 @@ export class HudController {
       host: () => readHostTelemetry(nodeHostTelemetryDeps()),
       development: this.developmentStatus,
       network: this.networkTelemetry,
+      workbench: this.workbench ? () => (this.workbench as WorkbenchService).view() : null,
     });
   }
 

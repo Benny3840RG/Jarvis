@@ -99,6 +99,14 @@ const RUNDOWN_PHRASES: ReadonlySet<string> = new Set([
   "what have i got on",
   "whats happening today",
   "what is happening today",
+  "what needs me today",
+  "what actually needs me today",
+  "what needs me",
+  "what actually needs me",
+  "what needs my attention today",
+  "what needs my attention",
+  "what needs doing today",
+  "what do i need to do today",
 ]);
 
 /** Lower-case words only: apostrophes dropped, other punctuation a space, "please" trimmed. */

@@ -53,6 +53,8 @@ export type ReminderRequestUpdate = {
   due?: { text: string; timezone?: string } | null;
 };
 
+import type { WorkbenchView } from "../workbench/workbenchService.js";
+
 export type HudLimitsChip = {
   state: "OK" | "WARN" | "STOPPED" | "UNKNOWN" | "NO LIMIT";
   label: string;
@@ -89,6 +91,8 @@ export type DashboardSnapshot = {
   development?: HudDevelopmentStatus;
   /** NETWORK INTEGRITY plate. Only the loopback HUD snapshot reads this. */
   network?: HudNetworkTelemetry;
+  /** NOLAN job workbench (Job draft panel). Only the loopback HUD snapshot reads this; absent means unknown. */
+  workbench?: WorkbenchView;
   counts: {
     activeTasks: number;
     completedTasks: number;

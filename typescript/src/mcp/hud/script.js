@@ -194,7 +194,7 @@
             healthCheckInFlight = false;
           }
         }
-        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) { state.host = data.host && typeof data.host === "object" ? data.host : null; state.development = data.development && typeof data.development === "object" ? data.development : null; state.network = data.network && typeof data.network === "object" ? data.network : null; } if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
+        function update(result) { const data = structured(result); if (!data || typeof data !== "object") return; if (data.status && typeof data.status === "object") { state.status = data.status; state.lastStatusAt = Date.now(); } if (data.settings && data.settings.timezone && typeof data.settings.timezone === "object") state.generalSettings = data.settings; if (Array.isArray(data.tasks)) { state.tasks = data.tasks.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.tasksLoaded = true; } if (Array.isArray(data.reminders)) { state.reminders = data.reminders.filter((item) => !(state.removedIds && state.removedIds.has(item.id))); state.remindersLoaded = true; } if (data.brief && typeof data.brief === "object") state.brief = data.brief; if (data.quoteRegister && typeof data.quoteRegister === "object") { state.quoteRegisterStatus = data.quoteRegister.status === "ready" ? "ready" : "unavailable"; state.quotes = Array.isArray(data.quoteRegister.quotes) ? data.quoteRegister.quotes : []; } if ("inbox" in data) state.inbox = data.inbox; if ("activity" in data) state.activity = data.activity; if ("liveWork" in data) state.liveWork = data.liveWork; if ("credentials" in data) state.credentials = data.credentials; if (data.limits && typeof data.limits === "object") state.limits = data.limits; if ("host" in data || (data.counts && typeof data.counts === "object")) { state.host = data.host && typeof data.host === "object" ? data.host : null; state.development = data.development && typeof data.development === "object" ? data.development : null; state.network = data.network && typeof data.network === "object" ? data.network : null; } if ("workbench" in data) state.workbench = data.workbench && typeof data.workbench === "object" ? data.workbench : null; if ("approvals" in data) state.approvals = data.approvals; else if (data.counts && typeof data.counts === "object") state.approvals = null; if (data.counts && typeof data.counts === "object") state.counts = data.counts; else recalc(); render(); }
         window.addEventListener("message", (event) => { if (event.source !== window.parent) return; const message = event.data; if (!message || message.jsonrpc !== "2.0") return; if (typeof message.id === "number") { const waiting = pending.get(message.id); if (!waiting) return; pending.delete(message.id); if (message.error) waiting.reject(message.error); else waiting.resolve(message.result); return; } if (message.method === "ui/notifications/tool-result") update(message.params); }, { passive: true });
         const bridgeReady = (async () => { await request("ui/initialize", { appInfo: { name: "jarvis-dashboard", version: "0.2.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }); notify("ui/notifications/initialized", {}); bridgeInitialised = true; void checkConnectionHealth(true); activity("HUD bridge online", "MCP Apps connection initialised"); })();
         async function callTool(name, args = {}) { await bridgeReady; const result = await request("tools/call", { name, arguments: args }); update(result); return result; }
@@ -608,12 +608,13 @@
         function todayDue(reminder) { if (typeof reminder.dueAt === "number") { try { return new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(reminder.dueAt)); } catch { /* fall through */ } } return reminder.dueRaw ? String(reminder.dueRaw) : "No time set"; }
         function plural(count, one, many) { return count + " " + (count === 1 ? one : many); }
         // BEGIN today-summary
-        function todaySummaryText(taskCount, overdueCount, errandCount, loaded) {
+        function todaySummaryText(taskCount, overdueCount, errandCount, loaded, draftCount) {
           var parts = [];
           var count = function (n, one, many) { return n + " " + (n === 1 ? one : many); };
           if (taskCount > 0) parts.push(count(taskCount, "task", "tasks"));
           if (overdueCount > 0) parts.push(count(overdueCount, "overdue reminder", "overdue reminders"));
           if (errandCount > 0) parts.push(count(errandCount, "errand", "errands"));
+          if (draftCount > 0) parts.push(count(draftCount, "job draft to decide", "job drafts to decide"));
           if (parts.length) return parts.join(" · ");
           return loaded ? "All clear. Nothing needs doing right now." : "Loading your day…";
         }
@@ -647,7 +648,7 @@
           text(approvals, waiting === 1 ? "1 thing is waiting for your approval" : waiting + " things are waiting for your approval");
           const approvalsCount = byId("nav-approvals-count"); if (approvalsCount) text(approvalsCount, waiting);
           renderQuoteChase(now);
-          text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded));
+          text(byId("today-summary"), todaySummaryText(open.length, overdue, errands ? errands.length : 0, state.tasksLoaded && state.remindersLoaded, state.workbench && state.workbench.needsDecision ? 1 : 0));
           const navCount = byId("nav-today-count"); if (navCount) text(navCount, open.length + overdue);
         }
         function render() { renderToday(); renderCounts(); renderFocus(); renderBoard(); renderReminders(); renderSystems(); renderCategories(); renderPriorities(); renderRightReminders(); renderOperations(); renderActivity(); renderInbox(); renderActivityTimeline(); renderLiveWork(); renderGeneral(); renderCredentials(); renderLimitsChip(); renderTeamBoard(); hudPanelRegistry.forEach((panel) => { if (typeof panel.render !== "function") return; try { panel.render(state); } catch { /* an extension panel stays fail-closed */ } }); }
@@ -775,6 +776,7 @@
         /*hud:include scripts/06-quote-from-photos.js*/
         /*hud:include scripts/07-create-quote.js*/
         /*hud:include scripts/08-reminder-alerts.js*/
+        /*hud:include scripts/10-job-draft.js*/
         function renderConsole() {
           const status = state.status;
           const layers = layerEntries();
@@ -1110,7 +1112,7 @@
               ? { label: answer, tone: "ok" }
               : { label: "Sorry, I couldn't get an answer for that just now.", tone: "warn" };
           }
-          if (dispatch && dispatch.decision === "conversation") {
+          if (dispatch && (dispatch.decision === "conversation" || dispatch.decision === "workbench")) {
             var reply = typeof dispatch.reply === "string" ? dispatch.reply : "";
             return reply.trim()
               ? { label: reply, tone: "ok" }
@@ -1479,7 +1481,7 @@
                   renderLatency(startedAt, voiceClock(), false);
                   renderResult(payload.dispatch);
                   renderPending(payload.pending);
-                  var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone");
+                  var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone" || payload.dispatch.decision === "workbench");
                   if (written && typeof callTool === "function") callTool("show_jarvis_dashboard").catch(function () { /* the next poll catches up */ });
                 })
                 .catch(function (error) {
@@ -1732,6 +1734,7 @@
             { id: "systems", zone: "workspace", mount: "view-systems", title: "Systems" },
             { id: "presence", zone: "workspace", mount: "hud-presence", title: "Presence" },
             { id: "approvals", zone: "workspace", mount: "approvals-stage", title: "Approvals" },
+            { id: "job-draft", zone: "workspace", mount: "today-job-draft", title: "Job draft", render: renderJobDraft },
           ].forEach((panel) => registerHudPanel(panel));
         }
         if (typeof window !== "undefined") {
@@ -1741,134 +1744,7 @@
           };
         }
         // END hud-team-board
-        // BEGIN hud-backdrop
-        function startHudBackdrop() {
-          const canvas = byId("hud-backdrop");
-          if (!canvas || !canvas.getContext) return;
-          const ctx = canvas.getContext("2d");
-          let raf = 0;
-          let severity = document.body.dataset.backdropSeverity || "UNKNOWN";
-          function reduced() {
-            const motion = document.documentElement.dataset.consoleMotion;
-            if (motion === "reduce") return true;
-            if (motion && motion !== "system") return false;
-            return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-          }
-          function resize() {
-            const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-            const cssW = window.innerWidth;
-            const cssH = window.innerHeight;
-            const cap = 1920 * 1080;
-            const scale = Math.min(1, Math.sqrt(cap / Math.max(1, cssW * cssH * dpr * dpr)));
-            canvas.width = Math.max(1, Math.floor(cssW * dpr * scale));
-            canvas.height = Math.max(1, Math.floor(cssH * dpr * scale));
-            canvas.style.width = cssW + "px";
-            canvas.style.height = cssH + "px";
-          }
-          function palette() {
-            if (severity === "STOPPED") return { trace: [255, 122, 110], pulse: [255, 92, 117], speed: 1.45 };
-            if (severity === "WARN") return { trace: [217, 137, 56], pulse: [255, 176, 90], speed: 0.95 };
-            if (severity === "OK") return { trace: [168, 197, 139], pulse: [196, 214, 160], speed: 0.42 };
-            return { trace: [154, 146, 134], pulse: [184, 176, 162], speed: 0.2 };
-          }
-          function ink(rgb, alpha) {
-            return "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha + ")";
-          }
-          function calmAt(x, y, w, h) {
-            const dx = (x / w - 0.5) / 0.22;
-            const dy = (y / h - 0.4) / 0.18;
-            return dx * dx + dy * dy < 1 ? 0.62 : 1;
-          }
-          function draw(time) {
-            const w = canvas.width;
-            const h = canvas.height;
-            const pal = palette();
-            const still = reduced();
-            const t = still ? 0 : time * 0.001 * pal.speed;
-            ctx.clearRect(0, 0, w, h);
-            const veil = severity === "STOPPED" ? 0.18 : severity === "WARN" ? 0.08 : severity === "OK" ? 0.03 : 0.06;
-            ctx.fillStyle = ink(pal.trace, veil);
-            ctx.fillRect(0, 0, w, h);
-            for (let i = 0; i < 4; i += 1) {
-              const drift = still ? w * (0.15 + i * 0.2) : ((t * 22 + i * 240) % (w + 280)) - 140;
-              const y = h * (0.08 + i * 0.05);
-              ctx.fillStyle = "rgba(255, 220, 186, " + (0.06 * calmAt(w * 0.4, y, w, h)).toFixed(3) + ")";
-              ctx.beginPath();
-              ctx.ellipse(drift, y, w * 0.11, h * 0.028, 0, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            const horizon = h * 0.46;
-            for (let i = 0; i < 36; i += 1) {
-              const x = ((i * 97) % 1000) / 1000 * w;
-              const y = horizon + ((i * 13) % 11) * (h * 0.006);
-              const glow = still ? 0.28 : 0.12 + 0.7 * Math.abs(Math.sin(t * 1.6 + i));
-              ctx.fillStyle = "rgba(255, 214, 140, " + (glow * 0.5 * calmAt(x, y, w, h)).toFixed(3) + ")";
-              ctx.fillRect(x, y, Math.max(2, w / 520), Math.max(2, h / 300));
-            }
-            const waterTop = h * 0.62;
-            for (let row = 0; row < 6; row += 1) {
-              const y = waterTop + row * (h * 0.038);
-              ctx.strokeStyle = "rgba(186, 230, 236, " + (0.26 * calmAt(w * 0.5, y, w, h)).toFixed(3) + ")";
-              ctx.lineWidth = Math.max(1, w / 1100);
-              ctx.beginPath();
-              for (let x = 0; x <= w; x += Math.max(8, w / 90)) {
-                const wave = still ? 0 : Math.sin(x * 0.018 + t * 1.4 + row) * (2 + row * 0.5);
-                if (x === 0) ctx.moveTo(x, y + wave);
-                else ctx.lineTo(x, y + wave);
-              }
-              ctx.stroke();
-            }
-            const links = [
-              [0.62, 0.7, 0.74, 0.62],
-              [0.74, 0.62, 0.84, 0.72],
-              [0.7, 0.78, 0.84, 0.72],
-            ];
-            links.forEach((link, index) => {
-              const alpha = still ? 0.35 : 0.25 + 0.45 * Math.abs(Math.sin(t * 1.8 + index));
-              ctx.strokeStyle = ink(pal.pulse, alpha);
-              ctx.lineWidth = Math.max(1.5, w / 700);
-              ctx.beginPath();
-              ctx.moveTo(w * link[0], h * link[1]);
-              ctx.lineTo(w * link[2], h * link[3]);
-              ctx.stroke();
-            });
-            ctx.fillStyle = ink(pal.trace, 0.75);
-            ctx.font = Math.max(12, Math.floor(w / 120)) + "px sans-serif";
-            ctx.fillText(still ? "INSTRUMENT STILL" : "INSTRUMENT LIVE", 36, h - 14);
-          }
-          function loop(time) {
-            if (document.hidden) { raf = 0; return; }
-            draw(time || 0);
-            if (reduced()) { raf = 0; return; }
-            raf = window.requestAnimationFrame(loop);
-          }
-          function kick() {
-            if (raf) window.cancelAnimationFrame(raf);
-            raf = 0;
-            resize();
-            if (document.hidden) return;
-            raf = window.requestAnimationFrame(loop);
-          }
-          window.addEventListener("resize", kick);
-          document.addEventListener("visibilitychange", () => {
-            if (document.hidden) {
-              if (raf) window.cancelAnimationFrame(raf);
-              raf = 0;
-              return;
-            }
-            kick();
-          });
-          const watch = new MutationObserver(() => {
-            severity = document.body.dataset.backdropSeverity || "UNKNOWN";
-            if (!raf && !document.hidden) kick();
-          });
-          watch.observe(document.body, { attributes: true, attributeFilter: ["data-backdrop-severity"] });
-          watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-console-motion"] });
-          const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-          if (media.addEventListener) media.addEventListener("change", kick);
-          kick();
-        }
-        // END hud-backdrop
+        /*hud:include scripts/11-hud-backdrop.js*/
 
         function setCaptureMode(mode) { state.captureMode = mode; document.querySelectorAll("[data-capture]").forEach((button) => button.classList.toggle("active",button.dataset.capture === mode)); const category = byId("capture-category"); const due = byId("capture-due"); if (mode === "task") { text(byId("capture-title-label"),"Task command"); text(byId("capture-detail-copy"),"Category"); category.hidden = false; due.hidden = true; text(byId("capture-submit"),"ADD TASK"); } else { text(byId("capture-title-label"),"Reminder command"); text(byId("capture-detail-copy"),"When"); category.hidden = true; due.hidden = false; text(byId("capture-submit"),"SET REMINDER"); } }
         document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click",() => { document.querySelectorAll("[data-view]").forEach((candidate) => candidate.classList.toggle("active",candidate === button)); document.body.dataset.consoleView = button.dataset.view || "focus"; document.querySelectorAll(".view").forEach((view) => view.classList.toggle("active",view.id === `view-${button.dataset.view}`)); }));
