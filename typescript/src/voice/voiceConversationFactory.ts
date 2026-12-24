@@ -50,10 +50,10 @@ export function resolveVoiceConversationStatus(
   if (
     model.length > 128 ||
     [
-      bound(env, "JARVIS_VOICE_CONVERSATION_TIMEOUT_MS", 20_000, 120_000),
+      bound(env, "JARVIS_VOICE_CONVERSATION_TIMEOUT_MS", 45_000, 120_000),
       bound(env, "JARVIS_VOICE_CONVERSATION_MAX_CALLS_PER_HOUR", 120, 10_000),
       bound(env, "JARVIS_VOICE_CONVERSATION_MAX_UTTERANCE_CHARS", 500, 10_000),
-      bound(env, "JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS", 600, 2_000),
+      bound(env, "JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS", 900, 2_000),
       bound(env, "JARVIS_VOICE_CONVERSATION_HISTORY_MESSAGES", 12, 100),
     ].some((value) => value === null)
   )
@@ -83,11 +83,11 @@ export function createVoiceConversationFromEnv(env: Environment = process.env): 
         ? { apiKey: env.ANTHROPIC_API_KEY.trim() }
         : { authToken: env.ANTHROPIC_AUTH_TOKEN?.trim() }),
       model: status.model,
-      timeoutMs: bound(env, "JARVIS_VOICE_CONVERSATION_TIMEOUT_MS", 20_000, 120_000)!,
+      timeoutMs: bound(env, "JARVIS_VOICE_CONVERSATION_TIMEOUT_MS", 45_000, 120_000)!,
     }),
     maxCallsPerHour: bound(env, "JARVIS_VOICE_CONVERSATION_MAX_CALLS_PER_HOUR", 120, 10_000)!,
     maxUtteranceLength: bound(env, "JARVIS_VOICE_CONVERSATION_MAX_UTTERANCE_CHARS", 500, 10_000)!,
-    maxReplyLength: bound(env, "JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS", 600, 2_000)!,
+    maxReplyLength: bound(env, "JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS", 900, 2_000)!,
     historyLimit: bound(env, "JARVIS_VOICE_CONVERSATION_HISTORY_MESSAGES", 12, 100)!,
   });
   return { service, status };

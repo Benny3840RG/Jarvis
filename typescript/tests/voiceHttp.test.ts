@@ -11,7 +11,6 @@ import type { HttpAppConfig } from "../src/http/config.js";
 import type { PersistenceProvider } from "../src/persistence/persistence.js";
 import { captureCredentials, type CredentialsRuntime } from "../src/settings/credentialsStatus.js";
 import {
-  NOT_DONE_REPLY,
   VoiceConversationService,
   type VoiceConversationReasoner,
 } from "../src/voice/voiceConversation.js";
@@ -151,7 +150,7 @@ describe("voice HTTP boundary", () => {
     assert.equal((await send("Nolan any unpaid invoices")).dispatch.decision, "answered");
     assert.equal((await send("Nolan confirm")).dispatch.decision, "confirmation-not-pending");
     assert.equal((await send("Nolan cancel")).dispatch.decision, "confirmation-not-pending");
-    assert.equal((await send("Nolan tell me a joke")).dispatch.reply, NOT_DONE_REPLY);
+    assert.equal((await send("Nolan tell me a joke")).dispatch.reply, "Hello.");
     assert.deepEqual(calls, ["tell me a joke"]);
   });
 
@@ -181,6 +180,37 @@ describe("voice HTTP boundary", () => {
     assert.deepEqual(calls, [], "a refused dictation never reaches the reasoner");
     assert.equal((await send("Nolan tell me a joke")).dispatch.decision, "conversation");
     assert.deepEqual(calls, ["tell me a joke"]);
+  });
+
+  it("hands a question the command grammar trips over to conversation, but never a request", async () => {
+    const calls: string[] = [];
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ transcript }) => {
+        calls.push(transcript);
+        return { status: "answered", reply: "Hello." };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const sessionId = await openSession(app, "client");
+    const questions = [
+      "which quotes are still waiting on an answer?",
+      "what have I got on this week and what should I do first?",
+    ];
+    for (const question of questions) {
+      const result = (
+        await utter(app, sessionId, { transcript: `Nolan, ${question}`, isFinal: true })
+      ).json();
+      assert.equal(result.dispatch.decision, "conversation", question);
+      assert.equal(result.pending, null);
+    }
+    assert.equal(calls.length, questions.length);
+
+    const plain = await makeApp();
+    const plainSession = await openSession(plain, "client");
+    const without = (
+      await utter(plain, plainSession, { transcript: `Nolan, ${questions[1]}`, isFinal: true })
+    ).json();
+    assert.equal(without.dispatch.decision, "ambiguous", "unchanged with no conversation service");
   });
 
   it("does not converse while confirmation is pending or after a profile switch", async () => {

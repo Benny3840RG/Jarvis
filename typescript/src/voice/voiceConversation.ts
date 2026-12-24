@@ -58,6 +58,8 @@ export type ConversationReasonerInput = Readonly<{
   profile: VoiceProfile;
   catalog: readonly VoiceCommand[];
   history: readonly ConversationMessage[];
+  /** The owner clock, so "tomorrow" and "this week" mean something. */
+  clock?: Readonly<{ now: number; timezone: string }>;
   query: (commandId: string) => Promise<VoiceQueryAnswer>;
   /** Count a malformed provider tool request (no read is made) toward attempt precedence. */
   rejectMalformedRequest: () => void;
@@ -101,7 +103,7 @@ export class VoiceConversationService {
     this.#reasoner = options.reasoner;
     this.#maxCallsPerHour = options.maxCallsPerHour ?? 120;
     this.#maxUtteranceLength = options.maxUtteranceLength ?? 500;
-    this.#maxReplyLength = options.maxReplyLength ?? 600;
+    this.#maxReplyLength = options.maxReplyLength ?? 900;
     this.#historyLimit = options.historyLimit ?? 12;
     this.#clock = options.clock ?? Date.now;
   }
@@ -162,8 +164,9 @@ export class VoiceConversationService {
       this.#contexts.get(session) === activeContext &&
       session.profile === activeContext.profile &&
       input.live?.() !== false;
-    // Every query attempt this turn and its outcome. Only a lone successful one can supply speech.
+    // Every query attempt this turn: a proposal may never ride along with one.
     const attempts: VoiceQueryAnswer[] = [];
+    const clock = session.spokenDueContext();
     let result: ReasonerResult;
     try {
       result = await this.#reasoner.reply({
@@ -171,6 +174,7 @@ export class VoiceConversationService {
         profile: session.profile,
         catalog,
         history: [...context.messages],
+        ...(clock ? { clock } : {}),
         query: async (commandId) => {
           let answer: VoiceQueryAnswer;
           if (!stillLive()) {
@@ -198,8 +202,6 @@ export class VoiceConversationService {
       this.#lastRateLimitedAt = this.#clock();
     }
     if (!stillLive()) return { status: "unavailable", reason: "unavailable" };
-    // Attempt count outranks every reasoner outcome (provider-error, unavailable, order).
-    if (attempts.length > 1) return { status: "unavailable", reason: "tool-limit" };
     if (result.status === "proposed") {
       // A proposal must be the turn's only tool use: no query may ride along.
       if (attempts.length > 0) return { status: "unavailable", reason: "tool-limit" };
@@ -217,7 +219,7 @@ export class VoiceConversationService {
       return { status: "proposed", utterance };
     }
     if (result.status !== "answered") return result;
-    const decision = speechDecision(attempts, this.#maxReplyLength);
+    const decision = speechDecision(result.reply, this.#maxReplyLength);
     if (decision.status !== "answered") return decision;
     const reply = decision.reply;
     activeContext.messages.push(
@@ -256,30 +258,28 @@ export class VoiceConversationService {
   }
 }
 
-/** Fixed reply when no authoritative query was made; the model's own text is never spoken. */
-export const NOT_DONE_REPLY =
-  "Sorry, I can't help with that one yet, so I haven't done anything. You can ask what's on today, or tell me something to add.";
+/**
+ * The speech boundary. NOLAN speaks the model's own answer (owner decision,
+ * 25 Dec 2026). The limit matches what the voice service reads in one go; a
+ * reply that overruns it ends at its last complete sentence, never mid-thought.
+ */
+export function speechDecision(reply: string, maxReplyLength: number): ConversationResult {
+  const text = reply.trim();
+  if (!text) return { status: "unavailable", reason: "provider-error" };
+  if (text.length <= maxReplyLength) return { status: "answered", reply: text };
+  const whole = /^[\s\S]*[.!?](?=\s)/.exec(text.slice(0, maxReplyLength + 1))?.[0];
+  return whole
+    ? { status: "answered", reply: whole }
+    : { status: "unavailable", reason: "reply-too-long" };
+}
 
 /**
- * The whole speech boundary. Model text is never spoken; it only chooses read-only queries.
- *
- * - No query attempted: the fixed NOT_DONE_REPLY.
- * - More than one attempt (the sequence is ambiguous): unavailable, `tool-limit`.
- * - The single attempt was unavailable or refused: unavailable, `unavailable`.
- * - One successful query: its exact answer, or unavailable `reply-too-long` when it exceeds
- *   `maxReplyLength`. An authoritative answer is never truncated or reworded.
+ * True for speech that asks something ("which quotes are still waiting?").
+ * Requests phrased as questions ("can you add…") are deliberately excluded, so
+ * they keep going through the guarded command grammar.
  */
-export function speechDecision(
-  attempts: readonly VoiceQueryAnswer[],
-  maxReplyLength: number,
-): ConversationResult {
-  if (attempts.length === 0) return { status: "answered", reply: NOT_DONE_REPLY };
-  if (attempts.length > 1) return { status: "unavailable", reason: "tool-limit" };
-  const only = attempts[0]!;
-  if (only.status !== "answered") return { status: "unavailable", reason: "unavailable" };
-  if (only.answer.length === 0) return { status: "unavailable", reason: "unavailable" };
-  if (only.answer.length > maxReplyLength) {
-    return { status: "unavailable", reason: "reply-too-long" };
-  }
-  return { status: "answered", reply: only.answer };
+export function isSpokenQuestion(transcript: string): boolean {
+  return /^(?:(?:and|so|but|ok|okay|hey|well)[\s,]+)*(?:who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|has|have|should)(?:['’]?s|['’]?re|['’]?d)?\b/i.test(
+    transcript.trim(),
+  );
 }

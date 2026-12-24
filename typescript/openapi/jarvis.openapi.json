@@ -9735,7 +9735,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "description": "Spoken conversational reply. Present only for conversation. Bounded by JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS (default 600, at most 2000)."
+            "description": "Spoken conversational reply. Present only for conversation. Bounded by JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS (default 900, at most 2000)."
           },
           "conversationReason": {
             "type": "string",
