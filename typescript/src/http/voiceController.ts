@@ -25,6 +25,7 @@ import { smallTalkReply } from "../voice/voiceSmallTalk.js";
 import {
   dispatchConversationProposal,
   type VoiceConversationService,
+  isSpokenQuestion,
 } from "../voice/voiceConversation.js";
 import {
   isDirectVoiceWrite,
@@ -180,6 +181,9 @@ export class VoiceController implements OnModuleDestroy {
       transcript: prepared.transcript,
       isFinal: parsed.isFinal,
       wakeAuthorized: prepared.wakeAuthorized,
+      ...(this.conversation && !hadPending && isSpokenQuestion(prepared.transcript)
+        ? { conversationalQuestion: true }
+        : {}),
       ...(prepared.alternatives ? { alternatives: prepared.alternatives } : {}),
     });
     if (

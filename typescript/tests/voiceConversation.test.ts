@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 
 import {
-  NOT_DONE_REPLY,
   VoiceConversationService,
+  isSpokenQuestion,
+  speechDecision,
   type ConversationReasonerInput,
-  type ReasonerResult,
   type VoiceConversationReasoner,
 } from "../src/voice/voiceConversation.js";
 import { resolveVoiceConversationStatus } from "../src/voice/voiceConversationFactory.js";
@@ -75,7 +75,7 @@ it("bounds utterances, rolling calls, replies, context and read-only query acces
         status: "answered",
         answer: "No unpaid invoices.",
       });
-      return { status: "answered", reply: "Model text that is never spoken." };
+      return { status: "answered", reply: "None owing, boss." };
     },
   };
   const service = new VoiceConversationService({
@@ -93,16 +93,16 @@ it("bounds utterances, rolling calls, replies, context and read-only query acces
   });
   assert.deepEqual(await service.respond({ session: s, transcript: "one" }), {
     status: "answered",
-    reply: "No unpaid invoices.",
+    reply: "None owing, boss.",
   });
   assert.deepEqual(await service.respond({ session: s, transcript: "two" }), {
     status: "answered",
-    reply: "No unpaid invoices.",
+    reply: "None owing, boss.",
   });
-  assert.deepEqual(seen, [[], ["one", "No unpaid invoices."]]);
+  assert.deepEqual(seen, [[], ["one", "None owing, boss."]]);
   assert.deepEqual(
     service.history(s).map((m) => m.content),
-    ["two", "No unpaid invoices."],
+    ["two", "None owing, boss."],
   );
   assert.deepEqual(await service.respond({ session: s, transcript: "three" }), {
     status: "unavailable",
@@ -252,91 +252,101 @@ function harness(
   return { ask, state, service, s };
 }
 
-const SAFE = { status: "answered", reply: NOT_DONE_REPLY };
 const UNPAID = "client.unpaid-invoices";
 const SCHEDULE = "client.todays-schedule";
 const ok = (answer: string) => (): VoiceQueryAnswer => ({ status: "answered", answer });
 const down = (reason: string) => (): VoiceQueryAnswer => ({ status: "unavailable", reason });
 
-it("zero queries: always the fixed reply, whatever the model wrote", async () => {
-  const { ask, state } = harness({ [UNPAID]: ok("You have 3 unpaid invoices.") });
-  for (const text of [
-    "Hello.",
-    "Hi!",
-    "Which invoice do you mean?",
-    "What I know is you owe one million dollars?",
-    "What I know is your quote was sent?",
-    "Is invoice 12 paid?",
-    "The payment is complete.",
-    "I sent the quote.",
-    "",
-  ]) {
-    assert.deepEqual(await ask(text), SAFE, text);
-  }
-  assert.deepEqual(state.reads, [], "no read-model call was made");
+it("speaks the model's own answer to a general question, with no lookup needed", async () => {
+  const { ask, state, service, s } = harness();
+  const reply = "Eucalypts shed limbs in the heat. It's called summer branch drop.";
+  assert.deepEqual(await ask(reply), { status: "answered", reply });
+  assert.deepEqual(state.reads, []);
+  assert.deepEqual(
+    service.history(s).map((m) => m.content),
+    ["status?", reply],
+    "the answer is remembered, so a follow-up makes sense",
+  );
 });
 
-it("one successful query: the exact answer, never the model's wording", async () => {
-  let answer = "";
-  const { ask } = harness({ [UNPAID]: () => ({ status: "answered", answer }) });
-  for (const [authoritative, modelText] of [
-    ["Nothing's booked in for today.", "Jobs booked for today."],
-    ["You owe 3 dollars.", "You owe £3."],
-    ["No unpaid invoices.", "No unpaid invoices. The payment is complete."],
-    ["You have 3 unpaid invoices.", "Sure thing, Benny."],
-  ] as const) {
-    answer = authoritative;
-    assert.deepEqual(await ask(modelText, [UNPAID]), { status: "answered", reply: authoritative });
-  }
-});
-
-it("an answer exactly at the reply limit is spoken verbatim", async () => {
-  const answer = `No jobs booked for today. ${"x".repeat(10)}`;
-  const { ask } = harness({ [UNPAID]: ok(answer) }, { maxReplyLength: answer.length });
-  assert.deepEqual(await ask("ignored", [UNPAID]), { status: "answered", reply: answer });
-});
-
-it("an answer over the reply limit is never truncated: reply-too-long", async () => {
-  const answer = `No jobs booked for today. ${"x".repeat(639 - 26)}`;
-  assert.equal(answer.length, 639);
-  const { ask, service, s } = harness({ [SCHEDULE]: ok(answer) });
-  assert.deepEqual(await ask("Nothing's booked in for today.", [SCHEDULE]), {
-    status: "unavailable",
-    reason: "reply-too-long",
-  });
-  assert.deepEqual(service.history(s), [], "nothing is recorded for a turn that spoke nothing");
-});
-
-it("more than one query attempt fails closed, including a repeated one", async () => {
-  const { ask } = harness({
-    [UNPAID]: ok("No unpaid invoices."),
-    [SCHEDULE]: ok("No jobs."),
-  });
-  const unavailable = { status: "unavailable", reason: "tool-limit" };
-  assert.deepEqual(await ask("Both clear.", [UNPAID, SCHEDULE]), unavailable);
-  assert.deepEqual(await ask("Both clear.", [UNPAID, UNPAID]), unavailable);
-});
-
-it("invoice answer then unavailable schedule never speaks the invoice answer", async () => {
-  const { ask } = harness({
+it("answers one question from several lookups, even when one source is down", async () => {
+  const { ask, state } = harness({
     [UNPAID]: ok("No unpaid invoices."),
     [SCHEDULE]: down("Schedule unreadable."),
   });
-  assert.deepEqual(await ask("What's today's schedule?", [UNPAID, SCHEDULE]), {
-    status: "unavailable",
-    reason: "tool-limit",
-  });
-  assert.deepEqual(await ask("What's today's schedule?", [SCHEDULE, UNPAID]), {
-    status: "unavailable",
-    reason: "tool-limit",
-  });
+  const reply = "Nobody owes you anything, but I couldn't check the schedule.";
+  assert.deepEqual(await ask(reply, [UNPAID, SCHEDULE]), { status: "answered", reply });
+  assert.deepEqual(state.reads, [UNPAID, SCHEDULE]);
 });
 
-it("a lone unavailable or disallowed query is unavailable, not the fixed reply", async () => {
-  const { ask } = harness({ [SCHEDULE]: down("Schedule unreadable.") });
-  const unavailable = { status: "unavailable", reason: "unavailable" };
-  assert.deepEqual(await ask("You have jobs.", [SCHEDULE]), unavailable);
-  assert.deepEqual(await ask("Trailer is fine.", ["trailer.status"]), unavailable);
+it("an over-long reply ends at its last whole sentence, never mid-thought", () => {
+  assert.deepEqual(speechDecision("One. Two is long.", 17), {
+    status: "answered",
+    reply: "One. Two is long.",
+  });
+  assert.deepEqual(speechDecision("Costs 3.5 grand. Then it goes on", 20), {
+    status: "answered",
+    reply: "Costs 3.5 grand.",
+  });
+  assert.deepEqual(speechDecision("x".repeat(30), 20), {
+    status: "unavailable",
+    reason: "reply-too-long",
+  });
+  assert.deepEqual(speechDecision("  ", 20), { status: "unavailable", reason: "provider-error" });
+});
+
+it("tells the model the owner's local time", async () => {
+  let clock: ConversationReasonerInput["clock"];
+  const service = new VoiceConversationService({
+    reasoner: {
+      reply: async (input) => {
+        clock = input.clock;
+        return { status: "answered", reply: "Friday." };
+      },
+    },
+  });
+  const s = new VoiceSession({
+    profile: "client",
+    provider: new AbsentHardwareProvider(),
+    clock: () => 1234,
+    timezone: "Australia/Melbourne",
+  });
+  await service.respond({ session: s, transcript: "what day is it" });
+  assert.deepEqual(clock, { now: 1234, timezone: "Australia/Melbourne" });
+});
+
+it("recognises questions, and leaves requests to the guarded command grammar", () => {
+  for (const q of [
+    "which quotes are still waiting on an answer?",
+    "and how would I spot one?",
+    "what's the weather tomorrow",
+    "should I chase Dave",
+  ])
+    assert.equal(isSpokenQuestion(q), true, q);
+  for (const r of [
+    "add a task: what to buy",
+    "can you add a task",
+    "remind me to cancel",
+    "send the quote",
+    "whatever",
+    "island bench quote",
+  ])
+    assert.equal(isSpokenQuestion(r), false, r);
+});
+
+it("a proposal is refused if any lookup rode along with it", async () => {
+  const service = new VoiceConversationService({
+    reasoner: {
+      reply: async (input) => {
+        await input.query(UNPAID);
+        return { status: "proposed", proposal: { action: "add_errand", title: "Milk" } };
+      },
+    },
+  });
+  assert.deepEqual(await service.respond({ session: session(), transcript: "milk" }), {
+    status: "unavailable",
+    reason: "tool-limit",
+  });
 });
 
 it("sweeps expiry only while sessions exist and disposal stops the timer", async () => {
@@ -386,91 +396,46 @@ it("sweeps expiry only while sessions exist and disposal stops the timer", async
   }
 });
 
-it("two allowed queries then a reasoner provider-error is still tool-limit", async () => {
-  const service = new VoiceConversationService({
-    reasoner: {
-      reply: async (input) => {
-        await input.query(UNPAID);
-        await input.query(SCHEDULE);
-        return { status: "unavailable", reason: "provider-error" };
-      },
-    },
-  });
-  const s = new VoiceSession({
-    profile: "client",
-    provider: new AbsentHardwareProvider(),
-    queries: { answer: async () => ({ status: "answered", answer: "Fine." }) },
-  });
-  assert.deepEqual(await service.respond({ session: s, transcript: "status?" }), {
-    status: "unavailable",
-    reason: "tool-limit",
-  });
-});
-
-it("a disallowed trailer.status query is an attempt answered unavailable by the service", async () => {
+it("a disallowed trailer.status query never reaches the read model", async () => {
   const seen: VoiceQueryAnswer[] = [];
+  let reads = 0;
   const service = new VoiceConversationService({
     reasoner: {
       reply: async (input) => {
         seen.push(await input.query("trailer.status"));
-        return { status: "answered", reply: "ignored" };
+        return { status: "answered", reply: "I can't check the trailer from here." };
       },
     },
   });
   const s = new VoiceSession({
     profile: "client",
     provider: new AbsentHardwareProvider(),
-    queries: { answer: async () => ({ status: "answered", answer: "leak" }) },
+    queries: {
+      answer: async () => {
+        reads += 1;
+        return { status: "answered", answer: "leak" };
+      },
+    },
   });
-  assert.deepEqual(await service.respond({ session: s, transcript: "status?" }), {
-    status: "unavailable",
-    reason: "unavailable",
-  });
-  assert.deepEqual(
-    seen.map((a) => a.status),
-    ["unavailable"],
-  );
+  await service.respond({ session: s, transcript: "status?" });
+  assert.deepEqual(seen, [{ status: "unavailable", reason: "Voice query unavailable." }]);
+  assert.equal(reads, 0);
 });
 
-it("classifies a lone malformed request provider-error and any second request tool-limit", async () => {
-  let reads = 0;
-  const respond = (script: (input: ConversationReasonerInput) => Promise<ReasonerResult>) => {
-    const s = session();
-    const original = s.readOnlyQuery.bind(s);
-    s.readOnlyQuery = async (id) => {
-      reads += 1;
-      return original(id);
-    };
-    return new VoiceConversationService({ reasoner: { reply: script } }).respond({
-      session: s,
-      transcript: "hi",
-    });
-  };
-  assert.deepEqual(
-    await respond(async (i) => {
-      i.rejectMalformedRequest();
-      return { status: "unavailable", reason: "provider-error" };
-    }),
-    { status: "unavailable", reason: "provider-error" },
-  );
-  assert.equal(reads, 0);
-  assert.deepEqual(
-    await respond(async (i) => {
-      await i.query("trailer.status");
-      return { status: "answered", reply: "x" };
-    }),
-    { status: "unavailable", reason: "unavailable" },
-  );
-  assert.equal(reads, 0);
-  assert.deepEqual(
-    await respond(async (i) => {
-      i.rejectMalformedRequest();
-      await i.query("client.unpaid-invoices");
-      return { status: "unavailable", reason: "provider-error" };
-    }),
-    { status: "unavailable", reason: "tool-limit" },
-  );
-  assert.equal(reads, 1);
+it("a provider error is reported as one, whatever was looked up first", async () => {
+  const service = new VoiceConversationService({
+    reasoner: {
+      reply: async (input) => {
+        await input.query(UNPAID);
+        input.rejectMalformedRequest();
+        return { status: "unavailable", reason: "provider-error" };
+      },
+    },
+  });
+  assert.deepEqual(await service.respond({ session: session(), transcript: "status?" }), {
+    status: "unavailable",
+    reason: "provider-error",
+  });
 });
 
 it("reports its hourly call budget and when a turn was last refused for rate", async () => {

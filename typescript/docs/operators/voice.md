@@ -37,15 +37,15 @@ payloads, or a provider key as model content. The SDK uses its process key for
 API authentication; the key is never returned to the HUD, logged, or stored by
 the conversation feature. No conversation history is saved to JSON or Convex.
 
-The model can request only the existing read-only voice queries for the active
-profile. It cannot write, stage, approve, confirm, cancel, actuate, or switch
-profiles. If asked to do work, it must say it has not done it and give the
-catalogue phrase instead. Model-initiated actions require a later, separate
-reviewed change.
+NOLAN answers general questions in the model's own words and can search the web
+for anything current. For business facts the model can request only the existing
+read-only voice queries for the active profile. It cannot approve, confirm,
+cancel, actuate, or switch profiles. It can propose one change to a task,
+reminder or errand, which goes through the same path as saying it yourself.
 
 Defaults: 120 model calls per rolling hour per server process, 500 characters
-per utterance, 600 characters per spoken reply, 12 recent user/assistant
-messages per voice session, four model turns per utterance, and a 20-second
+per utterance, 900 characters per spoken reply, 12 recent user/assistant
+messages per voice session, eight model turns per utterance, and a 45-second
 request timeout. The first five limits can be adjusted with
 `JARVIS_VOICE_CONVERSATION_MAX_CALLS_PER_HOUR`,
 `JARVIS_VOICE_CONVERSATION_MAX_UTTERANCE_CHARS`,
@@ -53,13 +53,9 @@ request timeout. The first five limits can be adjusted with
 `JARVIS_VOICE_CONVERSATION_HISTORY_MESSAGES`, and
 `JARVIS_VOICE_CONVERSATION_TIMEOUT_MS`. Invalid limits disable conversation.
 History is discarded when the voice session ends, expires (an expiry sweep runs
-at least once a minute), is evicted, or switches profile. Spoken text is never
-model-authored: with no read-only query the fixed "I haven't done anything. Ask
-a catalogue question or say a catalogue command." is spoken; with exactly one
-successful query its exact answer is spoken. Several queries, an unavailable
-source, or an answer longer than the reply limit give a plain
-conversation-unavailable notice (`tool-limit`, `unavailable`, `reply-too-long`);
-the answer is never truncated. A later utterance, or a confirmation
+at least once a minute), is evicted, or switches profile. A reply over
+the limit ends at its last whole sentence. Longer answers use more of the
+ElevenLabs character allowance, and web searches are billed by Anthropic. A later utterance, or a confirmation
 armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice; the
 browser does not speak a fabricated answer.
 

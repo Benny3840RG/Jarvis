@@ -18,27 +18,32 @@ same session interrupts an in-flight reply, and the controller's liveness check
 query, every extra model call and the reply. For example, an unknown `Nolan how many unpaid invoices do I
 have?` may prompt the model to call the single `voice_query` tool with
 `client.unpaid-invoices`. The answer comes from `VoiceSession.readOnlyQuery`,
-which uses the same provider and spoken result as the catalogue command. An
-unavailable source is sent to the model as the tool result, but the turn then
-fails closed (see below); the model's wording is never spoken.
+which uses the same provider and spoken result as the catalogue command.
 
-Speech is bounded by one non-semantic rule (`speechDecision`). Model text is
-never spoken; the model only chooses which read-only query to run.
+NOLAN speaks the model's own answer (owner decision, 25 Dec 2026). Before that,
+model text was never spoken, so every general question got a fixed refusal. The
+model may make several read-only queries for one question; an unavailable source
+goes back to it as a failed tool result so it can say what it could not check.
+The Anthropic adapter also offers Anthropic-hosted web search for current facts.
 
-| Query attempts this turn                   | Outcome                                           |
-| ------------------------------------------ | ------------------------------------------------- |
-| none                                       | fixed "I haven't done anything" reply, `answered` |
-| more than one (any outcome)                | `unavailable`, `tool-limit`                       |
-| one, source unavailable or refused         | `unavailable`, `unavailable`                      |
-| one, answered, longer than the reply limit | `unavailable`, `reply-too-long`                   |
-| one, answered, within the limit            | the exact answer, verbatim                        |
+What still holds, in code:
 
-An authoritative answer is never truncated, shortened or reworded, and an
-earlier unrelated answer cannot stand in for a later failed one. The model also
-holds no capability to act. The HUD shows a fixed notice for each unavailable
-reason.
+- The model has no capability to send, approve, confirm, cancel or actuate.
+- A proposed change must be the turn's only tool use. It is refused after any
+  query or web search, so a web page cannot talk the model into a change.
+- Queries stay limited to the active profile's read-only catalogue.
+- A reply over the limit ends at its last whole sentence (`speechDecision`).
+
+What rests on instructions and the model, not code: that its wording matches the
+query answers, that it never claims an action happened, and that it keeps client
+details out of web searches. Treat a spoken business figure as a summary; the
+records remain authoritative.
+
+A wake-authorised question ("which quotes are still waiting?") that the command
+grammar would refuse, or would answer with "which command did you mean?" between
+read-only queries, goes to the conversation instead. Requests ("can you add…")
+do not: they stay with the guarded grammar.
 
 The Anthropic adapter is the only current reasoner. Configuration is explicit
 opt-in, and its request loop, timeout, call quota, input size and spoken output
-are bounded. Model-initiated actions are outside this boundary and require a
-separate reviewed change.
+are bounded.
