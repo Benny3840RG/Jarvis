@@ -179,7 +179,9 @@ export async function startJarvisMcpHttpServer(
   // Resolve the deployment's capability ceiling once, at startup, so a
   // misconfigured allowlist fails fast rather than per request. The guard is
   // immutable and shared across requests (the grant is static config today).
-  const capabilityGuard = new McpCapabilityGuard(resolveMcpCapabilityGrant(config.capabilities));
+  const capabilityGuard = new McpCapabilityGuard(
+    resolveMcpCapabilityGrant(config.capabilities, config.toolProfile),
+  );
 
   // One fetch-shaped MCP handler for the process. Its default stateless serving
   // builds a fresh, per-request server instance from this factory — the same

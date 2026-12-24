@@ -1,5 +1,22 @@
 # Jarvis TypeScript Roadmap
 
+## MCP read-only tool profile (2026-12-24)
+
+- Owner asked in chat on 2026-12-24: full by default, write tools hidden (not listed) in read-only mode. Claude is the builder.
+- Completed:
+  - Contract first: `x-chatgpt-app.mcpToolProfile` in `openapi/jarvis.openapi.json`.
+  - `JARVIS_MCP_PROFILE` (`full` default, or `read-only`), parsed in `src/mcp/config.ts`. Unknown values refuse startup.
+  - `readOnlyMcpTools()` in `src/mcp/capabilityGuard.ts`: tools whose every declared operation is a GET, derived from `MCP_TOOL_OPERATIONS`.
+  - `resolveMcpCapabilityGrant(capabilities, profile)`: read-only grants the read set; an allowlist entry naming a write tool under read-only throws.
+  - `bindCapabilityGuard` no longer registers tools outside the grant, so they are absent from `tools/list`. The call-time refusal stays as a second check.
+  - Docs: "Read-only tool profile" in `docs/operators/chatgpt-preview.md`.
+  - Tests: `tests/mcpToolProfile.test.ts`; `tests/mcpCapabilityEnforcement.test.ts` updated for hidden tools.
+- Behaviour change: with `JARVIS_MCP_CAPABILITIES` set, ungranted tools are now hidden rather than listed and refused.
+- No Convex, backup or HTTP route change.
+- Next:
+  1. Writes from Telegram staged through Approvals (`propose_change`). A message never both proposes and approves.
+  2. Per-session MCP grants (a token can only narrow the deployment grant).
+
 ## NOLAN Persistent Presence v1, steps 1–4 (2026-12-17)
 
 - Spec and owner decisions: `../docs/NOLAN-Persistent-Presence-v1.md`. Steps 5–7 design: `../docs/plans/nolan-persistent-presence-steps-5-7.md`.

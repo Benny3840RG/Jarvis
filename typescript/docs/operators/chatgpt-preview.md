@@ -77,6 +77,8 @@ JARVIS_TIMEZONE=Australia/Melbourne
 # Optional: exact browser origins allowed to call the loopback MCP endpoint.
 # Leave unset for native/non-browser MCP clients only.
 JARVIS_MCP_ALLOWED_ORIGINS=http://127.0.0.1:3000
+# Optional: read-only exposes only tools that read. Unset or "full" exposes all.
+# JARVIS_MCP_PROFILE=read-only
 ```
 
 `JARVIS_DEPLOYMENT_VERSION` is the deployment identity reported by the HTTP status contract. The
@@ -136,6 +138,27 @@ an integer from 1 to 120000). An invalid value refuses startup. If the ChatGPT
 connection closes first, the adapter cancels the outbound HTTP call. That stops
 the preview waiting; it does not undo a task or reminder the HTTP API has already
 accepted.
+
+## Read-only tool profile
+
+`JARVIS_MCP_PROFILE=read-only` limits the MCP adapter to tools that only read: every Jarvis API call
+the tool makes is a `GET`. That covers listing and getting tasks, reminders, clients, projects,
+quotes and the rest, plus status, the situation snapshot and the dashboard. Every create, update,
+delete, close, convert and persistence-settings action is left out.
+
+- Left-out tools are not registered. They do not appear in `tools/list`, so the model never sees
+  them. A call to one fails as an unknown tool and never reaches Jarvis HTTP.
+- Unset or `full` keeps every tool, which is the default.
+- Any other value refuses startup.
+- `JARVIS_MCP_CAPABILITIES` still narrows the set. Under `read-only`, an entry that names a write
+  tool refuses startup instead of being silently dropped.
+- With `JARVIS_MCP_CAPABILITIES` set, tools outside the allowlist are now hidden from `tools/list`
+  under either profile. Before this they were listed and refused when called.
+- The set comes from the declared tool-to-operation contract (`src/mcp/operationContract.ts`), so a
+  new write tool cannot become read-only by mistake.
+- The HUD's own writes go to Jarvis HTTP, not through MCP, so this profile does not change them.
+
+Use it whenever an MCP client should look but not touch, for example a ChatGPT Developer Mode tunnel.
 
 ## MCP inbound authentication
 
