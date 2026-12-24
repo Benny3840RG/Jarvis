@@ -1,5 +1,21 @@
 # Jarvis TypeScript Roadmap
 
+## Telegram decision notices (2026-12-24)
+
+- Owner asked in chat on 2026-12-24 ("start the Telegram approval notifications"). Claude is the builder.
+- Completed:
+  - The listener watches each proposal it stages (state `proposed`) and, after every poll, reads its state through the existing `GET /api/v1/projects/{projectId}/tool-actions/{actionId}`.
+  - When the state becomes approved, rejected, expired or revoked, it sends one message (`formatDecisionNotice`) and stops watching. An approval notice does not claim the change was made: the state records approval, not the run.
+  - A failed read or send is retried next round. A missing proposal (404) or an unknown state is dropped quietly. At most 20 are watched, for at most 7 days.
+  - Docs: "When you decide" in `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramApprovalNotice.test.ts`.
+- Decisions:
+  - The watch list is in memory, not persisted: no new stored state or backup change. After a restart, earlier proposals get no notice. This is documented.
+  - No contract change: the GET route already exists and is read-only.
+- Next:
+  1. Report whether an approved change actually ran (needs an execution read the listener can see).
+  2. Per-session MCP grants.
+
 ## Telegram changes staged for approval (2026-12-24)
 
 - Owner asked in chat on 2026-12-24: stage on the existing `nolan-voice` project; tasks and reminders. Claude is the builder.

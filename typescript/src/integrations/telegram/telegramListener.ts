@@ -45,6 +45,10 @@ export const TELEGRAM_CONFLICT_REPLY =
 export const TELEGRAM_NO_MESSAGE_ID_REPLY =
   "Not staged: Telegram gave this message no id, so it can't be tracked. Send it again.";
 export const TELEGRAM_TOO_LONG_REPLY = "Not staged: keep it under 200 characters.";
+/** At most this many staged proposals are watched for a decision; the oldest is dropped. */
+export const TELEGRAM_WATCH_LIMIT = 20;
+/** A proposal undecided for this long is no longer watched, and no notice is sent. */
+export const TELEGRAM_WATCH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const CAPTURE_TITLE_LIMIT = 200;
 
 /** What the listener sends to stage one change. Never message text beyond the title and due words. */
@@ -61,6 +65,30 @@ export interface TelegramJarvisReader {
   stageCaptureProposal?(
     body: TelegramCaptureRequest,
   ): Promise<{ toolActionId: string; projectId: string; state: string; replayed: boolean }>;
+  /** Read one proposal's state, to tell the owner when it is decided. */
+  getToolAction?(projectId: string, actionId: string): Promise<{ state: string }>;
+}
+
+/** A staged proposal the listener reports on once it is decided. */
+export type TelegramWatchedProposal = { projectId: string; description: string; stagedAt: number };
+
+/**
+ * The message for a decided proposal, or `undefined` while it still waits. It
+ * never says the change was made: the proposal's state shows approval, not the run.
+ */
+export function formatDecisionNotice(state: string, description: string): string | undefined {
+  switch (state) {
+    case "approved":
+      return `Approved: ${description}.\nCheck the Approvals page to see that it ran.`;
+    case "rejected":
+      return `Rejected: ${description}.\nNothing was changed.`;
+    case "expired":
+      return `Expired before approval: ${description}.\nNothing was changed. Send it again if you still want it.`;
+    case "revoked":
+      return `Approval revoked: ${description}.\nIt won't run.`;
+    default:
+      return undefined;
+  }
 }
 
 export type TelegramIntent = "brief" | "tomorrow" | "help";
@@ -225,6 +253,7 @@ async function stageFromTelegram(
   command: Extract<TelegramCommand, { kind: "task" | "reminder" }>,
   jarvis: TelegramJarvisReader,
   messageRef: string | undefined,
+  onStaged?: (staged: { toolActionId: string; projectId: string; description: string }) => void,
 ): Promise<string> {
   if (!jarvis.stageCaptureProposal) return TELEGRAM_NOT_READY_REPLY;
   if (messageRef === undefined) return TELEGRAM_NO_MESSAGE_ID_REPLY;
@@ -240,6 +269,13 @@ async function stageFromTelegram(
         };
   try {
     const result = await jarvis.stageCaptureProposal(body);
+    if (result.state === "proposed") {
+      onStaged?.({
+        toolActionId: result.toolActionId,
+        projectId: result.projectId,
+        description: describeStaged(command),
+      });
+    }
     const lead = result.replayed ? "Already staged for your approval" : "Staged for your approval";
     return [
       `${lead}: ${describeStaged(command)}.`,
@@ -257,7 +293,11 @@ export async function answerTelegramText(
   text: string,
   jarvis: TelegramJarvisReader,
   now: number,
-  message: { ref?: string; timezone?: string } = {},
+  message: {
+    ref?: string;
+    timezone?: string;
+    onStaged?: (staged: { toolActionId: string; projectId: string; description: string }) => void;
+  } = {},
 ): Promise<string> {
   const command = parseTelegramCommand(text, {
     now,
@@ -266,7 +306,7 @@ export async function answerTelegramText(
   if (command.kind === "help") return TELEGRAM_HELP_REPLY;
   if (command.kind === "too-long") return TELEGRAM_TOO_LONG_REPLY;
   if (command.kind === "task" || command.kind === "reminder") {
-    return stageFromTelegram(command, jarvis, message.ref);
+    return stageFromTelegram(command, jarvis, message.ref, message.onStaged);
   }
   try {
     if (command.intent === "brief") return formatBriefForTelegram(await jarvis.getDailyBrief());
@@ -328,6 +368,71 @@ export interface TelegramListenerState {
   offset?: number;
   /** Unknown account id -> when its last alert was sent (ms). */
   strangerAlerts?: Map<string, number>;
+  /** Tool action id -> a proposal staged from Telegram, awaiting a decision. In memory only. */
+  watched?: Map<string, TelegramWatchedProposal>;
+}
+
+function watch(
+  state: TelegramListenerState,
+  staged: { toolActionId: string; projectId: string; description: string },
+  now: number,
+): void {
+  const watched = (state.watched ??= new Map());
+  if (watched.has(staged.toolActionId)) return;
+  watched.set(staged.toolActionId, {
+    projectId: staged.projectId,
+    description: staged.description,
+    stagedAt: now,
+  });
+  while (watched.size > TELEGRAM_WATCH_LIMIT) {
+    const oldest = watched.keys().next().value as string;
+    watched.delete(oldest);
+  }
+}
+
+/**
+ * Tell the owner about each watched proposal that has been decided. A failed
+ * read or send leaves it watched for the next round; a missing proposal, an
+ * unknown state, or one past the age limit is dropped without a message.
+ */
+async function reportDecisions(
+  state: TelegramListenerState,
+  deps: TelegramPollDeps,
+  callOptions: { fetchImpl?: TelegramFetch; signal?: AbortSignal },
+): Promise<number> {
+  const watched = state.watched;
+  const read = deps.jarvis.getToolAction?.bind(deps.jarvis);
+  if (!watched || watched.size === 0 || !read) return 0;
+  let reported = 0;
+  for (const [actionId, proposal] of [...watched]) {
+    if (deps.now() - proposal.stagedAt > TELEGRAM_WATCH_MAX_AGE_MS) {
+      watched.delete(actionId);
+      continue;
+    }
+    let current: string;
+    try {
+      current = (await read(proposal.projectId, actionId)).state;
+    } catch (error: unknown) {
+      if (error instanceof JarvisApiError && error.status === 404) watched.delete(actionId);
+      continue;
+    }
+    if (current === "proposed") continue;
+    const notice = formatDecisionNotice(current, proposal.description);
+    if (notice === undefined) {
+      watched.delete(actionId);
+      continue;
+    }
+    try {
+      await sendTelegramMessage(deps.config, notice, callOptions);
+      watched.delete(actionId);
+      reported += 1;
+    } catch (error: unknown) {
+      deps.log(
+        `Decision notice failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
+  }
+  return reported;
 }
 
 function strangerAlertAllowed(
@@ -423,6 +528,7 @@ export async function pollTelegramOnce(
     const reply = await answerTelegramText(text, deps.jarvis, deps.now(), {
       ...(classified.messageRef === undefined ? {} : { ref: classified.messageRef }),
       ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
+      onStaged: (staged) => watch(state, staged, deps.now()),
     });
     try {
       await sendTelegramMessage(deps.config, reply, callOptions);
@@ -437,6 +543,8 @@ export async function pollTelegramOnce(
     state.offset = Math.max(state.offset ?? 0, update.update_id + 1);
   }
   summary();
+  const decided = await reportDecisions(state, deps, callOptions);
+  if (decided > 0) deps.log(`Decision notices sent: ${decided}.`);
   return { answered, ignored, alerted };
 }
 
