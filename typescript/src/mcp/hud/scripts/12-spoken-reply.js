@@ -1,3 +1,35 @@
+          // Each sentence is its own recording and they come back up to 6 dB apart, so every clip is
+          // brought to one loudness before it plays. Pauses are left out of the measurement.
+          var NOLAN_LOUDNESS = 0.12;
+          function evenGain(samples, rate) {
+            var step = Math.max(1, Math.round(rate / 50));
+            var powers = [];
+            var peak = 0;
+            for (var start = 0; start < samples.length; start += step) {
+              var end = Math.min(samples.length, start + step);
+              var sum = 0;
+              for (var i = start; i < end; i += 1) { sum += samples[i] * samples[i]; peak = Math.max(peak, Math.abs(samples[i])); }
+              powers.push(sum / (end - start));
+            }
+            var loudest = powers.reduce(function (most, power) { return Math.max(most, power); }, 0);
+            if (loudest < 0.00001) return 1;
+            var voiced = powers.filter(function (power) { return power > loudest * 0.01; });
+            var level = Math.sqrt(voiced.reduce(function (total, power) { return total + power; }, 0) / voiced.length);
+            // Never so loud that the peaks distort.
+            return Math.min(NOLAN_LOUDNESS / level, 0.97 / peak, 4);
+          }
+          // Anything that goes wrong here plays the clip as it came.
+          function evenVoice(blob) {
+            var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+            if (!Offline || !blob || typeof blob.arrayBuffer !== "function") return Promise.resolve(blob);
+            return blob.arrayBuffer().then(function (bytes) {
+              return new Promise(function (resolve, reject) { new Offline(1, 1, 44100).decodeAudioData(bytes, resolve, reject); });
+            }).then(function (sound) {
+              var samples = sound.getChannelData(0);
+              var gain = evenGain(samples, sound.sampleRate);
+              return new window.Blob([voiceWav(samples.map(function (sample) { return sample * gain; }), sound.sampleRate)], { type: "audio/wav" });
+            }).catch(function () { return blob; });
+          }
           // Speaks a reply handed over in pieces: each is fetched in NOLAN's voice while the one
           // before it plays, so he starts on the first sentence instead of waiting for the last.
           function startSpokenReply() {
@@ -74,7 +106,7 @@
                     return fetch("/api/v1/hud/speech", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: text }) }).then(function (response) {
                       if (!response.ok) throw new Error("speech " + response.status);
                       return response.blob();
-                    });
+                    }).then(evenVoice);
                   });
                   fetching = part.audio.catch(function () { /* handled when this piece is due */ });
                   speechInFlight = true;

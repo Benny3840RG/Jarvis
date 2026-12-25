@@ -85,6 +85,13 @@
             // "What's on today, Nolan?" Questions only: "remind me to call Nolan" is about someone else.
             return /^(?:who|what|when|where|why|how|which|is|are|do|does|did|can|could|will|would|should)\b.*[\s,](?:nolan|nolen|jarvis)$/i.test(text) ? text : undefined;
           }
+          // How long to wait for the rest of a sentence that stops part way, such as "remind me to
+          // ring Dan about". Only the recorder's text has question marks to go by.
+          function unfinishedMs(text, punctuated) {
+            if (/(?:[,\u2026\u2013\u2014-]|\.\.\.|\b(?:and|or|but|because|about|for|to|the|a|an|of|with|from|at|by|into|my|your|our|his|her|their|whether|if|than|which|is|are|was|were|um|uh))\s*$/i.test(text)) return 2500;
+            if (punctuated && /^(?:(?:hey|hi|ok|okay|so|and|nolan)[\s,]+)*(?:who|what|when|where|why|how|which|is|are|do|does|did|can|could|will|would|should)\b[^.?!]*$/i.test(text)) return 1500;
+            return 0;
+          }
           function discardHeld() {
             clearTimeout(heldTimer);
             held = null;
@@ -157,6 +164,8 @@
               ? { text: held.text + " " + text.trim(), alternatives: [], named: held.named }
               : { text: text, alternatives: result.alternatives, named: named };
             var recorder = state.recognition && state.recognition.recorded ? state.recognition : null;
-            // The recorder has already waited for the pause, so only wait if there is more on its way.
-            hold(!recorder ? UTTERANCE_HOLD_MS : recorder.busy() ? 4000 : 0);
+            // The recorder has already waited for the pause, so only wait if there is more on its way
+            // or he plainly has not finished.
+            var rests = unfinishedMs(held.text, !!recorder);
+            hold(!recorder ? Math.max(UTTERANCE_HOLD_MS, rests) : recorder.busy() ? 4000 : rests);
           }
