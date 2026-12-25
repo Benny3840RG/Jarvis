@@ -154,6 +154,78 @@ describe("voice HTTP boundary", () => {
     assert.deepEqual(calls, ["tell me a joke"]);
   });
 
+  it("takes the page's word that speech was for NOLAN on the client profile only", async () => {
+    const seen: (boolean | undefined)[] = [];
+    let reply = "Hello.";
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ overheard }) => {
+        seen.push(overheard);
+        return { status: "answered", reply };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const client = await openSession(app, "client");
+    const send = async (session: string, transcript: string, addressed?: string) =>
+      (
+        await utter(app, session, {
+          transcript,
+          isFinal: true,
+          ...(addressed ? { addressed } : {}),
+        } as Parameters<typeof utter>[2])
+      ).json();
+    assert.equal((await send(client, "tell me a joke")).dispatch.decision, "unrecognized");
+    for (const addressed of ["typed", "named", "open-mic"])
+      assert.equal(
+        (await send(client, "tell me a joke", addressed)).dispatch.decision,
+        "conversation",
+      );
+    assert.deepEqual(seen, [undefined, undefined, true]);
+    assert.equal((await send(client, "tell me a joke", "shouted")).status, 422);
+
+    reply = "[not for me]";
+    assert.equal(
+      (await send(client, "here is the news", "open-mic")).dispatch.conversationReason,
+      "not-addressed",
+    );
+
+    const trailer = await openSession(app, "trailer");
+    assert.equal(
+      (await send(trailer, "tell me a joke", "named")).dispatch.decision,
+      "unrecognized",
+      "equipment profiles ignore it",
+    );
+  });
+
+  it("takes a plain yes or no for a waiting read-back, on the client profile only", async () => {
+    const app = await makeApp();
+    const client = await openSession(app, "client");
+    const say = async (session: string, transcript: string) =>
+      (
+        await utter(app, session, {
+          transcript,
+          isFinal: true,
+          addressed: "open-mic",
+        } as Parameters<typeof utter>[2])
+      ).json();
+    assert.equal((await say(client, "yeah")).dispatch.decision, "unrecognized");
+    const armed = await say(client, "add a task: order bar oil");
+    assert.equal(armed.dispatch.decision, "awaiting-confirmation");
+    assert.equal((await say(client, "nah")).dispatch.decision, "cancelled");
+    await say(client, "add a task: order bar oil");
+    assert.notEqual((await say(client, "yeah mate")).dispatch.decision, "unrecognized");
+
+    const trailer = await openSession(app, "trailer");
+    const winch = (
+      await utter(app, trailer, { transcript: "Nolan winch up", isFinal: true })
+    ).json();
+    assert.equal(winch.dispatch.decision, "awaiting-confirmation");
+    assert.equal(
+      (await utter(app, trailer, { transcript: "Nolan yes", isFinal: true })).json().dispatch
+        .decision,
+      "unrecognized",
+    );
+  });
+
   it("streams a conversation in speakable pieces only to a client that asks for it", async () => {
     const reply = "Gum trees drop limbs to save water. It happens on hot, still days.";
     const reasoner: VoiceConversationReasoner = {

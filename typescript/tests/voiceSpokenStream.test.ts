@@ -169,7 +169,7 @@ describe("HUD spoken reply", () => {
       "readResponse",
       `var speechGeneration = 0, speechInFlight = false, nolanVoice = "unknown", nolanVoiceRetryAt = 0;
        var nolanAudio = null, nolanPlayerUnlocked = true;
-       function stopNolanAudio() {} function speechStatus() {}
+       function stopNolanAudio() {} function speechStatus() {} function noteSpeech() {} function noteSpeechEnded() {}
        ${source}
        return { startSpokenReply, readSpokenResponse, stop() { speechGeneration += 1; }, busy() { return speechInFlight; } };`,
     )(

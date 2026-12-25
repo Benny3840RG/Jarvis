@@ -9,7 +9,11 @@ import type {
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 
 import { JARVIS_INSTRUCTIONS } from "../mcp/persona.js";
-import type { ConversationReasonerInput, VoiceConversationReasoner } from "./voiceConversation.js";
+import {
+  NOT_FOR_ME,
+  type ConversationReasonerInput,
+  type VoiceConversationReasoner,
+} from "./voiceConversation.js";
 import {
   PROPOSE_CHANGE_DESCRIPTION,
   PROPOSE_CHANGE_INPUT_SCHEMA,
@@ -153,6 +157,12 @@ function doneNote(done: readonly string[] | undefined): string {
     ? `What you really did earlier in this conversation, oldest first: ${done.join("; ")}.`
     : "";
 }
+
+const OVERHEARD_NOTE =
+  "The latest message was picked up by an open microphone without your name in it. Benny is " +
+  "usually talking to you, so answer normally, including short or rough remarks. Only if it is " +
+  "clearly not meant for you, such as a television, a phone call or him talking to someone else, " +
+  `reply with exactly ${NOT_FOR_ME} and call no tools.`;
 
 /** Everything that stays the same from one question to the next, so it can be cached. */
 function standingPrompt(
@@ -343,7 +353,11 @@ export function createAnthropicVoiceReasoner(
           return { status: "unavailable", reason: "rate-limited" };
         }
         try {
-          const now = [doneNote(input.done), spokenNow(input.clock).trim()]
+          const now = [
+            doneNote(input.done),
+            input.overheard ? OVERHEARD_NOTE : "",
+            spokenNow(input.clock).trim(),
+          ]
             .filter(Boolean)
             .join("\n\n");
           const memory = memoryList(input.memory);

@@ -59,6 +59,7 @@ type Request = {
     isFinal?: boolean;
     alternatives?: string[];
     heardTranscript?: string;
+    addressed?: string;
   };
 };
 
@@ -71,6 +72,10 @@ function harness(
     speechThrows?: boolean;
     /** Treat every recognition session as long-lived (no rapid-end guard). */
     longSessions?: boolean;
+    /** How long to wait for the rest of a sentence (default 0: send at once). */
+    holdMs?: number;
+    /** How long NOLAN keeps listening without his name (default: the real 30 seconds). */
+    attentionMs?: number;
     conversationDispatch?:
       | { decision: "conversation"; reply: string }
       | { decision: "conversation-unavailable"; conversationReason: string };
@@ -202,6 +207,7 @@ function harness(
               : { heardTranscript: body.heardTranscript }),
             ...(body.alternatives ? { alternatives: body.alternatives } : {}),
           });
+          if (body.addressed && session.profile === "client") prepared.wakeAuthorized = true;
           let dispatch:
             | Awaited<ReturnType<VoiceSession["handle"]>>
             | NonNullable<typeof options.conversationDispatch> = await session.handle({
@@ -268,10 +274,13 @@ function harness(
           "var PROFILE_SWITCH_WAIT_MS = 10000;",
           `var PROFILE_SWITCH_WAIT_MS = ${options.switchWaitMs};`,
         )
-    ).replace(
-      "var RECOGNITION_SHORT_END_MS = 2000;",
-      `var RECOGNITION_SHORT_END_MS = ${options.longSessions ? 0 : 2000};`,
-    )}\nsetupVoiceConsole();`,
+    )
+      .replace("var UTTERANCE_HOLD_MS = 600;", `var UTTERANCE_HOLD_MS = ${options.holdMs ?? 0};`)
+      .replace("var ATTENTION_MS = 30000;", `var ATTENTION_MS = ${options.attentionMs ?? 30000};`)
+      .replace(
+        "var RECOGNITION_SHORT_END_MS = 2000;",
+        `var RECOGNITION_SHORT_END_MS = ${options.longSessions ? 0 : 2000};`,
+      )}\nsetupVoiceConsole();`,
   )(
     window,
     { getElementById: get, createElement: () => new Element() },
@@ -308,6 +317,9 @@ function harness(
     },
     stop() {
       get("voice-stop").fire("click");
+    },
+    finishSpeaking() {
+      speechUtterances.at(-1)?.onend?.();
     },
     pause(path: string, phase: "request" | "response" = "request") {
       const gate = deferred();
@@ -1246,13 +1258,14 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
   });
 
   it("accepts a spoken NOLAN wake on the initial and the resumed recogniser", async () => {
-    const h = harness({ longSessions: true });
+    const h = harness({ longSessions: true, attentionMs: 0 });
     const first = h.enable();
     first.emit("Nolan, any unpaid invoices");
     await flush();
     assert.equal(h.utterances().length, 1, "NOLAN reaches the server on the first session");
     assert.equal(h.utterances().at(-1)?.body.transcript, "any unpaid invoices");
     assert.equal(h.utterances().at(-1)?.body.heardTranscript, "Nolan, any unpaid invoices");
+    h.finishSpeaking();
     first.emit("Nolan any unpaid invoices", false);
     first.emit("Nolanx any unpaid invoices");
     first.emit("any unpaid invoices");
@@ -1270,6 +1283,133 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
     resumed.emit("Jarvis any unpaid invoices");
     await flush();
     assert.equal(h.utterances().length, 3, "the legacy wake word still works");
+  });
+
+  it("lets the owner just talk after Talk, his name or a reply", async () => {
+    const h = harness({ longSessions: true });
+    const mic = h.enable();
+    assert.equal(h.get("voice-listening").textContent, "Listening. Just talk.");
+    mic.emit("any unpaid invoices");
+    await flush();
+    assert.equal(h.utterances().length, 1);
+    assert.equal(h.utterances()[0]!.body.transcript, "any unpaid invoices");
+    assert.equal(h.utterances()[0]!.body.addressed, "open-mic");
+    assert.equal(h.utterances()[0]!.body.heardTranscript, undefined);
+    h.finishSpeaking();
+    mic.emit("what is on today");
+    await flush();
+    assert.equal(h.utterances().length, 2, "a follow-up needs no name either");
+  });
+
+  it("says it heard something but waits for his name once attention has closed", async () => {
+    const h = harness({ longSessions: true, attentionMs: 0 });
+    const mic = h.enable();
+    assert.match(h.get("voice-listening").textContent, /Waiting/);
+    mic.emit("and now the news at six");
+    await flush();
+    assert.equal(h.utterances().length, 0);
+    assert.match(h.get("voice-listening").textContent, /wasn't sure you meant me/);
+    for (const [heard, sent] of [
+      ["hey Nolan any unpaid invoices", "any unpaid invoices"],
+      ["Nolen any unpaid invoices", "any unpaid invoices"],
+      ["what is on today Nolan", "what is on today Nolan"],
+    ] as const) {
+      mic.emit(heard);
+      await flush();
+      assert.equal(h.utterances().at(-1)?.body.transcript, sent, heard);
+      assert.equal(h.utterances().at(-1)?.body.addressed, "named", heard);
+      h.finishSpeaking();
+    }
+    const before = h.utterances().length;
+    for (const other of ["remind me to call Nolan", "Nolanx any unpaid invoices", "Nolan's truck"])
+      mic.emit(other);
+    await flush();
+    assert.equal(h.utterances().length, before, "someone else's Nolan is not him");
+  });
+
+  it("joins a sentence split by a pause, including a pause after his name", async () => {
+    const h = harness({ longSessions: true, holdMs: 40 });
+    const mic = h.enable();
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 90));
+    mic.emit("Nolan");
+    mic.emit("any unpaid");
+    mic.emit(" invoices", false);
+    await settle();
+    assert.equal(h.utterances().length, 0, "still talking");
+    mic.emit(" invoices");
+    await settle();
+    assert.deepEqual(
+      h.utterances().map((request) => request.body.transcript),
+      ["any unpaid invoices"],
+    );
+  });
+
+  it("ignores his own voice, but lets the owner talk over him or stop him", async () => {
+    const reply = "Most people price a stump grind by the width of the stump.";
+    const h = harness({
+      longSessions: true,
+      conversationDispatch: { decision: "conversation", reply },
+    });
+    const mic = h.enable();
+    mic.emit("how do people price a stump");
+    await flush();
+    assert.equal(h.spoken.at(-1), reply);
+    mic.emit("people price a stump grind by the width", false);
+    mic.emit("people price a stump grind by the width");
+    await flush();
+    assert.equal(h.utterances().length, 1, "his own words are not a new question");
+
+    const cancels = h.speechCancels.count;
+    mic.emit("stop");
+    await flush();
+    assert.equal(h.utterances().length, 1, "stop is not sent anywhere");
+    assert.ok(h.speechCancels.count > cancels);
+
+    mic.emit("tell me about roof tiles instead");
+    await flush();
+    const before = h.speechCancels.count;
+    mic.emit("people price a stump grind by", false);
+    assert.equal(h.speechCancels.count, before, "his own words do not stop him");
+    mic.emit("people price a stump grind by stop the width", false);
+    assert.ok(h.speechCancels.count > before, "a stop buried in his own words does");
+    mic.emit("people price a stump grind by stop the width of the stump");
+    await flush();
+    assert.equal(h.utterances().length, 2, "and the jumble is not sent");
+    mic.emit("actually no make that gutters");
+    await flush();
+    assert.equal(h.utterances().at(-1)?.body.transcript, "actually no make that gutters");
+  });
+
+  it("stops listening when he judges the words were not for him, and says nothing", async () => {
+    const h = harness({
+      longSessions: true,
+      conversationDispatch: {
+        decision: "conversation-unavailable",
+        conversationReason: "not-addressed",
+      },
+    });
+    const mic = h.enable();
+    mic.emit("and that is the end of the bulletin");
+    await flush();
+    assert.equal(h.spoken.length, 0);
+    assert.match(h.get("voice-listening").textContent, /didn't think you meant me/);
+    mic.emit("more television");
+    await flush();
+    assert.equal(h.utterances().length, 1);
+  });
+
+  it("still needs the exact wake word on every profile that moves equipment", async () => {
+    const h = harness({ longSessions: true });
+    h.profile("crawler");
+    await flush();
+    const mic = h.enable();
+    for (const words of ["crawler halt", "hey Nolan crawler halt", "Nolen crawler halt"])
+      mic.emit(words);
+    await flush();
+    assert.equal(h.utterances().length, 0);
+    h.type("crawler status");
+    await flush();
+    assert.equal(h.utterances().at(-1)?.body.addressed, undefined);
   });
 
   it("confirms with a spoken NOLAN wake on a resumed session", async () => {
