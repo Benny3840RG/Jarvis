@@ -843,6 +843,39 @@
         }
       }
     },
+    "/nolan": {
+      "get": {
+        "operationId": "getNolanSwarmPage",
+        "summary": "Open the NOLAN swarm page",
+        "description": "Serves the page where the owner talks to NOLAN: a swarm over the harbour that moves with his voice. Loopback bind only, like GET /hud, and it runs the same voice console. This route is public (no Bearer token) and the page contains no service token and no credential value.",
+        "tags": ["System"],
+        "security": [],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false,
+            "idempotentHint": true
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "NOLAN swarm HTML. No token is embedded.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/hud/icon.png": {
       "get": {
         "operationId": "getHudIcon",

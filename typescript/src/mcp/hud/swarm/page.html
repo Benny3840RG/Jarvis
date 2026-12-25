@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b1c" />
+    <title>NOLAN</title>
+    <link rel="apple-touch-icon" href="/hud/icon.png" />
+    <link rel="icon" type="image/png" href="/hud/icon.png" />
+    <style>
+      /*hud:include swarm/page.css*/
+    </style>
+  </head>
+  <body>
+    <canvas id="swarm" aria-hidden="true"></canvas>
+    <header>
+      <h1>Nolan</h1>
+      <a href="/hud">Full HUD</a>
+    </header>
+    <main>
+      <button type="button" id="sun">
+        <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24">
+          <g id="sun-mic">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+          </g>
+          <rect id="sun-stop" x="7" y="7" width="10" height="10" rx="1.5" hidden />
+        </svg>
+        <span id="sun-label">Talk</span>
+      </button>
+    </main>
+    <section id="water">
+      <div id="answer" tabindex="0" role="region" aria-label="What was said">
+        <p id="voice-transcript" hidden></p>
+        <p id="voice-result" aria-live="polite">Ready when you are.</p>
+        <p id="voice-pending" hidden></p>
+      </div>
+      <div id="controls">
+        <form id="voice-typed">
+          <input
+            id="voice-text"
+            type="text"
+            autocomplete="off"
+            enterkeyhint="send"
+            placeholder="Or type to Nolan"
+            aria-label="Type to Nolan"
+          />
+          <button type="submit">Send</button>
+        </form>
+        <p id="voice-how">
+          Tap the sun and just talk. After a quiet spell, say “Nolan” or tap it again. If he gets
+          something wrong, say “Nolan undo”.
+        </p>
+        <p id="voice-attention" role="status"></p>
+        <p id="voice-output-status" role="status"></p>
+      </div>
+    </section>
+    <!-- The shared voice console's own controls. The sun works them, so they are not shown. -->
+    <div hidden>
+      <div id="voice-profiles"></div>
+      <button type="button" id="voice-enable">Talk</button>
+      <button type="button" id="voice-stop">Stop</button>
+    </div>
+    <script>
+      /*hud:include swarm/page.js*/
+    </script>
+  </body>
+</html>

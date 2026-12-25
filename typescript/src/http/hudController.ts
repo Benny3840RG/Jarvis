@@ -70,9 +70,10 @@ import {
   HTTP_QUOTE_STORE,
   HTTP_TOOL_ACTIONS,
 } from "./tokens.js";
-import { bundleHud } from "../mcp/hud/bundle.mjs";
+import { bundleHud, bundleSwarm } from "../mcp/hud/bundle.mjs";
 
 const HUD_HTML = bundleHud();
+const SWARM_HTML = bundleSwarm();
 // The iPhone Home Screen icon (owner request, 5 Dec 2026). Read once at start-up.
 const HUD_ICON = readFileSync(new URL("../mcp/assets/nolan-icon.png", import.meta.url));
 
@@ -148,6 +149,18 @@ export class HudController {
     reply.header("Cache-Control", "no-store");
     reply.header("Content-Security-Policy", HUD_CSP);
     return HUD_HTML;
+  }
+
+  /** NOLAN as a swarm over the harbour (owner request, 26 Dec 2026). Same voice, same limits as /hud. */
+  @PublicRoute()
+  @Get("nolan")
+  @Header("Referrer-Policy", "no-referrer")
+  swarm(@Res({ passthrough: true }) reply: FastifyReply): string {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    reply.header("Content-Type", "text/html; charset=utf-8");
+    reply.header("Cache-Control", "no-store");
+    reply.header("Content-Security-Policy", HUD_CSP);
+    return SWARM_HTML;
   }
 
   @PublicRoute()

@@ -43,6 +43,8 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /settings/limits",
   "GET /settings/persistence",
   "GET /hud",
+  // NOLAN as a swarm (owner request, 26 Dec 2026): loopback only, same voice routes as /hud.
+  "GET /nolan",
   // The HUD Home Screen icon (owner request, 5 Dec 2026): loopback only, no data.
   "GET /hud/icon.png",
   "GET /api/v1/hud/snapshot",

@@ -22,3 +22,12 @@ functions into a new `scripts/NN-name.js` piece.
 kept to bring in branches that still edit `src/mcp/dashboard-v1.html`: run it
 on that branch's version of the file, and it writes only if the result
 re-assembles to exactly that input.
+
+## The swarm page (`GET /nolan`)
+
+`swarm/` is a second page: NOLAN as a swarm over the harbour. `bundleSwarm()`
+joins it into one document and lifts the `voice-console` block out of the
+assembled HUD, so both pages always run the same voice code. `page.js` decides
+what he is doing (idle, listening, thinking, speaking) and works the sun
+button; `scene.js` draws it. His loudness is measured from a copy of each audio
+clip, never from the player, so the picture cannot interrupt his speech.
