@@ -957,6 +957,55 @@
         }
       }
     },
+    "/api/v1/hud/transcribe": {
+      "post": {
+        "operationId": "transcribeHudRecording",
+        "security": [{ "serviceToken": [] }],
+        "x-jarvis-auth": {
+          "mode": "service-token-or-local-loopback",
+          "anonymousScope": "local-serve-loopback-only"
+        },
+        "summary": "Turn a sentence recorded by the phone HUD into text",
+        "description": "Turns one recorded sentence (16-bit mono PCM WAV, 8 to 16 kHz, up to 900,000 bytes) into text with ElevenLabs Scribe, using ELEVENLABS_API_KEY. The recording is sent to ElevenLabs and is not stored or logged by Jarvis. Limited to 400 calls and 30 minutes of audio an hour. With no key configured this returns 503. Served on a loopback bind to the same-origin HUD without a token; non-loopback binds return 404. It writes nothing and acts on nothing.",
+        "tags": ["System"],
+        "x-mcp-tool": {
+          "exposed": false,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": true,
+            "idempotentHint": true
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "audio/wav": { "schema": { "type": "string", "format": "binary" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was said; empty when there were no words.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["text"],
+                  "properties": { "text": { "type": "string", "maxLength": 2000 } }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "502": { "description": "ElevenLabs did not return text." },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/api/v1/settings/credentials": {
       "get": {
         "operationId": "getCredentialsStatus",

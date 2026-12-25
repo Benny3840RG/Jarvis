@@ -54,6 +54,8 @@ const PUBLIC_OPERATIONS = new Set([
   "DELETE /api/v1/quotes/{quoteId}/revisions/{revision}/sent",
   // NOLAN's ElevenLabs voice for the HUD: loopback same-origin only, like the HUD buttons.
   "POST /api/v1/hud/speech",
+  // What was said into the phone HUD, as text (owner request, 25 Dec 2026): same access as speech.
+  "POST /api/v1/hud/transcribe",
   // The HUD's quote-from-photos DRAFT SCOPE button (owner request, 7 Dec 2026, #949): loopback same-origin only.
   "POST /api/v1/quotes/photo-drafts",
   // The HUD's create-quote form (owner request, 7 Dec 2026, #949): loopback same-origin only.
@@ -256,6 +258,8 @@ describe("HTTP route contract", () => {
       ["/api/v1/reminders/{reminderId}", "delete"],
       // NOLAN's ElevenLabs voice for the HUD (owner request, 2 Dec 2026).
       ["/api/v1/hud/speech", "post"],
+      // The phone HUD's recorded sentence, as text (owner request, 25 Dec 2026).
+      ["/api/v1/hud/transcribe", "post"],
       // The HUD quote inspector's "Mark as sent" (owner decision, 2 Dec 2026).
       ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "post"],
       ["/api/v1/quotes/{quoteId}/revisions/{revision}/sent", "delete"],

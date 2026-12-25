@@ -635,6 +635,57 @@ describe("NOLAN's ElevenLabs voice on the HUD", () => {
   });
 });
 
+describe("a sentence recorded by the phone HUD", () => {
+  const recording = {
+    method: "POST" as const,
+    url: "/api/v1/hud/transcribe",
+    headers: { "content-type": "audio/wav" },
+    payload: Buffer.from("not a recording"),
+  };
+
+  async function withKey(key: string | undefined, run: () => Promise<void>) {
+    const saved = process.env.ELEVENLABS_API_KEY;
+    if (key === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = key;
+    try {
+      await run();
+    } finally {
+      if (saved === undefined) delete process.env.ELEVENLABS_API_KEY;
+      else process.env.ELEVENLABS_API_KEY = saved;
+    }
+  }
+
+  it("answers 503 with no key, so the page can go back to the browser's own way", () =>
+    withKey(undefined, async () => {
+      const app = await open("127.0.0.1");
+      assert.equal((await app.inject(recording)).statusCode, 503);
+    }));
+
+  it("refuses anything that is not a recording", () =>
+    withKey("test-key", async () => {
+      const app = await open("127.0.0.1");
+      assert.equal((await app.inject(recording)).statusCode, 400);
+      const json = await app.inject({
+        method: "POST",
+        url: recording.url,
+        payload: { audio: "x" },
+      });
+      assert.equal(json.statusCode, 400);
+    }));
+
+  it("is refused from another website and without a token off loopback", () =>
+    withKey("test-key", async () => {
+      const app = await open("127.0.0.1");
+      const foreign = await app.inject({
+        ...recording,
+        headers: { ...recording.headers, "sec-fetch-site": "cross-site" },
+      });
+      assert.equal(foreign.statusCode, 401);
+      const remote = await open("0.0.0.0");
+      assert.equal((await remote.inject(recording)).statusCode, 401);
+    }));
+});
+
 describe("Tailscale Serve in front of the loopback HUD (#306)", () => {
   // What Tailscale Serve adds when it proxies a signed-in tailnet user (probed live, 5 Dec 2026).
   const viaServe = {

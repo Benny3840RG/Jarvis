@@ -1184,6 +1184,9 @@
             "audio-capture": "no microphone audio could be captured. Check the microphone and its input level",
             "language-not-supported": "the browser does not support speech recognition in en-AU",
             "aborted": "speech input was cancelled in the browser",
+            "recorder-off": "the Lenovo has no speech-to-text set up. You can still type",
+            "recorder-limit": "this hour's speech-to-text limit is used up. You can still type",
+            "recorder-failed": "your voice isn't getting through to be turned into text. Check the connection",
           };
           // Only a natural end (no error), no-speech and network are recoverable. Every other
           // code, known or not, stops safely.
@@ -1191,7 +1194,13 @@
           // A session that ends this soon after starting, this many times in a row, is not retried.
           var RECOGNITION_SHORT_END_MS = 2000;
           var RECOGNITION_SHORT_END_LIMIT = 3;
+          /*hud:include scripts/14-voice-recorder.js*/
           var caps = voiceCapabilities(typeof window !== "undefined" ? window : {});
+          var browserRecognition = caps.recognition;
+          var canRecord = canRecordVoice(window);
+          // iPhones and iPads record. Anything else does only when its own recogniser is missing or refuses.
+          var recordVoice = canRecord && (!browserRecognition || onAppleTouch(window));
+          caps.recognition = browserRecognition || canRecord;
           var state = {
             profile: "client", sessionId: null, sessionPromise: null, generation: 0,
             profilePending: false, profileFailed: false, commandQueue: Promise.resolve(),
@@ -1448,7 +1457,7 @@
                   renderLatency(startedAt, voiceClock(), false);
                   // Picked up without his name, and he judged it was not meant for him.
                   if (payload.dispatch && payload.dispatch.conversationReason === "not-addressed") {
-                    closeAttention("I heard that, but didn't think you meant me. Say “Nolan” or tap Talk.");
+                    closeAttention("I heard that, but didn't think you meant me. " + howToWake());
                     return;
                   }
                   renderResult(payload.dispatch, payload.spoken);
@@ -1577,81 +1586,7 @@
               root.append(button);
             });
           }
-          function startRecognition() {
-            var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            if (!Recognition || state.recognition || state.profilePending || state.profileFailed) return;
-            var recognition = new Recognition();
-            var recognitionGeneration = ++state.recognitionGeneration;
-            state.recognition = recognition;
-            recognition.continuous = true;
-            recognition.interimResults = true;
-            recognition.maxAlternatives = 5;
-            recognition.lang = "en-AU";
-            recognition.onresult = function (event) {
-              if (state.recognition !== recognition || recognitionGeneration !== state.recognitionGeneration) return;
-              var transcript = "";
-              for (var i = event.resultIndex; i < event.results.length; i += 1) {
-                transcript += event.results[i][0].transcript;
-              }
-              var heard = document.getElementById("voice-transcript");
-              if (heard) heard.textContent = transcript || "—";
-              var recognitionResult = finalVoiceRecognition(event);
-              if (justTalk()) {
-                if (recognitionResult) heardFinal(recognitionResult); else heardInterim(transcript);
-                return;
-              }
-              if (!recognitionResult) return;
-              var prepared = prepareVoiceDispatch(
-                recognitionResult.transcript,
-                true,
-                recognitionResult.alternatives,
-                WAKE_WORDS,
-              );
-              if (prepared) dispatch(prepared.transcript, prepared.isFinal, prepared.alternatives, prepared.heardTranscript);
-            };
-            var startedAt = voiceClock();
-            var recognitionError = "";
-            recognition.onerror = function (event) {
-              if (state.recognition !== recognition || recognitionGeneration !== state.recognitionGeneration) return;
-              var observed = (event && event.error) || "unknown";
-              // The first terminal or unknown code is kept: a later recoverable code must not
-              // downgrade it, and a later terminal code must not replace its notice.
-              if (RECOGNITION_RECOVERABLE_ERRORS.indexOf(recognitionError) >= 0) recognitionError = observed;
-            };
-            recognition.onend = function () {
-              // Stop, a profile switch and an explicit restart all advance the generation first,
-              // so only an ending the browser chose on its own reaches the code below.
-              if (state.recognition !== recognition || recognitionGeneration !== state.recognitionGeneration) return;
-              state.recognition = null;
-              var stopNotice = Object.prototype.hasOwnProperty.call(RECOGNITION_STOP_NOTICES, recognitionError)
-                ? RECOGNITION_STOP_NOTICES[recognitionError]
-                : "";
-              state.recognitionShortEnds =
-                voiceClock() - startedAt < RECOGNITION_SHORT_END_MS ? state.recognitionShortEnds + 1 : 0;
-              var recoverable = RECOGNITION_RECOVERABLE_ERRORS.indexOf(recognitionError) >= 0;
-              if (recoverable && state.recognitionShortEnds < RECOGNITION_SHORT_END_LIMIT) {
-                // The browser ends a recognition session after a silence or a network
-                // interruption. The microphone stays on until the operator presses Stop.
-                startRecognition();
-                // A profile switch in flight declines the restart; the control must then be usable again.
-                if (!state.recognition) updateMicrophoneControls();
-                return;
-              }
-              state.recognitionShortEnds = 0;
-              updateMicrophoneControls();
-              renderNotice(stopNotice
-                ? "Microphone stopped: " + stopNotice + " (" + recognitionError + "). Enable the microphone again to resume."
-                : !recoverable
-                  ? "Microphone stopped: speech recognition ended with an unexpected error (" + recognitionError + "). Enable the microphone again to resume."
-                  : "Microphone stopped: speech recognition keeps ending" + (recognitionError ? " (" + recognitionError + ")" : "") + ". Check the connection, then enable the microphone again.");
-            };
-            try { recognition.start(); }
-            catch (error) {
-              state.recognition = null;
-              renderNotice("Microphone unavailable. Use typed commands or enable the microphone again.");
-            }
-            updateMicrophoneControls();
-          }
+          /*hud:include scripts/15-recognition.js*/
           if (enableBtn)
             enableBtn.addEventListener("click", function () {
               state.recognitionShortEnds = 0;
@@ -1681,6 +1616,7 @@
             .then(readResponse)
             .then(function (data) { state.catalog = Array.isArray(data.commands) ? data.commands : []; renderCommands(); })
             .catch(function () { /* catalog is best-effort; typed fallback still works */ });
+          explainListening();
           renderProfiles();
           renderCommands();
         }
