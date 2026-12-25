@@ -70,6 +70,16 @@ describe("a pause for breath in the middle of a sentence", () => {
     assert.equal(nolan.sent.length, 1);
   });
 
+  it("drops a word he says again when he picks up, and the capital that comes with it", () => {
+    for (const rest of ["About the backfill on Monday", "The backfill on Monday"]) {
+      const nolan = listening();
+      nolan.hear("Remind me to ring Dan about");
+      nolan.talking();
+      nolan.hear(rest);
+      assert.deepEqual(nolan.sent, ["Remind me to ring Dan about the backfill on Monday"]);
+    }
+  });
+
   it("joins a question that has no question mark yet", () => {
     const nolan = listening();
     nolan.hear("How much concrete do I need");

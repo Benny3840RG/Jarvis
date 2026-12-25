@@ -92,6 +92,14 @@
             if (punctuated && /^(?:(?:hey|hi|ok|okay|so|and|nolan)[\s,]+)*(?:who|what|when|where|why|how|which|is|are|do|does|did|can|could|will|would|should)\b[^.?!]*$/i.test(text)) return 1500;
             return 0;
           }
+          // The second half arrives with a capital, and often repeats the word he paused on.
+          function joinHalves(first, second) {
+            var last = voiceWords(first).pop();
+            var words = second.split(/\s+/);
+            if (words.length > 1 && last && last === voiceWords(words[0])[0]) words.shift();
+            if (/^(?:The|A|An|And|Or|But|Because|About|For|To|Of|With|From|At|On|In|By|My|Whether|If)$/.test(words[0])) words[0] = words[0].toLowerCase();
+            return first + " " + words.join(" ");
+          }
           function discardHeld() {
             clearTimeout(heldTimer);
             held = null;
@@ -161,7 +169,7 @@
             if (speechInFlight) cancelSpeech();
             if (named && !rest) { openAttention(); return; }
             held = held
-              ? { text: held.text + " " + text.trim(), alternatives: [], named: held.named }
+              ? { text: joinHalves(held.text, text.trim()), alternatives: [], named: held.named }
               : { text: text, alternatives: result.alternatives, named: named };
             var recorder = state.recognition && state.recognition.recorded ? state.recognition : null;
             // The recorder has already waited for the pause, so only wait if there is more on its way
