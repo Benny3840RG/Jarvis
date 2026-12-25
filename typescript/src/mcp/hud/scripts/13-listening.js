@@ -23,7 +23,7 @@
             return timer;
           }
           function renderListening(message) {
-            var el = document.getElementById("voice-listening");
+            var el = document.getElementById("voice-attention");
             if (el) el.textContent = message || (!state.recognition ? "Microphone off." : attentive() ? "Listening. Just talk." : justTalk() ? "Waiting. Say “Nolan” or tap Talk." : "Say “Nolan” before every command.");
             updateMicrophoneControls();
           }
@@ -101,7 +101,7 @@
           }
           function heardInterim(text) {
             if (speechInFlight && interruptedBy(text)) interrupt();
-            // A sentence begun while he was listening counts, even if the time runs out before it ends.
+            // A sentence begun while his attention was open counts, even if the time runs out before it ends.
             segmentAttended = segmentAttended || attentive();
             if (segmentOverlapped === null) segmentOverlapped = speechInFlight || voiceClock() - speechEndedAt < ECHO_TAIL_MS;
             // Still talking: keep waiting, but never for ever if the recogniser goes quiet.

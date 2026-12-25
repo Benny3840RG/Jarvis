@@ -1288,7 +1288,7 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
   it("lets the owner just talk after Talk, his name or a reply", async () => {
     const h = harness({ longSessions: true });
     const mic = h.enable();
-    assert.equal(h.get("voice-listening").textContent, "Listening. Just talk.");
+    assert.equal(h.get("voice-attention").textContent, "Listening. Just talk.");
     mic.emit("any unpaid invoices");
     await flush();
     assert.equal(h.utterances().length, 1);
@@ -1304,11 +1304,11 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
   it("says it heard something but waits for his name once attention has closed", async () => {
     const h = harness({ longSessions: true, attentionMs: 0 });
     const mic = h.enable();
-    assert.match(h.get("voice-listening").textContent, /Waiting/);
+    assert.match(h.get("voice-attention").textContent, /Waiting/);
     mic.emit("and now the news at six");
     await flush();
     assert.equal(h.utterances().length, 0);
-    assert.match(h.get("voice-listening").textContent, /wasn't sure you meant me/);
+    assert.match(h.get("voice-attention").textContent, /wasn't sure you meant me/);
     for (const [heard, sent] of [
       ["hey Nolan any unpaid invoices", "any unpaid invoices"],
       ["Nolen any unpaid invoices", "any unpaid invoices"],
@@ -1392,7 +1392,7 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
     mic.emit("and that is the end of the bulletin");
     await flush();
     assert.equal(h.spoken.length, 0);
-    assert.match(h.get("voice-listening").textContent, /didn't think you meant me/);
+    assert.match(h.get("voice-attention").textContent, /didn't think you meant me/);
     mic.emit("more television");
     await flush();
     assert.equal(h.utterances().length, 1);
