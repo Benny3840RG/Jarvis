@@ -133,6 +133,7 @@ import {
   type LimitsReader,
 } from "../settings/limits/liveLimits.js";
 import type { VoiceConversationService } from "../voice/voiceConversation.js";
+import { VoiceMemory } from "../voice/voiceMemory.js";
 import {
   createPhotoQuoteAnalyzerFromEnv,
   type PhotoQuoteAnalyzer,
@@ -314,8 +315,18 @@ export async function createJarvisHttpApp(
   const remoteGateway = config.remoteGateway;
   const telemetry = options.telemetry ?? createPostHogTelemetryFromEnv();
   const usesEnvironment = options.persistence === undefined;
+  const preferenceStore = selectMemoryStore(
+    options.preferenceStore,
+    usesEnvironment,
+    providerName,
+    {
+      json: () => new JsonPreferenceStore(),
+      convex: () => new ConvexPreferenceStore(),
+      inMemory: () => new InMemoryPreferenceStore(),
+    },
+  );
   const resolvedVoiceConversation = usesEnvironment
-    ? createVoiceConversationFromEnv()
+    ? createVoiceConversationFromEnv(process.env, new VoiceMemory(preferenceStore))
     : { service: null, status: resolveVoiceConversationStatus({}) };
   const reconciliationHealth =
     options.reconciliationHealth ?? (() => ({ state: "disabled", enabled: false }));
@@ -441,16 +452,6 @@ export async function createJarvisHttpApp(
       : usesEnvironment
         ? createReminderDeliveryStoreFromEnv()
         : new InMemoryReminderDeliveryStore();
-  const preferenceStore = selectMemoryStore(
-    options.preferenceStore,
-    usesEnvironment,
-    providerName,
-    {
-      json: () => new JsonPreferenceStore(),
-      convex: () => new ConvexPreferenceStore(),
-      inMemory: () => new InMemoryPreferenceStore(),
-    },
-  );
   // Notes have no JSON-file store: per the AM-003 commissioning plan (issue
   // #150), notes use only the Convex-backed persistence boundary in any real
   // deployment, so this always uses Convex when an environment is present

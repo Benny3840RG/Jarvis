@@ -77,6 +77,16 @@ while the rest is still coming, and says "Let me look that up." when a web
 search starts. Each piece is one speech call, so a reply uses several. Stop
 ends the reply and requests no further pieces.
 
+NOLAN remembers lasting facts Benny tells him, across conversations and restarts:
+"I never work Sundays", "Dazza's got a tipper I can borrow". Ask "what do you
+remember about me?" to hear them, and say "forget …" to delete one. He saves
+them without asking for confirmation. He holds up to 200, each up to 300
+characters, and refuses passwords, PINs, keys and card numbers. Everything
+remembered, and any other saved preference, is sent to Anthropic with every
+conversation. The records are ordinary preferences with the category
+`nolan-memory`, listed and deleted through `/api/v1/preferences`; a change made
+there can take a minute to reach him.
+
 The character allowance left on the ElevenLabs plan appears on Settings →
 Limits as "NOLAN voice characters (ElevenLabs)", read from
 `GET /v1/user/subscription` at most every 5 minutes (a failed read is
