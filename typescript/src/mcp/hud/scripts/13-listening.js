@@ -24,10 +24,30 @@
           }
           function renderListening(message) {
             var el = document.getElementById("voice-attention");
-            if (el) el.textContent = message || (!state.recognition ? "Microphone off." : attentive() ? "Listening. Just talk." : justTalk() ? "Waiting. Say “Nolan” or tap Talk." : "Say “Nolan” before every command.");
+            if (el) el.textContent = message || (!state.recognition ? closedBecause || (recordVoice ? "Microphone off. Tap Talk when you want me." : "Microphone off.") : state.recognition.starting ? "Turning the microphone on. Tap Allow if you’re asked." : attentive() ? "Listening. Just talk." : justTalk() ? "Waiting. Say “Nolan” or tap Talk." : "Say “Nolan” before every command.");
             updateMicrophoneControls();
           }
+          function howToWake() { return recordVoice ? "Tap Talk if you did." : "Say “Nolan” or tap Talk."; }
+          // The recorder closes the microphone right after a message, so the message has to outlast it.
+          var closedBecause = "";
+          var recorderHost = {
+            clock: voiceClock,
+            speaking: function () { return speechInFlight; },
+            quiet: function () { return !speechInFlight && !held && voiceClock() >= attentionUntil; },
+            // Something made a noise but there were no words in it.
+            nothing: function () {
+              segmentOverlapped = null;
+              segmentAttended = false;
+              if (held) hold(0);
+            },
+            notice: function (message) { renderNotice(message); },
+          };
+          function explainListening() {
+            var el = document.getElementById("voice-how");
+            if (el && recordVoice) el.textContent = "Tap Talk and just talk. Ask me anything, or say “add milk to the shopping list”. The microphone turns off after a quiet spell; tap Talk to get me back. What you say is sent to ElevenLabs to be turned into text. If I get it wrong, say “Nolan undo”.";
+          }
           function openAttention() {
+            closedBecause = "";
             attentionUntil = voiceClock() + ATTENTION_MS;
             clearTimeout(attentionTimer);
             attentionTimer = laterOnce(function () { renderListening(); }, ATTENTION_MS + 50);
@@ -36,6 +56,7 @@
           function closeAttention(message) {
             attentionUntil = 0;
             clearTimeout(attentionTimer);
+            if (message) closedBecause = message;
             renderListening(message);
           }
           // Called whenever he starts and stops talking.
@@ -121,7 +142,7 @@
             var rest = afterLooseName(text);
             var named = rest !== undefined;
             if (!named && !held && !attended) {
-              renderListening("I heard you, but wasn't sure you meant me. Say “Nolan” or tap Talk.");
+              renderListening("I heard you, but wasn't sure you meant me. " + howToWake());
               return;
             }
             if (speechInFlight && /^(?:please )?(?:stop|quiet|be quiet|shut up|enough|that['’]?s enough|hang on|wait)(?: (?:it|talking|please|mate))?$/i.test(normalizeVoicePhrase(named ? rest : text))) {
@@ -135,5 +156,7 @@
             held = held
               ? { text: held.text + " " + text.trim(), alternatives: [], named: held.named }
               : { text: text, alternatives: result.alternatives, named: named };
-            hold(UTTERANCE_HOLD_MS);
+            var recorder = state.recognition && state.recognition.recorded ? state.recognition : null;
+            // The recorder has already waited for the pause, so only wait if there is more on its way.
+            hold(!recorder ? UTTERANCE_HOLD_MS : recorder.busy() ? 4000 : 0);
           }

@@ -470,6 +470,12 @@ export async function createJarvisHttpApp(
     // also makes `request.ip` below trust-aware by the same Fastify mechanism.
     ...(remoteGateway ? { trustProxy: [...remoteGateway.trustedProxy] } : {}),
   });
+  // The phone HUD posts one recorded sentence at a time (see hudController transcribe).
+  adapter
+    .getInstance()
+    .addContentTypeParser("audio/wav", { parseAs: "buffer" }, (_request, body, done) =>
+      done(null, body),
+    );
   const httpRateLimit =
     options.httpRateLimit ?? resolveHttpRateLimitConfig(process.env, remoteGateway);
   const httpRateObserver = await registerHttpRateLimit(adapter.getInstance(), httpRateLimit);

@@ -7,6 +7,7 @@ import {
   Header,
   HttpCode,
   Inject,
+  Logger,
   Optional,
   Post,
   Res,
@@ -31,6 +32,10 @@ import type { LimitsReader } from "../settings/limits/liveLimits.js";
 import { readHudSnapshot } from "./hudSnapshot.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
 import { createElevenLabsSpeechFromEnv, type NolanSpeech } from "../voice/elevenLabsSpeech.js";
+import {
+  createElevenLabsTranscriptionFromEnv,
+  type NolanTranscription,
+} from "../voice/elevenLabsTranscription.js";
 import { guardedGitHubFetch } from "../development/githubReadEgress.js";
 import {
   cachedReader,
@@ -224,5 +229,45 @@ export class HudController {
     reply.header("Content-Type", result.contentType);
     reply.header("X-Nolan-Voice", "elevenlabs");
     return result.audio;
+  }
+
+  private readonly logger = new Logger("PhoneVoice");
+  private readonly transcription: NolanTranscription | null =
+    createElevenLabsTranscriptionFromEnv();
+
+  /**
+   * One spoken sentence recorded by the phone HUD, as text (owner request,
+   * 25 Dec 2026). The text goes back to the page, which sends it on exactly as
+   * it would its own speech recognition; nothing is acted on here. The log
+   * holds lengths and outcomes, never what was said.
+   */
+  @LocalLoopbackRoute()
+  @Post("api/v1/hud/transcribe")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async transcribe(@Body() body: unknown): Promise<{ text: string }> {
+    if (!this.credentials.serveLocalPage) throw loopbackOnly();
+    if (!this.transcription) {
+      throw speechProblem(503, "transcription-not-configured", "No ElevenLabs key is configured.");
+    }
+    if (!Buffer.isBuffer(body)) {
+      throw speechProblem(400, "invalid-recording", "Send a WAV recording as audio/wav.");
+    }
+    const startedAt = Date.now();
+    const result = await this.transcription.transcribe(body);
+    if (!result.ok) {
+      this.logger.warn(`Transcription failed: ${result.reason} ${result.status ?? ""}`.trim());
+      if (result.reason === "not-a-recording") {
+        throw speechProblem(400, "invalid-recording", "Send up to 25 seconds of 16-bit mono WAV.");
+      }
+      if (result.reason === "rate-limited") {
+        throw speechProblem(429, "transcription-rate-limited", "The hourly limit is reached.");
+      }
+      throw speechProblem(502, "transcription-provider-failed", "ElevenLabs returned no text.");
+    }
+    this.logger.log(
+      `Heard ${result.seconds.toFixed(1)} s, ${result.text.length} characters, in ${Date.now() - startedAt} ms`,
+    );
+    return { text: result.text };
   }
 }
