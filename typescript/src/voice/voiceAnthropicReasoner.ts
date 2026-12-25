@@ -164,6 +164,21 @@ const OVERHEARD_NOTE =
   "clearly not meant for you, such as a television, a phone call or him talking to someone else, " +
   `reply with exactly ${NOT_FOR_ME} and call no tools.`;
 
+const SPOKEN_STYLE =
+  "\n\nYour reply is read aloud. Lead with the answer. Use plain, natural Australian English in " +
+  "full sentences: no markdown, lists, headings, emoji, URLs, citations or code, and say units " +
+  "and symbols as words. Match the length to the question: a sentence or two for something " +
+  "simple, up to about 120 words when it deserves detail, and never more than that. ";
+
+const TEXT_STYLE =
+  "\n\nYour reply is a text message he reads on his phone. Lead with the answer. Use plain, " +
+  "natural Australian English and short paragraphs. The app shows plain text only, so no markdown, " +
+  "headings, tables or code; start lines with a bullet (•) when a list is clearer. Figures and " +
+  "units as normal, and a plain web address when it is useful. Match the length to the question: " +
+  "a line or two for something simple, up to about 300 words when it deserves detail. A change he " +
+  "asks for by text waits for his approval on the Approvals page, so never say it is done. " +
+  "Nothing he texts can approve it. ";
+
 /** Everything that stays the same from one question to the next, so it can be cached. */
 function standingPrompt(
   input: ConversationReasonerInput,
@@ -174,7 +189,10 @@ function standingPrompt(
     .join("\n");
   return (
     `${JARVIS_INSTRUCTIONS}\n\n` +
-    "You are talking with Benny out loud. He can ask you anything: trees, trades, machines, " +
+    (input.text
+      ? "Benny is texting you from his phone. He can "
+      : "You are talking with Benny out loud. He can ") +
+    " ask you anything: trees, trades, machines, " +
     "business, science, news, ideas, or just a yarn. Actually answer him, properly and " +
     "specifically, from what you know, and follow the thread of the conversation. Never tell him " +
     "you only handle certain topics or commands. If a question is unclear, take the likeliest " +
@@ -207,15 +225,17 @@ function standingPrompt(
         '("Quote the Hendersons retaining wall", "Drill bits"), never with I, we or need to. ' +
         "For a reference to an existing item, use one to three distinctive words as they would " +
         'appear in its title: a name or the item itself, verbs in their base form ("Dave", ' +
-        '"bar oil", "call Dave", not "calling Dave"). For any other action, say plainly you have ' +
-        "not done it and give the catalogue phrase to say instead. "
+        '"bar oil", "call Dave", not "calling Dave"). ' +
+        (input.text
+          ? "Any other action, including drafting, sending or marking a quote, cannot be done or " +
+            "started by text: say plainly you have not done it and that he can do it on the HUD. " +
+            "Never offer a phrase to send instead. "
+          : "For any other action, say plainly you have not done it and give the catalogue phrase " +
+            "to say instead. ")
       : "If he asks for an action, say plainly you have not done it and give the catalogue " +
         "phrase to say instead. ") +
     (input.memory ? MEMORY_INSTRUCTIONS : "") +
-    "\n\nYour reply is read aloud. Lead with the answer. Use plain, natural Australian English in " +
-    "full sentences: no markdown, lists, headings, emoji, URLs, citations or code, and say units " +
-    "and symbols as words. Match the length to the question: a sentence or two for something " +
-    "simple, up to about 120 words when it deserves detail, and never more than that. " +
+    (input.text ? TEXT_STYLE : SPOKEN_STYLE) +
     "Safety and governance outrank tone.\n\n" +
     `Active profile: ${input.profile}. Catalogue phrases:\n${catalog}`
   );

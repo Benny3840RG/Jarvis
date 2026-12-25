@@ -22,7 +22,11 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ToolActionService } from "../actions/toolActions.js";
 import { resolveReminderTimezone } from "../reminders/due.js";
 import { VOICE_COMMANDS, VOICE_PROFILES, type VoiceCommand } from "../voice/voiceCommands.js";
-import { stageVoiceSafeWrite, voiceUtteranceForSession } from "../voice/voiceSafeWrite.js";
+import {
+  isSafeVoiceWrite,
+  stageVoiceSafeWrite,
+  voiceUtteranceForSession,
+} from "../voice/voiceSafeWrite.js";
 import type { VoiceDispatch } from "../voice/voiceSession.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
 import { smallTalkReply } from "../voice/voiceSmallTalk.js";
@@ -187,6 +191,9 @@ export class VoiceController implements OnModuleDestroy {
     if (!session) throw sessionNotFound();
     // A later final utterance supersedes any conversation still in flight on this session.
     if (parsed.isFinal) this.conversation?.interrupt(session);
+    if (parsed.addressed === "text" && session.profile === "client") {
+      return this.answerText(session, sessionId, parsed, request, reply);
+    }
     const hadPending = session.pending() !== undefined || session.hasPendingClarification();
     const heard = voiceUtteranceForSession(parsed);
     // Without the exact wake word, the page may say why the words were still for NOLAN. That
@@ -328,6 +335,93 @@ export class VoiceController implements OnModuleDestroy {
     };
   }
 
+  /**
+   * One message from the owner's Telegram chat (owner request, 25 Dec 2026). It
+   * reaches the same conversation and memory as speech, with one difference: a
+   * change is only staged. A text can ask for a change but never approve one, so
+   * the direct writer is not used and no question is left armed for a later "yes".
+   */
+  private async answerText(
+    session: NonNullable<ReturnType<VoiceSessionRegistry["get"]>>,
+    sessionId: string,
+    parsed: ReturnType<typeof parseVoiceUtterance>,
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    session.manualOverride();
+    const prepared = {
+      ...voiceUtteranceForSession({ transcript: parsed.transcript }),
+      wakeAuthorized: true,
+    };
+    const dispatch = await session.handle({
+      transcript: prepared.transcript,
+      isFinal: parsed.isFinal,
+      wakeAuthorized: true,
+      ...(this.conversation && isSpokenQuestion(prepared.transcript)
+        ? { conversationalQuestion: true }
+        : {}),
+    });
+    const refused = session.lastTurnRejectedDictation();
+    // A guess at a command, a tie, or a command with its details missing is better talked through.
+    const unclear =
+      dispatch.decision === "unrecognized" ||
+      dispatch.decision === "ambiguous" ||
+      (dispatch.decision === "awaiting-confirmation" &&
+        dispatch.inferred === true &&
+        dispatch.capture === undefined) ||
+      (dispatch.decision === "proposed" && dispatch.capture === undefined);
+    if (!unclear || refused || !parsed.isFinal) {
+      return this.stageText(session, sessionId, dispatch);
+    }
+    session.manualOverride();
+    const smallTalk = smallTalkReply(prepared.transcript, ownerClock());
+    if (smallTalk) {
+      return { dispatch: { decision: "conversation" as const, reply: smallTalk }, pending: null };
+    }
+    if (!this.conversation) return { dispatch, pending: null };
+    return this.converse(this.conversation, {
+      session,
+      sessionId,
+      prepared,
+      projectId: undefined,
+      request,
+      reply,
+      overheard: false,
+      text: true,
+    });
+  }
+
+  /** Stages a change a text asked for. Anything else that would wait for a "yes" is dropped. */
+  private async stageText(
+    session: NonNullable<ReturnType<VoiceSessionRegistry["get"]>>,
+    sessionId: string,
+    dispatch: VoiceDispatch,
+  ) {
+    if (dispatch.decision !== "awaiting-confirmation") return { dispatch, pending: null };
+    const { command, capture } = dispatch;
+    session.manualOverride();
+    const staged =
+      capture && isSafeVoiceWrite(command)
+        ? await stageVoiceSafeWrite({
+            service: this.toolActions,
+            sessionId,
+            command,
+            wakeAuthorized: true,
+            target: this.voiceTarget ?? null,
+            capture,
+          })
+        : undefined;
+    return {
+      dispatch: {
+        decision: "proposed" as const,
+        command,
+        ...(capture ? { capture } : {}),
+        ...(staged ?? { reason: "That can't be done by text. Use the HUD." }),
+      },
+      pending: null,
+    };
+  }
+
   /** One conversational turn: a spoken answer, or a proposed change on its usual guarded path. */
   private async converse(
     conversation: VoiceConversationService,
@@ -340,6 +434,8 @@ export class VoiceController implements OnModuleDestroy {
       reply: FastifyReply;
       /** Picked up while listening, without his name: it may not have been meant for him. */
       overheard: boolean;
+      /** A written message: answered in writing, and changes are staged, never saved. */
+      text?: boolean;
       onSay?: (text: string) => void;
     },
   ) {
@@ -354,6 +450,7 @@ export class VoiceController implements OnModuleDestroy {
         transcript: prepared.transcript,
         signal: abort.signal,
         overheard: turn.overheard,
+        ...(turn.text ? { text: true } : {}),
         ...(turn.onSay ? { onSay: turn.onSay } : {}),
         // Re-checked before every query, extra model call and the reply: a confirmation or
         // clarification armed by a concurrent utterance ends this conversation turn.
@@ -379,6 +476,7 @@ export class VoiceController implements OnModuleDestroy {
             pending: session.pending() ?? null,
           };
         }
+        if (turn.text) return this.stageText(session, sessionId, proposed);
         // A low-risk add or tick-off saves at once with "Nolan undo", exactly
         // like dictating the same sentence (owner decision, 24 Nov 2026).
         const direct = await this.trySaveDirect(

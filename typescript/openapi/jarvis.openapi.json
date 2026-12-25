@@ -9148,8 +9148,8 @@
           },
           "addressed": {
             "type": "string",
-            "enum": ["typed", "named", "open-mic"],
-            "description": "Why words without the exact wake word were still meant for NOLAN: typed into his box, his name said another way, or picked up while he was listening. Counts as the wake word on the client profile and is ignored on every other profile."
+            "enum": ["typed", "named", "open-mic", "text"],
+            "description": "Why words without the exact wake word were still meant for NOLAN: typed into his box, his name said another way, or picked up while he was listening. Counts as the wake word on the client profile and is ignored on every other profile. `text` is a written message from the owner's Telegram chat, up to 2000 characters: it is answered in writing, and a change it asks for is only staged for approval, never saved."
           },
           "projectId": {
             "type": "string",
@@ -9736,6 +9736,11 @@
             "type": "string",
             "minLength": 1,
             "description": "Identifier of a ToolAction staged for a safe write on the existing ToolAction service. Present only after stage(). Voice never approves or executes that action."
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project the ToolAction was staged on. Present only with toolActionId, for a `text` message."
           },
           "answer": {
             "type": "string",

@@ -110,7 +110,8 @@ describe("parseTelegramCommand", () => {
       kind: "read",
       intent: "tomorrow",
     });
-    assert.deepEqual(parseTelegramCommand("approve it", at), { kind: "help" });
+    assert.deepEqual(parseTelegramCommand("help", at), { kind: "help" });
+    assert.deepEqual(parseTelegramCommand("approve it", at), { kind: "chat" });
   });
 });
 
