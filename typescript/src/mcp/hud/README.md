@@ -25,7 +25,9 @@ re-assembles to exactly that input.
 
 ## The swarm page (`GET /nolan`)
 
-`swarm/` is a second page: NOLAN as a swarm over the harbour. `bundleSwarm()`
+`swarm/` is a second page: NOLAN as a swarm over a lake at dusk. `shore.js` draws the
+gums, reeds and shed once; `sky.js` paints the sky and water around them in WebGL.
+Without WebGL the page shows plain dusk colours. `bundleSwarm()`
 joins it into one document and lifts the `voice-console` block out of the
 assembled HUD, so both pages always run the same voice code. `page.js` decides
 what he is doing (idle, listening, thinking, speaking) and works the sun

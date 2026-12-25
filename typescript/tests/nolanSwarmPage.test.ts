@@ -101,6 +101,99 @@ describe("NOLAN swarm page", () => {
   });
 });
 
+describe("the living sky", () => {
+  const { startSky, SKY_SHADER, paintShore } = runInNewContext(
+    `${source("swarm/shore.js")}\n${source("swarm/sky.js")}\n({ startSky, SKY_SHADER, paintShore })`,
+    {},
+  ) as {
+    startSky(canvas: object): null | { draw(...args: unknown[]): void };
+    SKY_SHADER: string;
+    paintShore(canvas: object, sky: Sky, scale: number): void;
+  };
+  /** A graphics chip that accepts everything and notes what it was told. */
+  function chip(links = true) {
+    const told: string[] = [];
+    return {
+      told,
+      gl: new Proxy({} as Record<string, unknown>, {
+        get: (_, name: string) => {
+          if (name === "getProgramParameter") return () => links;
+          if (name === "getUniformLocation") return (_program: unknown, uniform: string) => uniform;
+          if (name.startsWith("uniform")) return (uniform: string) => told.push(uniform);
+          if (name === "drawArrays") return () => told.push("drawn");
+          return () => ({});
+        },
+      }),
+    };
+  }
+  function canvas(gl: unknown) {
+    const listeners: Record<string, (event: object) => void> = {};
+    return {
+      width: 1,
+      height: 1,
+      hidden: false,
+      getContext: () => gl,
+      addEventListener: (name: string, run: (event: object) => void) => (listeners[name] = run),
+      listeners,
+    };
+  }
+  const place = { width: 1440, height: 900, horizon: 670, sun: 100, top: 76 };
+
+  it("leaves the plain dusk showing where the browser cannot paint it", () => {
+    for (const gl of [null, chip(false).gl]) {
+      const page = canvas(gl);
+      assert.equal(startSky(page), null);
+      assert.equal(page.hidden, true);
+    }
+  });
+
+  it("draws the shore at any window size", () => {
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 480],
+      [1000, 480],
+    ] as const) {
+      let strokes = 0;
+      const pen = new Proxy({} as Record<string, unknown>, {
+        get:
+          (_, name: string) =>
+          (...values: unknown[]) => {
+            strokes += 1;
+            for (const value of values)
+              if (typeof value === "number") assert.ok(Number.isFinite(value), `${name} ${width}`);
+            return { addColorStop() {} };
+          },
+        set: () => true,
+      });
+      const drawing = { width: 0, height: 0, getContext: () => pen };
+      paintShore(drawing, { width, height, horizon: height * 0.6, sun: 100, top: 50 }, 1);
+      assert.equal(drawing.width, width);
+      assert.ok(strokes > 500);
+    }
+  });
+
+  it("tells the picture everything it asks for", () => {
+    const { gl, told } = chip();
+    startSky(canvas(gl))?.draw(place, 1, [0, 0, 0, 0], 0);
+    const asked = [...SKY_SHADER.matchAll(/uniform \w+ (\w+);/g)].map((match) => match[1]);
+    assert.deepEqual([...told].sort(), [...asked, "drawn"].sort());
+  });
+
+  it("carries on after a phone takes the graphics away and gives them back", () => {
+    const { gl, told } = chip();
+    const page = canvas(gl);
+    const heavens = startSky(page);
+    const draws = () => told.filter((item) => item === "drawn").length;
+    page.listeners.webglcontextlost?.({ preventDefault() {} });
+    heavens?.draw(place, 1, [0, 0, 0, 0], 0);
+    assert.equal(draws(), 0);
+    page.listeners.webglcontextrestored?.({});
+    heavens?.draw(place, 2, [0, 0, 0, 0], 0);
+    assert.equal(draws(), 1);
+  });
+});
+
 class Fake {
   textContent = "";
   value = "";
@@ -132,6 +225,8 @@ function page(voice: { busy?: boolean; thinking?: boolean; mic?: string }) {
   const dataset: Record<string, string> = { nolanMic: voice.mic ?? "off" };
   let read: () => { mode: string; level: number } = () => assert.fail("the scene never started");
   const script = source("swarm/page.js")
+    .replace("/*hud:include swarm/shore.js*/", "")
+    .replace("/*hud:include swarm/sky.js*/", "")
     .replace("/*hud:include swarm/scene.js*/", "")
     .replace(
       "/*hud:voice-console*/",
@@ -151,7 +246,8 @@ function page(voice: { busy?: boolean; thinking?: boolean; mic?: string }) {
     MutationObserver: class {
       observe() {}
     },
-    startSwarm: (_canvas: Fake, _sun: Fake, _water: Fake, reader: typeof read) => (read = reader),
+    startSwarm: (_canvas: Fake, _sky: Fake, _sun: Fake, _water: Fake, reader: typeof read) =>
+      (read = reader),
   });
   return { sun: byId("sun"), byId, calls, hooks, dataset, read: () => read() };
 }
