@@ -335,7 +335,7 @@ export async function stageVoiceSafeWrite(input: {
   capture?: VoiceWriteCapture;
   /** The owner's dedicated voice project, used when the request names no project. */
   target?: VoiceWriteTarget | null;
-}): Promise<{ toolActionId: string } | { reason: string } | undefined> {
+}): Promise<{ toolActionId: string; projectId: string } | { reason: string } | undefined> {
   if (!isSafeVoiceWrite(input.command) || !input.command.proposes) return undefined;
   if (!input.wakeAuthorized) return { reason: VOICE_WRITE_NO_WAKE_REASON };
   if (!input.service) return { reason: VOICE_WRITE_UNCOMMISSIONED_REASON };
@@ -389,5 +389,5 @@ export async function stageVoiceSafeWrite(input: {
     idempotencyKey: actionId,
     proposedBy: "user",
   });
-  return { toolActionId: staged.actionId };
+  return { toolActionId: staged.actionId, projectId };
 }

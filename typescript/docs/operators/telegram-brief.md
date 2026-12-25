@@ -112,10 +112,32 @@ It uses the same two variables as the brief, and Jarvis HTTP must be running.
 | `brief`, `today`, `what's on today` | the daily brief, as above                                                  |
 | `tomorrow`, `what's on tomorrow`    | jobs booked for tomorrow (not done) and reminders due tomorrow, with times |
 | `add task …`, `remind me to …`      | a proposal staged for your approval (see below)                            |
-| anything else, including `/start`   | a short list of what it can answer                                         |
+| `help`, `/start`                    | a short list of shortcuts                                                  |
+| anything else                       | NOLAN's own answer, the same as talking to him on the HUD                  |
 
-No AI model reads your messages: a fixed set of words decides the answer. If
-Jarvis is down, the reply is `I can't reach Jarvis right now. Try again shortly.`
+A shortcut counts only when it is the whole message, so `will it rain tomorrow?`
+goes to NOLAN.
+
+**Talking to him (25 Dec 2026).** Any other message goes to the same conversation
+service as the HUD: he can answer questions, search the web, look up your jobs,
+quotes, clients, tasks and reminders, and use and add to what he remembers about
+you. He follows the thread until you leave it for 30 minutes or Jarvis restarts.
+What he remembers lasts longer than that. Messages can be up to 2,000 characters.
+Voice notes and photos are ignored.
+
+**What leaves your machine now.** Before this change no AI model read your
+messages. Now each one goes to Anthropic, with the records he looks up to answer
+it, as HUD speech already does. His answers go through Telegram and stay in that
+chat, and **they can include client names, contact details and prices if you ask
+about them**. Telegram bot chats are not end-to-end encrypted. Whether Australian
+privacy law covers this for your business has not been checked.
+
+**Changes still wait for you.** However you word it, a change you text is only
+staged, and you approve it on the Approvals page. He never saves it at once, as
+speech on the HUD can. The one exception is his memory: `remember that…` and
+`forget…` take effect straight away. Sending or marking quotes can't be done by text.
+
+If Jarvis is down, the reply is `I can't reach Jarvis right now. Try again shortly.`
 
 ### Stage a change for approval
 
@@ -130,10 +152,11 @@ never both propose and approve a change.
 | `remind me to call Sam tomorrow 9am` | reminder "call Sam", due tomorrow 9am                         |
 | `remind me to order bar oil`         | reminder "order bar oil" with no due time (the reply says so) |
 
-- **Times it reads.** A day and a time at the end, such as `tomorrow 9am`,
+- **Times it reads.** `tonight at 8` and similar go to NOLAN, who reads more
+  ways of saying a time. The shortcut itself reads a day and a time at the end, such as `tomorrow 9am`,
   `today 3pm`, `monday 2:30pm`, or a date like `20/12/2026 9am`. An `at` before
-  the time is fine. Words on their own (`friday`, `tonight`, `in 2 hours`) are
-  not read as a time, so they stay in the reminder's title and it has no due time.
+  the time is fine. A time neither of them can read (`friday`,
+  `in 2 hours`) stays in the title, and the reminder has no due time.
 - **The time is fixed when it is staged.** `tomorrow 9am` means the day after
   you sent it, in `JARVIS_TIMEZONE`, even if you approve it later. Your wording
   is kept beside it.
@@ -144,8 +167,9 @@ proposals yet.` Run `npm run commission:voice-project` once.
 - **No duplicates.** Each proposal is tied to your chat and the message id. If
   Telegram delivers the same message again, the reply is `Already staged for
 your approval` and nothing new is staged.
-- **Limits.** Titles up to 200 characters. Only tasks and reminders. Anything
-  else, including "approve", gets the help list.
+- **Limits.** Titles up to 200 characters. Saying it another way works too
+  (`we're out of bar oil`), including errands, tick-offs and cancelled reminders;
+  NOLAN stages it the same way. Texting "yes" or "approve" approves nothing.
 
 **When you decide.** After you approve, reject or revoke a proposal on the
 Approvals page, or it expires, NOLAN tells you in Telegram, once:
@@ -241,4 +265,5 @@ If you lose your phone, or think the token leaked:
 
 A leaked token can send messages as your bot and read messages sent to it.
 It also lets someone fetch your updates before the listener does. It gives no
-write access to Jarvis: the listener only answers your chat id, and it only reads.
+write access to Jarvis: the listener only answers your chat id, and changes are only staged. But whoever
+holds the token could read what you and NOLAN have been saying.

@@ -2,13 +2,19 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { operatorLocalDate, type DailyBrief } from "../../briefs/brief.js";
 import { resolveJarvisApiConfig } from "../../mcp/config.js";
-import { JarvisApiClient, JarvisApiError } from "../../mcp/jarvisApiClient.js";
+import {
+  JarvisApiClient,
+  JarvisApiError,
+  type ConversationTextDispatch,
+} from "../../mcp/jarvisApiClient.js";
 import { parseReminderDue } from "../../reminders/due.js";
+import { describeVoiceDictation } from "../../voice/voiceDictation.js";
 import { formatBriefForTelegram } from "./telegramBriefMessage.js";
 import {
   TelegramApiError,
   getTelegramUpdates,
   sendTelegramMessage,
+  sendTelegramTyping,
   type TelegramFetch,
   type TelegramUpdate,
 } from "./telegramClient.js";
@@ -27,11 +33,11 @@ const LIST_LIMIT = 5;
 
 export const TELEGRAM_UNAVAILABLE_REPLY = "I can't reach Jarvis right now. Try again shortly.";
 export const TELEGRAM_HELP_REPLY = [
-  "NOLAN can answer:",
+  "Ask me anything, just like talking to me. A few shortcuts:",
   "• brief: today's brief",
   "• tomorrow: jobs and reminders for tomorrow",
   "",
-  "NOLAN can stage, for your approval:",
+  "Changes wait for your approval:",
   "• add task <what>",
   "• remind me to <what> <day> <time>, e.g. tomorrow 9am",
   "",
@@ -50,6 +56,13 @@ export const TELEGRAM_WATCH_LIMIT = 20;
 /** A proposal undecided for this long is no longer watched, and no notice is sent. */
 export const TELEGRAM_WATCH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const CAPTURE_TITLE_LIMIT = 200;
+/** An answer that searches the web can take a while; this is the most Jarvis allows. */
+const CONVERSATION_DEADLINE_MS = 120_000;
+/** Telegram clears "typing…" after about five seconds. */
+const TYPING_INTERVAL_MS = 4_500;
+export const TELEGRAM_MESSAGE_TOO_LONG_REPLY =
+  "That's a bit long for me. Keep it under 2,000 characters.";
+export const TELEGRAM_TOO_SLOW_REPLY = "Sorry, that took too long. Try again?";
 
 /** What the listener sends to stage one change. Never message text beyond the title and due words. */
 export type TelegramCaptureRequest =
@@ -65,6 +78,13 @@ export interface TelegramJarvisReader {
   stageCaptureProposal?(
     body: TelegramCaptureRequest,
   ): Promise<{ toolActionId: string; projectId: string; state: string; replayed: boolean }>;
+  /** The same NOLAN as the HUD: conversation, web search and memory. */
+  openConversation?(): Promise<{ sessionId: string }>;
+  sendConversationText?(
+    sessionId: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<{ dispatch: ConversationTextDispatch }>;
   /** Read one proposal's state, to tell the owner when it is decided. */
   getToolAction?(projectId: string, actionId: string): Promise<{ state: string }>;
 }
@@ -91,11 +111,12 @@ export function formatDecisionNotice(state: string, description: string): string
   }
 }
 
-export type TelegramIntent = "brief" | "tomorrow" | "help";
+export type TelegramIntent = "brief" | "tomorrow" | "help" | "chat";
 
 export type TelegramCommand =
   | { kind: "read"; intent: "brief" | "tomorrow" }
   | { kind: "help" }
+  | { kind: "chat" }
   | { kind: "too-long" }
   | { kind: "task"; title: string }
   | { kind: "reminder"; title: string; dueRaw?: string };
@@ -133,7 +154,7 @@ function splitReminderDue(
   return { title: words.join(" ") };
 }
 
-/** A small fixed grammar. No model reads the message. Writes are checked first. */
+/** Fixed shortcuts, writes first. Anything else is `chat`, for NOLAN himself. */
 export function parseTelegramCommand(
   text: string,
   clock: { now: number; timezone?: string },
@@ -151,21 +172,24 @@ export function parseTelegramCommand(
     return { kind: "reminder", ...split };
   }
   const intent = parseTelegramIntent(trimmed);
-  return intent === "help" ? { kind: "help" } : { kind: "read", intent };
+  return intent === "help" || intent === "chat" ? { kind: intent } : { kind: "read", intent };
 }
 
-/** A small fixed grammar. No model reads the message. */
+/** A shortcut only when it is the whole message: "tomorrow", not "will it rain tomorrow?". */
 export function parseTelegramIntent(text: string): TelegramIntent {
-  const words = new Set(
-    text
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .split(" ")
-      .filter(Boolean),
-  );
-  if (words.has("tomorrow")) return "tomorrow";
-  if (words.has("brief") || words.has("today")) return "brief";
-  return "help";
+  const words = text
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/^nolan /, "");
+  if (/^(?:start|help)$/.test(words)) return "help";
+  if (/^(?:(?:whats|what is) on )?tomorrow$/.test(words)) return "tomorrow";
+  if (
+    /^(?:(?:the |my |todays |daily |morning )?brief|(?:(?:whats|what is) on )?today)$/.test(words)
+  )
+    return "brief";
+  return "chat";
 }
 
 function oneLine(text: string): string {
@@ -288,6 +312,78 @@ async function stageFromTelegram(
   }
 }
 
+const CONVERSATION_NOTICES: Record<string, string> = {
+  refused: "Sorry, I can't help with that one.",
+  "rate-limited": "I've hit my limit for a bit. Try again a little later.",
+  "too-long": TELEGRAM_MESSAGE_TOO_LONG_REPLY,
+  timeout: TELEGRAM_TOO_SLOW_REPLY,
+  ungrounded: "Sorry, I didn't quite get that. Can you say it another way?",
+};
+
+/** NOLAN's outcome as a text message. It never says a change was made: it was only staged. */
+export function formatConversationReply(dispatch: ConversationTextDispatch): string {
+  const { decision, command, capture } = dispatch;
+  const said = (dispatch.reply ?? dispatch.answer ?? "").trim();
+  if ((decision === "conversation" || decision === "answered") && said) return said;
+  if (decision === "conversation-unavailable") {
+    return (
+      CONVERSATION_NOTICES[dispatch.conversationReason ?? ""] ??
+      "Sorry, I couldn't think that through just now. Try again?"
+    );
+  }
+  if (decision === "proposed" && dispatch.toolActionId && command && capture) {
+    return [
+      `Staged for your approval: ${describeVoiceDictation({ command, capture })}.`,
+      "Approve it on the Approvals page. Nothing changes until you approve it.",
+    ].join("\n");
+  }
+  const reason = dispatch.reason?.trim();
+  if (reason) return `Nothing was changed. ${reason}`;
+  return "Sorry, I didn't catch that.";
+}
+
+/** One message to NOLAN himself, in the running conversation or a fresh one. */
+async function converseFromTelegram(
+  text: string,
+  jarvis: TelegramJarvisReader,
+  conversation: { sessionId?: string },
+  options: {
+    signal?: AbortSignal;
+    onStaged?: (staged: { toolActionId: string; projectId: string; description: string }) => void;
+  },
+): Promise<string> {
+  if (!jarvis.openConversation || !jarvis.sendConversationText) return TELEGRAM_HELP_REPLY;
+  if (text.length > 2000) return TELEGRAM_MESSAGE_TOO_LONG_REPLY;
+  try {
+    const resumed = conversation.sessionId !== undefined;
+    conversation.sessionId ??= (await jarvis.openConversation()).sessionId;
+    let answer;
+    try {
+      answer = await jarvis.sendConversationText(conversation.sessionId, text, options.signal);
+    } catch (error: unknown) {
+      // The conversation lapsed or Jarvis restarted: nothing was heard, so start a new one.
+      if (!resumed || !(error instanceof JarvisApiError) || error.status !== 404) throw error;
+      conversation.sessionId = (await jarvis.openConversation()).sessionId;
+      answer = await jarvis.sendConversationText(conversation.sessionId, text, options.signal);
+    }
+    const { dispatch } = answer;
+    if (dispatch.toolActionId && dispatch.projectId && dispatch.command && dispatch.capture) {
+      options.onStaged?.({
+        toolActionId: dispatch.toolActionId,
+        projectId: dispatch.projectId,
+        description: describeVoiceDictation({
+          command: dispatch.command,
+          capture: dispatch.capture,
+        }),
+      });
+    }
+    return formatConversationReply(dispatch);
+  } catch (error: unknown) {
+    if (error instanceof JarvisApiError && error.status === 504) return TELEGRAM_TOO_SLOW_REPLY;
+    return TELEGRAM_UNAVAILABLE_REPLY;
+  }
+}
+
 /** The reply to one owner message. Jarvis failures become a generic reply. */
 export async function answerTelegramText(
   text: string,
@@ -297,6 +393,9 @@ export async function answerTelegramText(
     ref?: string;
     timezone?: string;
     onStaged?: (staged: { toolActionId: string; projectId: string; description: string }) => void;
+    /** The running conversation, kept between messages. */
+    conversation?: { sessionId?: string };
+    signal?: AbortSignal;
   } = {},
 ): Promise<string> {
   const command = parseTelegramCommand(text, {
@@ -305,6 +404,11 @@ export async function answerTelegramText(
   });
   if (command.kind === "help") return TELEGRAM_HELP_REPLY;
   if (command.kind === "too-long") return TELEGRAM_TOO_LONG_REPLY;
+  // NOLAN reads more ways of saying a time ("friday at 9 am") than the shortcut does.
+  const unread = command.kind === "reminder" && command.dueRaw === undefined;
+  if (command.kind === "chat" || (unread && jarvis.sendConversationText)) {
+    return converseFromTelegram(text, jarvis, message.conversation ?? {}, message);
+  }
   if (command.kind === "task" || command.kind === "reminder") {
     return stageFromTelegram(command, jarvis, message.ref, message.onStaged);
   }
@@ -366,6 +470,10 @@ export function formatStrangerAlert(accountId: string): string {
 /** Listener state kept between polls. Lost on restart, which at worst repeats an alert. */
 export interface TelegramListenerState {
   offset?: number;
+  /** The running conversation with NOLAN. */
+  conversation?: { sessionId?: string };
+  /** The last answer, so a message whose reply failed to send is not asked twice. */
+  lastReply?: { ref: string; reply: string };
   /** Unknown account id -> when its last alert was sent (ms). */
   strangerAlerts?: Map<string, number>;
   /** Tool action id -> a proposal staged from Telegram, awaiting a decision. In memory only. */
@@ -461,6 +569,25 @@ export interface TelegramPollDeps {
   log: (line: string) => void;
 }
 
+/** Keep "typing…" showing while NOLAN thinks. Quick answers finish before it is needed. */
+function startTyping(
+  config: TelegramBriefConfig,
+  callOptions: { fetchImpl?: TelegramFetch; signal?: AbortSignal },
+): { stop: () => void } {
+  const show = () => void sendTelegramTyping(config, callOptions);
+  let repeat: ReturnType<typeof setInterval> | undefined;
+  const first = setTimeout(() => {
+    show();
+    repeat = setInterval(show, TYPING_INTERVAL_MS);
+  }, 400);
+  return {
+    stop: () => {
+      clearTimeout(first);
+      clearInterval(repeat);
+    },
+  };
+}
+
 /**
  * One long-poll round. Only the owner's fresh private text messages are
  * answered. A fresh private message from anyone else gets no reply; the owner
@@ -524,12 +651,23 @@ export async function pollTelegramOnce(
       }
       continue;
     }
-    const text = classified.text;
-    const reply = await answerTelegramText(text, deps.jarvis, deps.now(), {
-      ...(classified.messageRef === undefined ? {} : { ref: classified.messageRef }),
-      ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
-      onStaged: (staged) => watch(state, staged, deps.now()),
-    });
+    const ref = classified.messageRef;
+    let reply = ref !== undefined && state.lastReply?.ref === ref ? state.lastReply.reply : "";
+    if (!reply) {
+      const typing = startTyping(deps.config, callOptions);
+      try {
+        reply = await answerTelegramText(classified.text, deps.jarvis, deps.now(), {
+          ...(ref === undefined ? {} : { ref }),
+          ...(deps.timezone === undefined ? {} : { timezone: deps.timezone }),
+          ...(deps.signal ? { signal: deps.signal } : {}),
+          conversation: (state.conversation ??= {}),
+          onStaged: (staged) => watch(state, staged, deps.now()),
+        });
+      } finally {
+        typing.stop();
+      }
+      if (ref !== undefined) state.lastReply = { ref, reply };
+    }
     try {
       await sendTelegramMessage(deps.config, reply, callOptions);
     } catch (error: unknown) {
@@ -564,7 +702,10 @@ export async function runTelegramListener(
   const env = options.env ?? process.env;
   const config = resolveTelegramBriefConfig(env);
   if (config === null) return { status: "off" };
-  const jarvis = new JarvisApiClient(resolveJarvisApiConfig(env), options.fetchImpl);
+  const jarvis = new JarvisApiClient(
+    { ...resolveJarvisApiConfig(env), backendDeadlineMs: CONVERSATION_DEADLINE_MS },
+    options.fetchImpl,
+  );
   const log = options.log ?? ((line: string) => console.error(line));
   const sleep =
     options.sleep ??

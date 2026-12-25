@@ -47,6 +47,8 @@ import type { TaskUpdate } from "../persistence/updates.js";
 import { resolveMcpBackendDeadlineMs, type JarvisApiConfig } from "./config.js";
 import { currentMcpRequestSignal } from "./requestSignal.js";
 import { stableRoute, type SentryRuntime } from "../observability/sentry.js";
+import type { VoiceCommand } from "../voice/voiceCommands.js";
+import type { VoiceWriteCapture } from "../voice/voiceSafeWrite.js";
 
 export type ReminderRequestUpdate = {
   title?: string;
@@ -205,6 +207,19 @@ function parseJson(text: string): unknown {
     return null;
   }
 }
+
+/** The parts of a voice dispatch a written reply is built from. */
+export type ConversationTextDispatch = {
+  decision: string;
+  reply?: string;
+  answer?: string;
+  reason?: string;
+  conversationReason?: string;
+  toolActionId?: string;
+  projectId?: string;
+  command?: VoiceCommand;
+  capture?: VoiceWriteCapture & { title: string };
+};
 
 type LinkedDeadline = {
   signal: AbortSignal;
@@ -397,6 +412,27 @@ export class JarvisApiClient {
     dueRaw?: string;
   }): Promise<{ toolActionId: string; projectId: string; state: string; replayed: boolean }> {
     return this.request("POST", "/api/v1/capture/proposals", { body });
+  }
+
+  /** Open a conversation with NOLAN on the client profile. It lapses after 30 idle minutes. */
+  async openConversation(): Promise<{ sessionId: string }> {
+    return this.request("POST", "/api/v1/voice/sessions", { body: { profile: "client" } });
+  }
+
+  /** One written message to NOLAN. A change it asks for is staged for approval, never saved. */
+  async sendConversationText(
+    sessionId: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<{ dispatch: ConversationTextDispatch }> {
+    return this.request(
+      "POST",
+      `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/utterances`,
+      {
+        body: { transcript: text, isFinal: true, addressed: "text" },
+        ...(signal ? { signal } : {}),
+      },
+    );
   }
 
   async createTask(title: string, category?: string): Promise<Task> {

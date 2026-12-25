@@ -8,6 +8,8 @@
 import { VOICE_PROFILES, type VoiceProfile } from "../voice/voiceCommands.js";
 
 const MAX_TRANSCRIPT_LENGTH = 512;
+/** A typed text message may run longer than anything said in one breath. */
+const MAX_TEXT_MESSAGE_LENGTH = 2000;
 const MAX_ALTERNATIVES = 16;
 
 function asRecord(body: unknown): Record<string, unknown> {
@@ -24,8 +26,8 @@ function parseProfile(value: unknown): VoiceProfile {
   return value as VoiceProfile;
 }
 
-function parseTranscript(value: unknown): string {
-  if (typeof value !== "string" || value.length > MAX_TRANSCRIPT_LENGTH) {
+function parseTranscript(value: unknown, limit = MAX_TRANSCRIPT_LENGTH): string {
+  if (typeof value !== "string" || value.length > limit) {
     throw new Error("transcript must be a string within the length limit.");
   }
   return value;
@@ -45,14 +47,17 @@ export function parseSwitchVoiceProfile(body: unknown): { profile: VoiceProfile 
  * How the page knows the words were meant for NOLAN when they do not start with
  * the exact wake word: typed into his box, his name said another way ("hey
  * Nolan"), or picked up while he was listening. Client profile only.
+ *
+ * `text` is a message from the owner's Telegram chat. It is answered in writing,
+ * and a change it asks for is only ever staged for approval, never saved.
  */
-const VOICE_ADDRESSED = ["typed", "named", "open-mic"] as const;
+const VOICE_ADDRESSED = ["typed", "named", "open-mic", "text"] as const;
 export type VoiceAddressed = (typeof VOICE_ADDRESSED)[number];
 
 function parseAddressed(value: unknown): VoiceAddressed | undefined {
   if (value === undefined) return undefined;
   const known = VOICE_ADDRESSED.find((item) => item === value);
-  if (!known) throw new Error("addressed must be typed, named or open-mic.");
+  if (!known) throw new Error("addressed must be typed, named, open-mic or text.");
   return known;
 }
 
@@ -117,7 +122,11 @@ export function parseVoiceUtterance(body: unknown): {
   capture?: VoiceUtteranceCapture;
 } {
   const record = asRecord(body);
-  const transcript = parseTranscript(record.transcript);
+  const addressed = parseAddressed(record.addressed);
+  const transcript = parseTranscript(
+    record.transcript,
+    addressed === "text" ? MAX_TEXT_MESSAGE_LENGTH : MAX_TRANSCRIPT_LENGTH,
+  );
   if (typeof record.isFinal !== "boolean") {
     throw new Error("isFinal must be a boolean.");
   }
@@ -130,7 +139,6 @@ export function parseVoiceUtterance(body: unknown): {
   }
   const heardTranscript =
     record.heardTranscript === undefined ? undefined : parseTranscript(record.heardTranscript);
-  const addressed = parseAddressed(record.addressed);
   const projectId = parseProjectId(record.projectId);
   const expectedRevision = parseExpectedRevision(record.expectedRevision);
   if ((projectId === undefined) !== (expectedRevision === undefined)) {

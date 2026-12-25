@@ -65,6 +65,8 @@ export type ConversationReasonerInput = Readonly<{
   clock?: Readonly<{ now: number; timezone: string }>;
   /** Picked up while listening, without his name in it. */
   overheard?: boolean;
+  /** A written message: the answer is read on a phone, not spoken. */
+  text?: boolean;
   /** What NOLAN already knows about Benny, and the only two ways to change it. */
   memory?: VoiceMemoryTurn;
   /** Lookups and memory changes already made in this conversation; the history holds words only. */
@@ -151,11 +153,13 @@ export class VoiceConversationService {
     signal?: AbortSignal;
     live?: () => boolean;
     overheard?: boolean;
+    text?: boolean;
     /** Receives the reply in speakable pieces as it is written. */
     onSay?: (text: string) => void;
   }): Promise<ConversationResult> {
     const { session, transcript } = input;
-    if (transcript.length > this.#maxUtteranceLength) {
+    const maxReplyLength = input.text ? TEXT_REPLY_LENGTH : this.#maxReplyLength;
+    if (transcript.length > (input.text ? TEXT_MESSAGE_LENGTH : this.#maxUtteranceLength)) {
       return { status: "unavailable", reason: "too-long" };
     }
     let context = this.#contexts.get(session);
@@ -192,7 +196,7 @@ export class VoiceConversationService {
       activeContext.done.splice(0, Math.max(0, activeContext.done.length - this.#historyLimit));
     };
     const clock = session.spokenDueContext();
-    const speaker = input.onSay ? new ReplySpeaker(input.onSay, this.#maxReplyLength) : undefined;
+    const speaker = input.onSay ? new ReplySpeaker(input.onSay, maxReplyLength) : undefined;
     let result: ReasonerResult;
     try {
       const memory = await this.#memory?.turn(stillLive);
@@ -208,6 +212,7 @@ export class VoiceConversationService {
         history: [...context.messages],
         done: earlier,
         ...(input.overheard ? { overheard: true } : {}),
+        ...(input.text ? { text: true } : {}),
         ...(clock ? { clock } : {}),
         ...(memory
           ? {
@@ -277,7 +282,7 @@ export class VoiceConversationService {
     if (result.status !== "answered") return result;
     if (input.overheard && result.reply.trim().startsWith(NOT_FOR_ME))
       return { status: "unavailable", reason: "not-addressed" };
-    const decision = speechDecision(result.reply, this.#maxReplyLength);
+    const decision = speechDecision(result.reply, maxReplyLength);
     if (decision.status !== "answered") return decision;
     const reply = decision.reply;
     speaker?.finish(reply);
@@ -342,6 +347,10 @@ export function isSpokenQuestion(transcript: string): boolean {
     transcript.trim(),
   );
 }
+
+/** Written messages have more room than speech; Telegram itself stops at 4096. */
+const TEXT_MESSAGE_LENGTH = 2000;
+const TEXT_REPLY_LENGTH = 3500;
 
 /** The whole reply to overheard speech that was not for him. Never spoken. */
 export const NOT_FOR_ME = "[not for me]";

@@ -1,5 +1,15 @@
 # Jarvis TypeScript Roadmap
 
+## Telegram conversation (2026-12-25)
+
+- Owner asked in chat on 2026-12-25 ("give him the same brain on Telegram"). Claude is the builder.
+- Completed:
+  - Any message that is not a shortcut goes to the voice conversation service on the client profile, with `addressed: "text"`. He answers in writing, with web search, record lookups and memory.
+  - A change asked for by text is only staged, on the voice project. The direct writer is never used, and no question is left armed, so no text can confirm or approve anything. Memory (`remember`, `forget`) is the exception.
+  - A reply that fails to send is resent, not asked again.
+  - Tests: `tests/telegramConversation.test.ts`, and "text messages (Telegram)" in `tests/voiceDirectWrite.test.ts`.
+- Decision: this replaces "no AI model reads your messages". The operator doc says what now leaves the machine.
+
 ## Telegram decision notices (2026-12-24)
 
 - Owner asked in chat on 2026-12-24 ("start the Telegram approval notifications"). Claude is the builder.
