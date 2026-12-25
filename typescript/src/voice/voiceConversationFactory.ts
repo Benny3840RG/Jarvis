@@ -1,5 +1,6 @@
 import { createAnthropicVoiceReasoner } from "./voiceAnthropicReasoner.js";
 import { VoiceConversationService } from "./voiceConversation.js";
+import type { VoiceMemory } from "./voiceMemory.js";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -71,13 +72,17 @@ export function resolveVoiceConversationStatus(
   };
 }
 
-export function createVoiceConversationFromEnv(env: Environment = process.env): {
+export function createVoiceConversationFromEnv(
+  env: Environment = process.env,
+  memory?: VoiceMemory,
+): {
   service: VoiceConversationService | null;
   status: VoiceConversationStatus;
 } {
   const status = resolveVoiceConversationStatus(env);
   if (status.status !== "configured" || !status.model) return { service: null, status };
   const service = new VoiceConversationService({
+    ...(memory ? { memory } : {}),
     reasoner: createAnthropicVoiceReasoner({
       ...(env.ANTHROPIC_API_KEY?.trim()
         ? { apiKey: env.ANTHROPIC_API_KEY.trim() }

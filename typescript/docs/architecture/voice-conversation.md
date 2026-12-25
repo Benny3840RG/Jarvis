@@ -39,6 +39,13 @@ What still holds, in code:
   the model has written past it, so a lone line before a tool call is not
   spoken. Something already spoken cannot be recalled: if the turn then fails,
   the page shows the failure notice after the part that was heard.
+- NOLAN keeps a lasting memory (`VoiceMemory`): short facts Benny told him, in the
+  existing preference store under the category `nolan-memory`. The model reaches
+  it only through `remember` and `forget`. Both are refused once a web page or a
+  business record has been read in that turn, so outside text cannot plant a
+  memory. Other saved preferences are read to him but he cannot change them.
+- Each turn lists what he really did earlier in the conversation (lookups, web
+  searches, memory changes), because the message history holds words only.
 
 What rests on instructions and the model, not code: that its wording matches the
 query answers, that it never claims an action happened, and that it keeps client

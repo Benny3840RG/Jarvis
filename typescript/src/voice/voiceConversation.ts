@@ -1,5 +1,6 @@
 import { VOICE_COMMANDS, type VoiceCommand, type VoiceProfile } from "./voiceCommands.js";
 import { proposalUtterance, type VoiceProposal } from "./voiceProposal.js";
+import type { VoiceMemory, VoiceMemoryChange, VoiceMemoryTurn } from "./voiceMemory.js";
 import type { VoiceQueryAnswer } from "./voiceQuery.js";
 import type { VoiceDispatch, VoiceSession } from "./voiceSession.js";
 
@@ -60,6 +61,10 @@ export type ConversationReasonerInput = Readonly<{
   history: readonly ConversationMessage[];
   /** The owner clock, so "tomorrow" and "this week" mean something. */
   clock?: Readonly<{ now: number; timezone: string }>;
+  /** What NOLAN already knows about Benny, and the only two ways to change it. */
+  memory?: VoiceMemoryTurn;
+  /** Lookups and memory changes already made in this conversation; the history holds words only. */
+  done?: readonly string[];
   query: (commandId: string) => Promise<VoiceQueryAnswer>;
   /** Count a malformed provider tool request (no read is made) toward attempt precedence. */
   rejectMalformedRequest: () => void;
@@ -78,12 +83,14 @@ export interface VoiceConversationReasoner {
 type SessionContext = {
   profile: VoiceProfile;
   messages: ConversationMessage[];
+  done: string[];
   active: boolean;
   controller?: AbortController;
 };
 
 export type VoiceConversationOptions = Readonly<{
   reasoner: VoiceConversationReasoner;
+  memory?: VoiceMemory;
   maxCallsPerHour?: number;
   maxUtteranceLength?: number;
   maxReplyLength?: number;
@@ -94,6 +101,7 @@ export type VoiceConversationOptions = Readonly<{
 /** Advisory, read-only conversation attached to existing voice sessions. */
 export class VoiceConversationService {
   readonly #reasoner: VoiceConversationReasoner;
+  readonly #memory: VoiceMemory | undefined;
   readonly #maxCallsPerHour: number;
   readonly #maxUtteranceLength: number;
   readonly #maxReplyLength: number;
@@ -105,6 +113,7 @@ export class VoiceConversationService {
 
   constructor(options: VoiceConversationOptions) {
     this.#reasoner = options.reasoner;
+    this.#memory = options.memory;
     this.#maxCallsPerHour = options.maxCallsPerHour ?? 120;
     this.#maxUtteranceLength = options.maxUtteranceLength ?? 500;
     this.#maxReplyLength = options.maxReplyLength ?? 900;
@@ -147,7 +156,7 @@ export class VoiceConversationService {
     let context = this.#contexts.get(session);
     if (!context || context.profile !== session.profile) {
       if (context) this.clear(session);
-      context = { profile: session.profile, messages: [], active: true };
+      context = { profile: session.profile, messages: [], done: [], active: true };
       this.#contexts.set(session, context);
     }
     if (context.controller) return { status: "unavailable", reason: "rate-limited" };
@@ -172,16 +181,38 @@ export class VoiceConversationService {
       input.live?.() !== false;
     // Every query attempt this turn: a proposal may never ride along with one.
     const attempts: VoiceQueryAnswer[] = [];
+    const earlier = [...activeContext.done];
+    const record = (note: string) => {
+      activeContext.done.push(note);
+      activeContext.done.splice(0, Math.max(0, activeContext.done.length - this.#historyLimit));
+    };
     const clock = session.spokenDueContext();
     const speaker = input.onSay ? new ReplySpeaker(input.onSay, this.#maxReplyLength) : undefined;
     let result: ReasonerResult;
     try {
+      const memory = await this.#memory?.turn(stillLive);
+      const noted = async (change: Promise<VoiceMemoryChange>, note: string) => {
+        const outcome = await change;
+        if (outcome.ok) record(`${note} (${outcome.message})`);
+        return outcome;
+      };
       result = await this.#reasoner.reply({
         transcript,
         profile: session.profile,
         catalog,
         history: [...context.messages],
+        done: earlier,
         ...(clock ? { clock } : {}),
+        ...(memory
+          ? {
+              memory: {
+                items: memory.items,
+                remember: (topic: string, fact: string) =>
+                  noted(memory.remember(topic, fact), `remembered "${topic}: ${fact}"`),
+                forget: (topic: string) => noted(memory.forget(topic), `forgot "${topic}"`),
+              },
+            }
+          : {}),
         query: async (commandId) => {
           let answer: VoiceQueryAnswer;
           if (!stillLive()) {
@@ -190,6 +221,7 @@ export class VoiceConversationService {
             answer = { status: "unavailable", reason: "Voice query unavailable." };
           } else {
             answer = await session.readOnlyQuery(commandId);
+            if (answer.status === "answered") record(`checked ${commandId}`);
           }
           attempts.push(answer);
           return answer;
@@ -204,6 +236,7 @@ export class VoiceConversationService {
                 if (stillLive()) speaker.text(textSoFar);
               },
               onSearch: () => {
+                record("searched the web");
                 if (stillLive()) speaker.search();
               },
             }
