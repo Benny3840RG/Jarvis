@@ -46,6 +46,8 @@
               audio.onended = function () { if (!live()) return; done(); playing = false; next(); };
               audio.onerror = function () { if (!live()) return; done(); fallBack(part); };
               audio.src = url;
+              // The swarm page moves with his voice; the full HUD does not define this.
+              if (typeof onNolanAudio === "function") onNolanAudio(audio, blob);
               speechStatus("NOLAN is speaking.");
               var played = audio.play();
               // A browser that blocks playback says so with NotAllowedError: use the browser voice for

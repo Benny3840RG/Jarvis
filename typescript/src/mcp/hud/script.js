@@ -1222,6 +1222,8 @@
             );
           }
           var speechGeneration = 0;
+          // Commands sent and not yet answered.
+          var dispatching = 0;
           var speechInFlight = false;
           function speechStatus(message) {
             var el = document.getElementById("voice-output-status");
@@ -1336,6 +1338,10 @@
           hudVoice = {
             speak: speak,
             busy: function () { return speechInFlight; },
+            browserVoice: function () { return speechInFlight && !!(caps.synthesis && window.speechSynthesis.speaking); },
+            thinking: function () { return dispatching > 0; },
+            // Stops talking and turns the microphone off, but keeps the conversation.
+            hush: function () { interruptRecognition(); cancelSpeech(); },
             // Tapping Talk while he is waiting for his name.
             listen: openAttention,
           };
@@ -1440,6 +1446,7 @@
             var command = state.commandQueue.then(function () {
               if (generation !== state.generation) return;
               var startedAt = voiceClock();
+              dispatching += 1;
               return ensureSession(generation)
                 .then(function (id) {
                   if (!id || generation !== state.generation) return null;
@@ -1475,7 +1482,8 @@
                   renderNotice(error.status === 404
                     ? "Voice session expired or is no longer available. Submit a fresh command; nothing was retried."
                     : "Voice service unavailable. Submit a fresh command to reconnect.");
-                });
+                })
+                .finally(function () { dispatching -= 1; });
             });
             state.commandQueue = command;
             return command;

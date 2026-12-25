@@ -55,3 +55,28 @@ export function bundleHud(dir = HUD_DIR) {
     throw new Error("Unresolved HUD marker after assembly.");
   return result;
 }
+
+/** The shared voice code inside script.js, from its BEGIN line to its END line. */
+const VOICE_CONSOLE = /^[ \t]*\/\/ BEGIN voice-console[^]*?\/\/ END voice-console.*$/m;
+const SWARM_INCLUDE = /\/\*hud:include (swarm\/[a-z]+\.(?:css|js))\*\//g;
+
+/**
+ * Assembles the swarm page (`GET /nolan`) from `swarm/`, the same way: one
+ * document with everything inline. It runs the HUD's own voice console, lifted
+ * out of the assembled HUD, so a voice fix always reaches both pages.
+ */
+export function bundleSwarm(dir = HUD_DIR) {
+  const read = (path) => readFileSync(new URL(path, dir), "utf8");
+  const voice = bundleHud(dir).match(VOICE_CONSOLE)?.[0];
+  if (!voice) throw new Error("The HUD voice console was not found.");
+  const pieces = (text) => text.replace(SWARM_INCLUDE, (_, path) => pieces(read(path)));
+  const result = pieces(read("swarm/page.html"))
+    .replace("/*hud:voice-console*/", () => voice)
+    .replace(ASSET, (_, path) => {
+      if (!ASSET_PATH.test(path)) throw new Error(`Invalid HUD asset path: ${path}`);
+      return readFileSync(new URL(path, dir)).toString("base64");
+    });
+  if (/\/\*hud:|\{\{hud-asset:/.test(result))
+    throw new Error("Unresolved swarm page marker after assembly.");
+  return result;
+}

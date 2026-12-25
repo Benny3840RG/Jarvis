@@ -35,6 +35,7 @@
                 var sum = 0;
                 for (var i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
                 var level = Math.sqrt(sum / samples.length);
+                if (typeof onNolanHears === "function") onNolanHears(level);
                 var threshold = Math.max(0.006, floor * 3) * (overNolan ? 2 : 1);
                 if (!speaking) {
                   lead.push(samples);

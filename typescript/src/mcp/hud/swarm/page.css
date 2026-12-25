@@ -1,0 +1,231 @@
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-weight: 400 600;
+  src: url("data:font/woff2;base64,{{hud-asset:../assets/schibsted-grotesk.woff2}}") format("woff2");
+}
+/* Only the letters of his name: replace the file if more of this face is needed. */
+@font-face {
+  font-family: "Unbounded Nolan";
+  font-weight: 700;
+  src: url("data:font/woff2;base64,{{hud-asset:../assets/unbounded-nolan.woff2}}") format("woff2");
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #070b1c;
+  color: #fff4e2;
+  font:
+    400 18px/1.4 "Schibsted Grotesk",
+    system-ui,
+    sans-serif;
+}
+#swarm {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+header,
+#water {
+  position: relative;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 48px 0;
+}
+h1 {
+  margin: 0;
+  font:
+    700 22px/1 "Unbounded Nolan",
+    sans-serif;
+}
+header a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: #ffd9a8;
+}
+main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+#sun {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 200px;
+  height: 100px;
+  margin-left: -100px;
+  padding: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 100px 100px 0 0;
+  background: #ffb45c;
+  color: #3a1408;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+#sun svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#sun-stop {
+  fill: currentColor;
+}
+body[data-swarm="listening"] #sun {
+  background: #ffe9c4;
+}
+#sun:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible,
+a:focus-visible,
+#answer:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+#water {
+  height: 230px;
+  display: flex;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 26px 48px calc(16px + env(safe-area-inset-bottom));
+}
+#answer {
+  width: 40%;
+  max-width: 560px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #7f86a8 transparent;
+  overflow-wrap: anywhere;
+}
+#answer p,
+#controls p {
+  margin: 0;
+}
+#voice-transcript {
+  padding-bottom: 6px;
+  font-size: 16px;
+  color: #d3d5e6;
+}
+#voice-result {
+  font-size: 24px;
+  line-height: 1.32;
+  font-weight: 500;
+  white-space: pre-line;
+}
+/* The last answer steps back while he works on the next one. */
+#voice-result[data-old] {
+  opacity: 0.4;
+}
+/* A long answer drops to reading size instead of being cut off. */
+#voice-result.long {
+  font-size: 19px;
+  line-height: 1.42;
+}
+#voice-result[data-tone="warn"] {
+  color: #ffd08a;
+}
+#voice-pending {
+  padding-top: 8px;
+  color: #ffd9a8;
+}
+#controls {
+  width: 400px;
+  max-width: 34%;
+}
+#voice-typed {
+  display: flex;
+  gap: 8px;
+}
+#voice-text {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid #7f86a8;
+  border-radius: 10px;
+  background: #12183a;
+  color: inherit;
+  font: inherit;
+}
+#voice-text::placeholder {
+  color: #b9bccb;
+  opacity: 1;
+}
+#voice-typed button {
+  height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #343a68;
+  color: inherit;
+  font-weight: 600;
+}
+#controls p {
+  padding-top: 10px;
+  font-size: 16px;
+  color: #d3d5e6;
+}
+#voice-output-status:not([data-tone="warn"]) {
+  display: none;
+}
+@media (max-width: 760px) {
+  header {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  #water {
+    height: 42%;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 18px calc(12px + env(safe-area-inset-bottom));
+  }
+  #answer {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+  }
+  #controls {
+    width: 100%;
+    max-width: none;
+  }
+  #voice-result {
+    font-size: 21px;
+  }
+  #voice-result.long {
+    font-size: 18px;
+  }
+}
+/* A laptop window or a phone on its side with little height. */
+@media (max-height: 560px) and (min-width: 761px) {
+  #water {
+    height: 180px;
+    padding-top: 16px;
+  }
+}

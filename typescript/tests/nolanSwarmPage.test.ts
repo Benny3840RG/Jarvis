@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+
+import { createJarvisHttpApp } from "../src/http/app.js";
+import { HUD_DIR, bundleHud, bundleSwarm } from "../src/mcp/hud/bundle.mjs";
+import { JSONPersistence } from "../src/persistence/jsonPersistence.js";
+import { captureCredentials } from "../src/settings/credentialsStatus.js";
+
+const VOICE = /\/\/ BEGIN voice-console[\s\S]*?\/\/ END voice-console/;
+const html = bundleSwarm();
+const source = (path: string) => readFileSync(new URL(path, HUD_DIR), "utf8");
+
+type Bee = { a: number; b: number; c: number; d: number };
+type Sky = { width: number; height: number; horizon: number; sun: number; top: number };
+type Scene = {
+  swarmLoudness(samples: Float32Array, rate: number): number[];
+  swarmTarget(
+    mode: string,
+    bee: Bee,
+    time: number,
+    sky: Sky,
+    history: number[],
+  ): { x: number; y: number; glow: number };
+};
+const scene = runInNewContext(
+  `${source("swarm/scene.js")}\n({ swarmLoudness, swarmTarget })`,
+  {},
+) as Scene;
+
+describe("NOLAN swarm page", () => {
+  it("is one self-contained page that runs the full HUD's own voice console", () => {
+    assert.match(html, /^<!doctype html>/i);
+    assert.equal(html.match(/<script\b/gi)?.length, 1);
+    assert.doesNotMatch(html, /(?:src|href)="https?:|url\(["']?https?:/i, "no remote resources");
+    assert.doesNotMatch(html, /\/\*hud:|\{\{hud-asset:/);
+    assert.equal(html.match(VOICE)?.[0], bundleHud().match(VOICE)?.[0]);
+  });
+
+  it("has every control the voice console needs to hear and speak", () => {
+    for (const id of [
+      "voice-profiles",
+      "voice-enable",
+      "voice-stop",
+      "voice-attention",
+      "voice-transcript",
+      "voice-result",
+      "voice-pending",
+      "voice-output-status",
+      "voice-typed",
+      "voice-text",
+    ])
+      assert.equal(html.split(`id="${id}"`).length, 2, `${id} appears once`);
+  });
+
+  it("measures his voice against its own loudest moment", () => {
+    const rate = 1000;
+    const samples = new Float32Array(rate);
+    for (let i = 500; i < 1000; i += 1) samples[i] = i % 2 ? 0.2 : -0.2;
+    const levels = scene.swarmLoudness(samples, rate);
+    assert.equal(levels.length, 50);
+    assert.equal(levels[10], 0);
+    assert.equal(levels[40], 1);
+    assert.ok(scene.swarmLoudness(new Float32Array(100), rate).every((level) => level === 0));
+  });
+
+  it("keeps the swarm on the sky, clear of the sun, on a laptop, a phone and a low window", () => {
+    const skies: Sky[] = [
+      { width: 1440, height: 900, horizon: 670, sun: 100, top: 76 },
+      { width: 390, height: 700, horizon: 406, sun: 100, top: 57 },
+      { width: 1000, height: 480, horizon: 300, sun: 100, top: 42 },
+    ];
+    for (const sky of skies)
+      for (const mode of ["idle", "listening", "thinking", "speaking"])
+        for (let i = 0; i < 400; i += 1) {
+          const bee = {
+            a: i / 400,
+            b: ((i * 7) % 400) / 400,
+            c: ((i * 13) % 400) / 400,
+            d: ((i * 29) % 400) / 400,
+          };
+          const { x, y, glow } = scene.swarmTarget(mode, bee, i / 3, sky, new Array(48).fill(1));
+          const where = `${mode} at ${sky.width}: ${x}, ${y}`;
+          assert.ok(Number.isFinite(x + y + glow), where);
+          assert.ok(x > -20 && x < sky.width + 20, where);
+          assert.ok(y > -20 && y <= sky.horizon, where);
+          if (mode === "speaking") assert.ok(y < sky.horizon - sky.sun + 20, where);
+        }
+  });
+
+  it("moves the globe with his voice", () => {
+    const sky = { width: 1440, height: 900, horizon: 670, sun: 100, top: 76 };
+    const bee = { a: 0, b: 0.5, c: 0.5, d: 0.5 };
+    const quiet = scene.swarmTarget("speaking", bee, 0, sky, new Array(48).fill(0));
+    const loud = scene.swarmTarget("speaking", bee, 0, sky, new Array(48).fill(1));
+    assert.ok(loud.x - quiet.x > 40, "a loud word pushes the swarm out");
+    assert.ok(loud.glow > quiet.glow);
+  });
+});
+
+class Fake {
+  textContent = "";
+  value = "";
+  disabled = false;
+  hidden = false;
+  clicks = 0;
+  attributes: Record<string, string | boolean> = {};
+  listeners: Record<string, () => void> = {};
+  classList = { toggle() {} };
+  addEventListener(name: string, listener: () => void) {
+    this.listeners[name] = listener;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = value;
+  }
+  toggleAttribute(name: string, on: boolean) {
+    this.attributes[name] = on;
+  }
+  click() {
+    this.clicks += 1;
+    this.listeners.click?.();
+  }
+}
+
+function page(voice: { busy?: boolean; thinking?: boolean; mic?: string }) {
+  const elements: Record<string, Fake> = {};
+  const byId = (id: string) => (elements[id] ??= new Fake());
+  const calls: string[] = [];
+  const dataset: Record<string, string> = { nolanMic: voice.mic ?? "off" };
+  let read: () => { mode: string; level: number } = () => assert.fail("the scene never started");
+  const script = source("swarm/page.js")
+    .replace("/*hud:include swarm/scene.js*/", "")
+    .replace(
+      "/*hud:voice-console*/",
+      `function setupVoiceConsole() { hudVoice = {
+        busy: () => !!voice.busy, thinking: () => !!voice.thinking, browserVoice: () => false,
+        hush: () => calls.push("hush"), listen: () => calls.push("listen") }; }
+       hooks.audio = onNolanAudio;`,
+    );
+  const hooks: { audio?: (audio: object, blob: object) => void } = {};
+  runInNewContext(script, {
+    voice,
+    calls,
+    hooks,
+    window: {},
+    performance: { now: () => 0 },
+    document: { getElementById: byId, body: { dataset } },
+    MutationObserver: class {
+      observe() {}
+    },
+    startSwarm: (_canvas: Fake, _sun: Fake, _water: Fake, reader: typeof read) => (read = reader),
+  });
+  return { sun: byId("sun"), byId, calls, hooks, dataset, read: () => read() };
+}
+
+describe("NOLAN swarm sun button", () => {
+  it("turns the microphone on when nothing is happening", () => {
+    const { sun, byId, read } = page({});
+    assert.equal(read().mode, "idle");
+    assert.equal(byId("sun-label").textContent, "Talk");
+    sun.click();
+    assert.equal(byId("voice-enable").clicks, 1);
+  });
+
+  it("gets his attention back when the microphone is on but waiting for his name", () => {
+    const { sun, calls } = page({ mic: "waiting" });
+    sun.click();
+    assert.deepEqual(calls, ["listen"]);
+  });
+
+  it("stops a request he is still working on", () => {
+    const { sun, byId, read } = page({ thinking: true, mic: "on" });
+    assert.equal(read().mode, "thinking");
+    sun.click();
+    assert.equal(byId("voice-stop").clicks, 1);
+  });
+
+  it("hushes him without ending the conversation", () => {
+    const state = page({ busy: true, mic: "on" });
+    assert.equal(state.read().mode, "thinking", "fetching his voice is not speaking yet");
+    state.hooks.audio?.({ paused: false, ended: false, currentTime: 0 }, {});
+    assert.equal(state.read().mode, "speaking");
+    assert.equal(state.byId("sun-label").textContent, "Stop");
+    state.sun.click();
+    assert.deepEqual(state.calls, ["hush"]);
+    assert.equal(state.byId("voice-stop").clicks, 0);
+  });
+});
+
+describe("GET /nolan", () => {
+  const open: NestFastifyApplication[] = [];
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((app) => app.close()));
+  });
+  async function get(host: string) {
+    const token = "swarm-service-token-value";
+    const app = await createJarvisHttpApp({
+      config: {
+        version: "0.1.0",
+        sourceVersion: "swarm-test",
+        deploymentVersion: null,
+        timezone: "Australia/Melbourne",
+        currentToken: token,
+      },
+      credentialsRuntime: captureCredentials({
+        serviceToken: token,
+        httpHost: host,
+        httpPort: 3000,
+        mcpHost: "127.0.0.1",
+        mcpPort: 8787,
+        remoteGatewayEnabled: false,
+        tlsTerminated: false,
+        oidcConfigured: false,
+        originsConfigured: false,
+        persistenceProvider: "json",
+      }),
+      persistence: new JSONPersistence(),
+      providerName: "json",
+      logger: false,
+    });
+    open.push(app);
+    return { response: await app.inject({ method: "GET", url: "/nolan" }), token };
+  }
+
+  it("serves the page on loopback with the HUD's strict policy and no token", async () => {
+    const { response, token } = await get("127.0.0.1");
+    assert.equal(response.statusCode, 200);
+    assert.match(String(response.headers["content-type"]), /text\/html/);
+    assert.match(String(response.headers["content-security-policy"]), /default-src 'none'/);
+    assert.match(String(response.headers["content-security-policy"]), /connect-src 'self'/);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.body.includes(token), false);
+  });
+
+  it("is not served on any other bind", async () => {
+    assert.equal((await get("0.0.0.0")).response.statusCode, 404);
+  });
+});
