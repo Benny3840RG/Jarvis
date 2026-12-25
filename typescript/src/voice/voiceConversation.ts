@@ -13,7 +13,9 @@ export type ConversationReason =
   | "unavailable"
   | "timeout"
   | "tool-limit"
-  | "ungrounded";
+  | "ungrounded"
+  /** Heard without his name, and the model judged it was not meant for him. */
+  | "not-addressed";
 
 export type ConversationResult =
   | Readonly<{ status: "answered"; reply: string }>
@@ -61,6 +63,8 @@ export type ConversationReasonerInput = Readonly<{
   history: readonly ConversationMessage[];
   /** The owner clock, so "tomorrow" and "this week" mean something. */
   clock?: Readonly<{ now: number; timezone: string }>;
+  /** Picked up while listening, without his name in it. */
+  overheard?: boolean;
   /** What NOLAN already knows about Benny, and the only two ways to change it. */
   memory?: VoiceMemoryTurn;
   /** Lookups and memory changes already made in this conversation; the history holds words only. */
@@ -146,6 +150,7 @@ export class VoiceConversationService {
     transcript: string;
     signal?: AbortSignal;
     live?: () => boolean;
+    overheard?: boolean;
     /** Receives the reply in speakable pieces as it is written. */
     onSay?: (text: string) => void;
   }): Promise<ConversationResult> {
@@ -202,6 +207,7 @@ export class VoiceConversationService {
         catalog,
         history: [...context.messages],
         done: earlier,
+        ...(input.overheard ? { overheard: true } : {}),
         ...(clock ? { clock } : {}),
         ...(memory
           ? {
@@ -269,6 +275,8 @@ export class VoiceConversationService {
       return { status: "proposed", utterance };
     }
     if (result.status !== "answered") return result;
+    if (input.overheard && result.reply.trim().startsWith(NOT_FOR_ME))
+      return { status: "unavailable", reason: "not-addressed" };
     const decision = speechDecision(result.reply, this.#maxReplyLength);
     if (decision.status !== "answered") return decision;
     const reply = decision.reply;
@@ -334,6 +342,9 @@ export function isSpokenQuestion(transcript: string): boolean {
     transcript.trim(),
   );
 }
+
+/** The whole reply to overheard speech that was not for him. Never spoken. */
+export const NOT_FOR_ME = "[not for me]";
 
 /** Said once when a web search starts, so the owner is not left in silence. */
 export const SEARCHING_LINE = "Let me look that up.";

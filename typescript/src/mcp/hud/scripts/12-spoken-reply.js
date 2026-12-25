@@ -30,7 +30,7 @@
               }
               var part = parts.shift();
               if (!part) {
-                if (ended) { speechInFlight = false; speechStatus("NOLAN finished speaking."); }
+                if (ended) { speechInFlight = false; noteSpeechEnded(); speechStatus("NOLAN finished speaking."); }
                 return;
               }
               playing = true;
@@ -61,6 +61,7 @@
               say: function (label) {
                 var text = String(label || "");
                 if (!live() || !text) return;
+                noteSpeech(text);
                 if (text.length > 900) inBrowser = true;
                 var part = { text: text, audio: null };
                 if (!inBrowser) {

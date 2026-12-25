@@ -220,7 +220,7 @@ describe("HUD reminder alerts", () => {
     assert.match(script, /window\.setInterval\(checkReminderAlerts,5000\)/);
     assert.match(
       script,
-      /hudVoice = \{ speak: speak, busy: function \(\) \{ return speechInFlight; \} \};/,
+      /hudVoice = \{\s*speak: speak,\s*busy: function \(\) \{ return speechInFlight; \},/,
     );
     assert.match(script, /hudVoice\.speak\("Reminder\. " \+ title\)/);
   });

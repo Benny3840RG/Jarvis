@@ -41,6 +41,21 @@ export function parseSwitchVoiceProfile(body: unknown): { profile: VoiceProfile 
   return { profile: parseProfile(record.profile) };
 }
 
+/**
+ * How the page knows the words were meant for NOLAN when they do not start with
+ * the exact wake word: typed into his box, his name said another way ("hey
+ * Nolan"), or picked up while he was listening. Client profile only.
+ */
+const VOICE_ADDRESSED = ["typed", "named", "open-mic"] as const;
+export type VoiceAddressed = (typeof VOICE_ADDRESSED)[number];
+
+function parseAddressed(value: unknown): VoiceAddressed | undefined {
+  if (value === undefined) return undefined;
+  const known = VOICE_ADDRESSED.find((item) => item === value);
+  if (!known) throw new Error("addressed must be typed, named or open-mic.");
+  return known;
+}
+
 export type VoiceUtteranceCapture = Readonly<{
   title?: string;
   category?: string;
@@ -96,6 +111,7 @@ export function parseVoiceUtterance(body: unknown): {
   isFinal: boolean;
   alternatives?: string[];
   heardTranscript?: string;
+  addressed?: VoiceAddressed;
   projectId?: string;
   expectedRevision?: number;
   capture?: VoiceUtteranceCapture;
@@ -114,6 +130,7 @@ export function parseVoiceUtterance(body: unknown): {
   }
   const heardTranscript =
     record.heardTranscript === undefined ? undefined : parseTranscript(record.heardTranscript);
+  const addressed = parseAddressed(record.addressed);
   const projectId = parseProjectId(record.projectId);
   const expectedRevision = parseExpectedRevision(record.expectedRevision);
   if ((projectId === undefined) !== (expectedRevision === undefined)) {
@@ -125,6 +142,7 @@ export function parseVoiceUtterance(body: unknown): {
     isFinal: record.isFinal,
     ...(alternatives ? { alternatives } : {}),
     ...(heardTranscript === undefined ? {} : { heardTranscript }),
+    ...(addressed === undefined ? {} : { addressed }),
     ...(projectId === undefined ? {} : { projectId }),
     ...(expectedRevision === undefined ? {} : { expectedRevision }),
     ...(capture === undefined ? {} : { capture }),

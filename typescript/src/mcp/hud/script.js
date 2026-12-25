@@ -1291,6 +1291,7 @@
             try { nolanAudio.pause(); } catch (error) { /* best-effort */ }
             nolanAudio = null;
           }
+          /*hud:include scripts/13-listening.js*/
           /*hud:include scripts/12-spoken-reply.js*/
           function browserSpeak(label, generation) {
             speechInFlight = false;
@@ -1308,7 +1309,7 @@
                 if (generation === speechGeneration) speechStatus("Browser speech started; audibility cannot be confirmed.");
               };
               utterance.onend = function () {
-                if (generation === speechGeneration) { speechInFlight = false; speechStatus("Browser speech ended; cannot confirm it was heard."); }
+                if (generation === speechGeneration) { speechInFlight = false; noteSpeechEnded(); speechStatus("Browser speech ended; cannot confirm it was heard."); }
               };
               utterance.onerror = function () {
                 if (generation === speechGeneration) { speechInFlight = false; speechStatus("Browser speech failed. Text remains available."); }
@@ -1323,7 +1324,12 @@
               if (generation === speechGeneration) { speechInFlight = false; speechStatus("Browser speech failed. Text remains available."); }
             }
           }
-          hudVoice = { speak: speak, busy: function () { return speechInFlight; } };
+          hudVoice = {
+            speak: speak,
+            busy: function () { return speechInFlight; },
+            // Tapping Talk while he is waiting for his name.
+            listen: openAttention,
+          };
           var testOutputBtn = document.getElementById("voice-test-output");
           if (testOutputBtn) testOutputBtn.addEventListener("click", function () { speak("Speech output test."); });
           function renderPending(pending) {
@@ -1413,7 +1419,7 @@
             state.sessionPromise = creation;
             return creation;
           }
-          function dispatch(transcript, isFinal, alternatives, heardTranscript) {
+          function dispatch(transcript, isFinal, alternatives, heardTranscript, addressed) {
             if (state.profilePending || state.profileFailed) {
               renderNotice(state.profilePending
                 ? "Changing voice profile. Commands are paused; submit a fresh command once ready."
@@ -1430,6 +1436,7 @@
                   if (!id || generation !== state.generation) return null;
                   var utterance = { transcript: transcript, isFinal: isFinal, alternatives: alternatives || [] };
                   if (heardTranscript) utterance.heardTranscript = heardTranscript;
+                  if (addressed && justTalk()) utterance.addressed = addressed;
                   return api("/sessions/" + encodeURIComponent(id) + "/utterances", {
                     method: "POST",
                     headers: { "content-type": "application/json", accept: "application/x-ndjson, application/json" },
@@ -1439,6 +1446,11 @@
                 .then(function (payload) {
                   if (!payload || generation !== state.generation) return;
                   renderLatency(startedAt, voiceClock(), false);
+                  // Picked up without his name, and he judged it was not meant for him.
+                  if (payload.dispatch && payload.dispatch.conversationReason === "not-addressed") {
+                    closeAttention("I heard that, but didn't think you meant me. Say “Nolan” or tap Talk.");
+                    return;
+                  }
                   renderResult(payload.dispatch, payload.spoken);
                   renderPending(payload.pending);
                   var written = payload.dispatch && (payload.dispatch.decision === "saved" || payload.dispatch.decision === "undone");
@@ -1460,9 +1472,9 @@
             return command;
           }
           function updateMicrophoneControls() {
-            if (enableBtn) enableBtn.disabled = !caps.recognition || !!state.recognition || state.profilePending || state.profileFailed;
+            if (enableBtn) enableBtn.disabled = !caps.recognition || (!!state.recognition && (!justTalk() || attentive())) || state.profilePending || state.profileFailed;
             // The phone Talk button glows while the microphone is on.
-            if (document.body && document.body.dataset) document.body.dataset.nolanMic = state.recognition ? "on" : "off";
+            if (document.body && document.body.dataset) document.body.dataset.nolanMic = !state.recognition ? "off" : justTalk() && !attentive() ? "waiting" : "on";
           }
           function interruptRecognition() {
             var recognition = state.recognition;
@@ -1470,11 +1482,12 @@
             state.recognitionGeneration += 1;
             // Invalidate callbacks before abort, which may itself deliver queued events.
             if (recognition) try { recognition.abort(); } catch (error) { /* best-effort */ }
-            updateMicrophoneControls();
+            discardHeld();
+            closeAttention();
           }
           function cancelSpeech() {
             speechGeneration += 1;
-            if (speechInFlight) speechStatus("Spoken output stopped.");
+            if (speechInFlight) { speechStatus("Spoken output stopped."); speechEndedAt = voiceClock(); }
             speechInFlight = false;
             stopNolanAudio();
             if (caps.synthesis) try { window.speechSynthesis.cancel(); } catch (error) { /* best-effort */ }
@@ -1583,6 +1596,10 @@
               var heard = document.getElementById("voice-transcript");
               if (heard) heard.textContent = transcript || "—";
               var recognitionResult = finalVoiceRecognition(event);
+              if (justTalk()) {
+                if (recognitionResult) heardFinal(recognitionResult); else heardInterim(transcript);
+                return;
+              }
               if (!recognitionResult) return;
               var prepared = prepareVoiceDispatch(
                 recognitionResult.transcript,
@@ -1639,6 +1656,7 @@
             enableBtn.addEventListener("click", function () {
               state.recognitionShortEnds = 0;
               startRecognition();
+              if (state.recognition) openAttention();
             });
           if (stopBtn)
             stopBtn.addEventListener("click", function () {
@@ -1657,7 +1675,7 @@
               var value = input ? input.value.trim() : "";
               if (!value) return;
               if (input) input.value = "";
-              dispatch(value, true);
+              dispatch(value, true, undefined, undefined, "typed");
             });
           api("/catalog")
             .then(readResponse)
@@ -1841,7 +1859,16 @@
           const setMore = (open) => { if (!more || !toggle) return; more.hidden = !open; toggle.setAttribute("aria-expanded", open ? "true" : "false"); };
           if (toggle) toggle.addEventListener("click", () => setMore(more.hidden));
           if (more && [...more.querySelectorAll("[data-view]")].some((button) => button.dataset.view === document.body.dataset.consoleView)) setMore(true);
-          const talk = byId("today-talk"); if (talk) talk.addEventListener("click", () => { const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click(); });
+          // Turns the microphone on, or gets NOLAN's attention back if it is already on.
+          const startTalking = () => {
+            const mic = document.body.dataset.nolanMic;
+            if (mic === "waiting" && hudVoice && hudVoice.listen) { hudVoice.listen(); return true; }
+            const enable = byId("voice-enable");
+            if (mic === "on" || !enable || enable.disabled) return false;
+            enable.click();
+            return true;
+          };
+          const talk = byId("today-talk"); if (talk) talk.addEventListener("click", () => { const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click(); startTalking(); });
           // Phone bottom bar (5 Dec 2026). Talk opens Voice and starts or stops the microphone in the
           // same tap, which the browser needs before it allows the mic; More closes once a view is picked.
           const phone = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
@@ -1849,6 +1876,7 @@
           if (phoneMic) phoneMic.addEventListener("click", () => {
             setMore(false);
             const voice = document.querySelector("[data-view=voice]"); if (voice) voice.click();
+            if (startTalking()) return;
             const micOn = document.body.dataset.nolanMic === "on";
             const control = byId(micOn ? "voice-stop" : "voice-enable");
             if (control && !control.disabled) control.click();

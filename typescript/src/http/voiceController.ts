@@ -98,6 +98,21 @@ function ownerClock(): { now: number; timezone: string } | undefined {
 /** One JSON object per line: any number of `{ say }`, then `{ result }` with the usual response. */
 const SPOKEN_STREAM_TYPE = "application/x-ndjson";
 
+/** A plain yes or no, said on its own. */
+function plainAnswer(transcript: string): "confirm" | "cancel" | undefined {
+  const words = transcript
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, "")
+    .trim();
+  if (
+    /^(?:yes|yeah|yep|yup|sure|go ahead|do it|yes please)(?: (?:mate|nolan|please))?$/.test(words)
+  )
+    return "confirm";
+  if (/^(?:no|nah|nope|dont|leave it|never ?mind)(?: (?:mate|nolan|thanks))?$/.test(words))
+    return "cancel";
+  return undefined;
+}
+
 function acceptsSpokenStream(request: FastifyRequest): boolean {
   return request.headers.accept?.includes(SPOKEN_STREAM_TYPE) === true;
 }
@@ -173,7 +188,23 @@ export class VoiceController implements OnModuleDestroy {
     // A later final utterance supersedes any conversation still in flight on this session.
     if (parsed.isFinal) this.conversation?.interrupt(session);
     const hadPending = session.pending() !== undefined || session.hasPendingClarification();
-    const prepared = voiceUtteranceForSession(parsed);
+    const heard = voiceUtteranceForSession(parsed);
+    // Without the exact wake word, the page may say why the words were still for NOLAN. That
+    // counts on the client profile only: equipment profiles always need the wake word itself.
+    const addressed =
+      !heard.wakeAuthorized && session.profile === "client" && heard.transcript.trim()
+        ? parsed.addressed
+        : undefined;
+    const prepared = addressed ? { ...heard, wakeAuthorized: true } : heard;
+    // "Do you want me to…?" "Yeah." Only while a read-back is waiting for its answer.
+    const answer =
+      parsed.isFinal && session.profile === "client" && prepared.wakeAuthorized && session.pending()
+        ? plainAnswer(prepared.transcript)
+        : undefined;
+    if (answer) {
+      prepared.transcript = answer;
+      delete prepared.alternatives;
+    }
     if (
       this.directWriter &&
       parsed.isFinal &&
@@ -227,7 +258,15 @@ export class VoiceController implements OnModuleDestroy {
       !session.pending() &&
       !session.hasPendingClarification()
     ) {
-      const turn = { session, sessionId, prepared, projectId: parsed.projectId, request, reply };
+      const turn = {
+        session,
+        sessionId,
+        prepared,
+        projectId: parsed.projectId,
+        request,
+        reply,
+        overheard: addressed === "open-mic",
+      };
       if (!acceptsSpokenStream(request)) return this.converse(this.conversation, turn);
       const lines = new PassThrough();
       // The page may leave mid-answer; the turn is aborted by the closed connection.
@@ -299,6 +338,8 @@ export class VoiceController implements OnModuleDestroy {
       projectId: string | undefined;
       request: FastifyRequest;
       reply: FastifyReply;
+      /** Picked up while listening, without his name: it may not have been meant for him. */
+      overheard: boolean;
       onSay?: (text: string) => void;
     },
   ) {
@@ -312,6 +353,7 @@ export class VoiceController implements OnModuleDestroy {
         session,
         transcript: prepared.transcript,
         signal: abort.signal,
+        overheard: turn.overheard,
         ...(turn.onSay ? { onSay: turn.onSay } : {}),
         // Re-checked before every query, extra model call and the reply: a confirmation or
         // clarification armed by a concurrent utterance ends this conversation turn.

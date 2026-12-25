@@ -77,6 +77,18 @@ while the rest is still coming, and says "Let me look that up." when a web
 search starts. Each piece is one speech call, so a reply uses several. Stop
 ends the reply and requests no further pieces.
 
+On the **Client** profile you can just talk (25 Dec 2026). Tapping Talk, saying his
+name or hearing him finish a reply opens his attention for 30 seconds, and nothing
+said in that time needs "Nolan" in front. Typed messages never need it. After a
+quiet 30 seconds he waits for his name again; "hey Nolan" and common mishearings
+such as "Nolen" count. If he hears speech he does not act on, the voice panel says
+so. Pauses are joined into one sentence, his own voice is ignored, and talking over
+him or saying "stop" stops him. A plain "yes" or "no" answers a read-back. Speech
+picked up without his name goes to Anthropic like any other conversation, so a TV
+in the room can be sent during those 30 seconds; NOLAN is told to ignore it, and he
+stops listening when he does. The crawler, workshop and trailer profiles are
+unchanged: every command there must start with the wake word.
+
 NOLAN remembers lasting facts Benny tells him, across conversations and restarts:
 "I never work Sundays", "Dazza's got a tipper I can borrow". Ask "what do you
 remember about me?" to hear them, and say "forget …" to delete one. He saves
@@ -134,7 +146,7 @@ Open `/settings/approvals` (linked from the HUD Approvals panel) on the loopback
 Only run these when the browser reports speech recognition support and the operator explicitly presses **Enable microphone**.
 
 1. Speak `Nolan any unpaid invoices` (and the legacy `Jarvis any unpaid invoices`). Both must dispatch from the microphone; `Nolanx …` must not. Before the 2026-11-15 fix the HUD microphone path only woke on `Jarvis`, so spoken `Nolan` commands were silently dropped in the browser even though the server accepted them.
-2. Speak a command without the wake word. It must not dispatch. A safe write spoken without the wake word must not stage a task or reminder.
+2. On the crawler, workshop and trailer profiles, speak a command without the wake word. It must not dispatch. On Client, wait until the panel says `Waiting`, then speak without the wake word: nothing may dispatch or be written, and the panel must say it heard you.
 3. Speak `Jarvis crawler status` after selecting **Crawler**. Only a final recognition result may dispatch.
 4. Arm a critical command with `Jarvis crawler halt`, then use `Jarvis cancel`; confirm it disarms.
 5. Arm it again and use `Jarvis confirm`; with no hardware adapter the result must still fail closed. `Jarvis confirmed` is accepted as the same confirmation, because browsers often transcribe a spoken "confirm" that way. Sound-alikes such as `Jarvis concern` must be rejected and leave the confirmation pending.
