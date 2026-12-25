@@ -35,7 +35,7 @@ export type NolanTranscription = {
 
 /** Seconds of audio in the one format the HUD records: 16-bit mono PCM WAV. Null for anything else. */
 export function recordingSeconds(recording: Buffer): number | null {
-  if (recording.length <= WAV_HEADER_BYTES || recording.length > TRANSCRIPTION_MAX_BYTES)
+  if (recording.byteLength <= WAV_HEADER_BYTES || recording.byteLength > TRANSCRIPTION_MAX_BYTES)
     return null;
   const tag = (at: number) => recording.toString("latin1", at, at + 4);
   if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || tag(12) !== "fmt " || tag(36) !== "data")
@@ -46,8 +46,8 @@ export function recordingSeconds(recording: Buffer): number | null {
     recording.readUInt16LE(22) === 1 &&
     recording.readUInt16LE(34) === 16;
   if (!pcmMono16 || rate < 8_000 || rate > 16_000) return null;
-  if (recording.readUInt32LE(40) !== recording.length - WAV_HEADER_BYTES) return null;
-  return (recording.length - WAV_HEADER_BYTES) / 2 / rate;
+  if (recording.readUInt32LE(40) !== recording.byteLength - WAV_HEADER_BYTES) return null;
+  return (recording.byteLength - WAV_HEADER_BYTES) / 2 / rate;
 }
 
 export function createElevenLabsTranscription(options: {

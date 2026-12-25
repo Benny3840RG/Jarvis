@@ -671,6 +671,8 @@ describe("a sentence recorded by the phone HUD", () => {
         payload: { audio: "x" },
       });
       assert.equal(json.statusCode, 400);
+      const list = await app.inject({ method: "POST", url: recording.url, payload: [1, 2, 3] });
+      assert.equal(list.statusCode, 400);
     }));
 
   it("is refused from another website and without a token off loopback", () =>
