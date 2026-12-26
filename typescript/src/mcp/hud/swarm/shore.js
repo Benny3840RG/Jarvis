@@ -18,9 +18,11 @@ function paintShore(canvas, sky, scale) {
     return seed / 2147483647;
   };
   const middle = width / 2;
+  // A phone stands further back, so the lake still fits.
+  const phone = width < 760;
   // Room between the sun and the edge of the window.
   const room = middle - sun;
-  const unit = Math.min(horizon, 760) * (width < 760 ? 0.72 : 1);
+  const unit = Math.min(horizon, 760) * (phone ? 0.52 : 1);
   const DARK = "#0b0817";
 
   // Gum leaves hang, in ragged clumps with sky between them.
@@ -178,8 +180,8 @@ function paintShore(canvas, sky, scale) {
   // The shed: gable roof, lean-to, water tank, and somebody home.
   const wide = unit * 0.135;
   const high = wide * 0.42;
-  const shed = middle + sun + room * (width < 760 ? 0.4 : 0.36);
-  if (width >= 760) gum(shed + wide * 0.86, unit * 0.27, "#130c1f", false);
+  const shed = middle + sun + room * (phone ? 0.3 : 0.36);
+  if (!phone) gum(shed + wide * 0.86, unit * 0.27, "#130c1f", false);
   pen.fillStyle = DARK;
   pen.beginPath();
   pen.moveTo(shed - wide * 0.5, tall + 1);
@@ -219,24 +221,22 @@ function paintShore(canvas, sky, scale) {
   pen.fillStyle = DARK;
   pen.fillRect(shed, tall - high * 0.52, Math.max(1, wide * 0.012), high * 0.32);
 
-  // The big ones frame the lake. A phone has room for one on each shore.
+  // The big ones frame the lake.
   const side = (share) => middle - sun - room * share;
   const other = (share) => middle + sun + room * share;
   paperbark(side(0.34), unit * 0.085, "#170e22");
   paperbark(side(0.47), unit * 0.11, "#130c1f");
-  if (width >= 760) paperbark(other(0.17), unit * 0.06, "#1f1128");
+  if (!phone) paperbark(other(0.17), unit * 0.06, "#1f1128");
   gum(side(0.6), unit * 0.25, "#130c1f", false);
-  if (width >= 760) {
-    gum(side(0.73), unit * 0.33, "#100a1c", true);
-    gum(other(0.72), unit * 0.36, "#100a1c", false);
-  }
+  gum(side(0.73), unit * 0.33, "#100a1c", true);
+  gum(other(0.72), unit * 0.36, "#100a1c", false);
   gum(side(0.93), unit * 0.52, DARK, false);
-  gum(other(width < 760 ? 1.06 : 0.96), unit * 0.48, DARK, false);
+  gum(other(phone ? 1 : 0.96), unit * 0.48, DARK, false);
 
   const bird = unit * 0.026;
   swan(side(0.1), bird, 1);
   swan(side(0.17), bird * 0.85, 1);
-  if (width >= 760) swan(side(0.2), bird * 0.8, -1);
+  swan(side(0.2), bird * 0.8, -1);
 
   // Reeds stand along the water, thickest at the edges.
   for (let i = 0; i < width * 1.1; i += 1) {

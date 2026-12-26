@@ -33,7 +33,7 @@ function swarmTarget(mode, bee, time, sky, history) {
   // A window with little height keeps the shape clear of the sun as well as the header.
   const top = sky.top;
   const room = Math.max(60, horizon - sun - 20 - top);
-  const radius = Math.min(width * 0.36, room * 0.4);
+  const radius = Math.min(width * (width < 760 ? 0.31 : 0.36), room * 0.4);
   const centre = top + room / 2;
   if (mode === "thinking") {
     // Three tilted rings, spinning.

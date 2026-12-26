@@ -43,12 +43,12 @@ float spoken(float far) {
 // The Southern Cross and the Pointers, where they sit from the eastern side of Lake Wellington
 // at the end of dusk in early September, up to the left of the sunset.
 vec3 star(vec2 q, float bright, vec3 tint) {
-  float d = length(q) * horizon * mix(1.0, 0.75, narrow);
+  float d = length(q) * horizon * mix(1.0, 0.85, narrow);
   return tint * bright * (exp(-d * d * 0.24) * 1.35 + exp(-d * 0.34) * 0.30);
 }
-vec2 crossAt() { return mix(vec2(-0.72, 0.66), vec2(-0.32, 0.70), narrow); }
+vec2 crossAt() { return mix(vec2(-0.72, 0.66), vec2(-0.27, 0.70), narrow); }
 vec3 southernCross(vec2 p) {
-  vec2 q = (p - crossAt()) / mix(1.0, 0.75, narrow);
+  vec2 q = (p - crossAt()) / mix(1.0, 0.62, narrow);
   vec3 sum = vec3(0.0);
   sum += star(q - vec2(-0.0519, 0.0046), 1.00, vec3(0.80, 0.88, 1.0)); // Acrux
   sum += star(q - vec2(0.0117, 0.0356), 0.86, vec3(0.80, 0.88, 1.0)); // Mimosa
