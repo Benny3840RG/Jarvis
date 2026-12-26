@@ -33,7 +33,7 @@ function swarmTarget(mode, bee, time, sky, history) {
   // A window with little height keeps the shape clear of the sun as well as the header.
   const top = sky.top;
   const room = Math.max(60, horizon - sun - 20 - top);
-  const radius = Math.min(width * 0.36, room * 0.4);
+  const radius = Math.min(width * (width < 760 ? 0.31 : 0.36), room * 0.4);
   const centre = top + room / 2;
   if (mode === "thinking") {
     // Three tilted rings, spinning.
@@ -78,17 +78,15 @@ function swarmTarget(mode, bee, time, sky, history) {
 }
 
 /**
- * The dusk harbour and the swarm over it. `read()` answers each frame with what NOLAN is doing
+ * The swarm, over the sky painted by sky.js. `read()` answers each frame with what NOLAN is doing
  * ("idle", "listening", "thinking" or "speaking") and how loud it is, from 0 to 1.
  */
-function startSwarm(canvas, sunButton, water, read) {
-  const screen = canvas.getContext("2d");
-  // The harbour changes slowly, so it is painted here every third frame and copied across,
-  // which leaves the time for the swarm.
-  const backdrop = document.createElement("canvas");
-  const scenery = backdrop.getContext("2d");
-  if (!screen || !scenery) return { stop() {} };
-  let context = screen;
+function startSwarm(canvas, skyCanvas, sunButton, water, read) {
+  const context = canvas.getContext("2d");
+  if (!context) return { stop() {} };
+  // The sky changes slowly, so it is painted every second frame, which leaves the time for the swarm.
+  const heavens = startSky(skyCanvas);
+  const shore = document.createElement("canvas");
   let painted = 0;
   const random = (n) => {
     const x = Math.sin(n * 127.1 + 11.7) * 43758.5453;
@@ -106,13 +104,17 @@ function startSwarm(canvas, sunButton, water, read) {
     colour: i % 7 === 0 ? "#8fb4ff" : i % 3 === 0 ? "#fff0d8" : "#ffb45c",
   }));
   const history = new Array(48).fill(0);
+  const swells = new Array(35).fill(0);
   const waves = [];
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let crowd = bees.length;
   let pace = 16;
   let last = 0;
+  let started = 0;
   let mode = "";
   let swell = 0;
+  let busy = 0;
+  let detail = 1;
   let frame = 0;
   let sky = null;
 
@@ -122,104 +124,6 @@ function startSwarm(canvas, sunButton, water, read) {
     const horizon = height - water.offsetHeight;
     const sun = sunButton.offsetHeight;
     sky = { width, height, horizon, sun, top: Math.min(76, horizon * 0.14) };
-  }
-
-  function band(from, to, stops, y, height) {
-    const fill = context.createLinearGradient(0, from, 0, to);
-    stops.forEach(([at, colour]) => fill.addColorStop(at, colour));
-    context.fillStyle = fill;
-    context.fillRect(0, y, sky.width, height);
-  }
-
-  function drawHarbour(time) {
-    const { width, height, horizon, sun } = sky;
-    const middle = width / 2;
-    context.globalAlpha = 1;
-    context.globalCompositeOperation = "source-over";
-    band(
-      0,
-      horizon,
-      [
-        [0, "#070b1c"],
-        [0.4, "#17164a"],
-        [0.7, "#4b1f5c"],
-        [0.88, "#a93a4e"],
-        [1, "#ff8d45"],
-      ],
-      0,
-      horizon,
-    );
-    band(
-      horizon,
-      height,
-      [
-        [0, "#4d2146"],
-        [0.25, "#17163c"],
-        [1, "#070b1c"],
-      ],
-      horizon,
-      height - horizon,
-    );
-    context.fillStyle = "#fff";
-    for (let i = 0; i < 130; i += 1) {
-      context.globalAlpha = (0.25 + 0.5 * random(i + 70)) * (0.6 + 0.4 * Math.sin(time * 1.5 + i));
-      context.fillRect(random(i) * width, random(i + 300) * horizon * 0.55, 1.6, 1.6);
-    }
-    context.globalCompositeOperation = "lighter";
-    context.fillStyle = "#ff9a55";
-    for (let i = 0; i < 15; i += 1) {
-      const angle = Math.PI * (1 + (i + 0.5) / 15 + Math.sin(time * 0.12 + i * 2) * 0.025);
-      const half = 0.025 + 0.03 * random(i + 20);
-      const length = Math.hypot(horizon, middle) * 1.1;
-      context.globalAlpha = 0.045 + swell * 0.12 * random(i + 8);
-      context.beginPath();
-      context.moveTo(middle, horizon);
-      context.lineTo(
-        middle + Math.cos(angle - half) * length,
-        horizon + Math.sin(angle - half) * length,
-      );
-      context.lineTo(
-        middle + Math.cos(angle + half) * length,
-        horizon + Math.sin(angle + half) * length,
-      );
-      context.fill();
-    }
-    context.globalAlpha = 1;
-    const reach = sun * 2.1 + swell * 170;
-    const glow = context.createRadialGradient(middle, horizon, sun * 0.6, middle, horizon, reach);
-    glow.addColorStop(0, `rgba(255,190,110,${0.5 + swell * 0.4})`);
-    glow.addColorStop(1, "rgba(255,90,60,0)");
-    context.fillStyle = glow;
-    context.fillRect(middle - reach, horizon - reach, reach * 2, reach);
-    context.globalCompositeOperation = "source-over";
-    context.fillStyle = "#0b0a20";
-    for (let x = 0; x < width; x += 8) {
-      const side = Math.abs(x / width - 0.5) * 2;
-      const top = Math.max(0, side - 0.2) * 44 + (random(x) > 0.6 ? random(x + 1) * 20 : 3) * side;
-      context.fillRect(x, horizon - top, 9, top + 1);
-    }
-    context.globalCompositeOperation = "lighter";
-    for (let i = 0; i < width / 7; i += 1) {
-      const x = random(i + 3) * width;
-      const side = Math.abs(x / width - 0.5) * 2;
-      if (side < 0.32) continue;
-      context.fillStyle = random(i + 40) > 0.8 ? "#8fb4ff" : "#ffc67a";
-      context.globalAlpha = 0.9;
-      context.fillRect(x, horizon - random(i + 90) * (side - 0.2) * 36 - 2, 2, 2);
-      context.globalAlpha = 0.14;
-      context.fillRect(x + Math.sin(time * 1.3 + i) * 2, horizon + 2, 2, 12 + random(i) * 14);
-    }
-    // The sun on the water. On a phone the words sit over it, so it stays faint there.
-    const strength = width < 760 ? 0.2 : 0.75;
-    context.fillStyle = "#ffa04f";
-    for (let i = 0, y = horizon + 4; y < height; i += 1, y += 5 + i * 0.3) {
-      const down = (y - horizon) / (height - horizon);
-      const beat = 0.5 + 0.5 * Math.sin(time * 3 + i * 1.9);
-      const length =
-        Math.min(sun * 1.05, width * 0.25) * (1 - down * 0.5) * (0.35 + beat * 0.25 + swell * 0.5);
-      context.globalAlpha = strength * (1 - down);
-      context.fillRect(middle - length + Math.sin(time + i) * 8 * down, y, length * 2, 2.6);
-    }
   }
 
   function draw(time, still) {
@@ -232,15 +136,14 @@ function startSwarm(canvas, sunButton, water, read) {
     history.unshift(now.level);
     history.pop();
     swell += (now.level - swell) * 0.25;
-    if (still || painted % 3 === 0) {
-      context = scenery;
-      drawHarbour(time);
-      context = screen;
-    }
+    swells.unshift(swell);
+    swells.pop();
+    busy += ((mode === "thinking" ? 1 : 0) - busy) * (still ? 1 : 0.04);
+    if (heavens && (still || painted % 2 === 0))
+      heavens.draw(sky, time, [swells[0], swells[9], swells[20], swells[34]], busy);
     painted += 1;
     context.globalAlpha = 1;
-    context.globalCompositeOperation = "copy";
-    context.drawImage(backdrop, 0, 0, sky.width, sky.height);
+    context.clearRect(0, 0, sky.width, sky.height);
     context.globalCompositeOperation = "lighter";
     while (waves.length && time - waves[0] > 1.6) waves.shift();
     context.strokeStyle = "#ffd199";
@@ -297,10 +200,11 @@ function startSwarm(canvas, sunButton, water, read) {
     const sharpness = crowd < 2200 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.max(1, Math.round(sky.width * sharpness));
     canvas.height = Math.max(1, Math.round(sky.height * sharpness));
-    backdrop.width = canvas.width;
-    backdrop.height = canvas.height;
-    screen.setTransform(sharpness, 0, 0, sharpness, 0, 0);
-    scenery.setTransform(sharpness, 0, 0, sharpness, 0, 0);
+    context.setTransform(sharpness, 0, 0, sharpness, 0, 0);
+    if (heavens) {
+      paintShore(shore, sky, sharpness);
+      heavens.resize(sky, sharpness * detail, shore);
+    }
     painted = 0;
   }
 
@@ -315,11 +219,15 @@ function startSwarm(canvas, sunButton, water, read) {
       return;
     }
     last = stamp;
-    // Thin the swarm when the device cannot keep up, so talking to him never stutters.
-    if (gap > 0 && gap < 250) {
+    // Ease off when the device cannot keep up, so talking to him never stutters.
+    if (!started) started = stamp;
+    // The first moments are the page loading, not the device struggling.
+    if (gap > 0 && gap < 250 && stamp - started > 3000) {
       pace = pace * 0.95 + gap * 0.05;
-      if (pace > 26 && crowd > 1400) {
-        crowd -= 300;
+      if (pace > 26 && (detail > 0.5 || crowd > 1400)) {
+        // The sky softens first: it is the bigger job, and cloud hides it well.
+        if (detail > 0.5) detail -= 0.25;
+        else crowd -= 300;
         pace = 16;
         resize();
       }

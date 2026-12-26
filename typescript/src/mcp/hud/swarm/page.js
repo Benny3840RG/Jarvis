@@ -33,6 +33,8 @@
   }
 
   /*hud:voice-console*/
+  /*hud:include swarm/shore.js*/
+  /*hud:include swarm/sky.js*/
   /*hud:include swarm/scene.js*/
 
   function pulse(rate) {
@@ -104,7 +106,7 @@
     byId("voice-attention").textContent = "This browser can't hear you, so type instead.";
     sun.disabled = true;
   }
-  startSwarm(byId("swarm"), sun, byId("water"), () => {
+  startSwarm(byId("swarm"), byId("sky"), sun, byId("water"), () => {
     const now = read();
     showMode(now.mode);
     return now;
