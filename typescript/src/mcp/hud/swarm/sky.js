@@ -40,6 +40,25 @@ float spoken(float far) {
   if (at < 2.0) return mix(voice.y, voice.z, at - 1.0);
   return mix(voice.z, voice.w, at - 2.0);
 }
+// The Southern Cross and the Pointers, where they sit from the eastern side of Lake Wellington
+// at the end of dusk in early September, up to the left of the sunset.
+vec3 star(vec2 q, float bright, vec3 tint) {
+  float d = length(q) * horizon * mix(1.0, 0.75, narrow);
+  return tint * bright * (exp(-d * d * 0.24) * 1.35 + exp(-d * 0.34) * 0.30);
+}
+vec2 crossAt() { return mix(vec2(-0.72, 0.66), vec2(-0.32, 0.70), narrow); }
+vec3 southernCross(vec2 p) {
+  vec2 q = (p - crossAt()) / mix(1.0, 0.75, narrow);
+  vec3 sum = vec3(0.0);
+  sum += star(q - vec2(-0.0519, 0.0046), 1.00, vec3(0.80, 0.88, 1.0)); // Acrux
+  sum += star(q - vec2(0.0117, 0.0356), 0.86, vec3(0.80, 0.88, 1.0)); // Mimosa
+  sum += star(q - vec2(0.0476, -0.0076), 0.78, vec3(1.0, 0.74, 0.52)); // Gacrux
+  sum += star(q - vec2(0.0127, -0.0355), 0.52, vec3(0.80, 0.88, 1.0)); // Imai
+  sum += star(q - vec2(-0.0105, -0.0159), 0.34, vec3(1.0, 0.84, 0.68)); // Ginan
+  sum += star(q - vec2(-0.0228, 0.2650), 1.10, vec3(1.0, 0.92, 0.76)); // Rigil Kentaurus
+  sum += star(q - vec2(0.0005, 0.1941), 0.92, vec3(0.80, 0.88, 1.0)); // Hadar
+  return sum;
+}
 // p.x is measured from the sun and p.y up from the horizon; 1 is the height of the sky.
 vec3 sky(vec2 p, float stars) {
   float up = clamp(p.y, 0.0, 1.0);
@@ -53,11 +72,14 @@ vec3 sky(vec2 p, float stars) {
 
   if (stars > 0.0) {
     float night = smoothstep(0.25, 0.75, up);
-    vec2 along = mat2(0.80, 0.60, -0.60, 0.80) * (p - vec2(0.42, 0.62));
+    vec2 along = mat2(0.40, -0.92, 0.92, 0.40) * (p - crossAt());
     float band = exp(-along.y * along.y * 22.0);
     float dust = cloudy(along * vec2(2.6, 5.0) + 3.0);
     colour += night * band * (vec3(0.30, 0.27, 0.46) * smoothstep(0.30, 0.75, dust)
             + vec3(0.34, 0.20, 0.24) * smoothstep(0.52, 0.85, dust));
+    // The made-up stars give way to the real ones.
+    vec2 cross_ = (p - crossAt() - vec2(0.0, 0.10)) * vec2(1.7, 0.85);
+    night *= 1.0 - 0.78 * exp(-dot(cross_, cross_) * 34.0);
     for (int i = 0; i < 2; i++) {
       vec2 grid = p * (i == 0 ? 95.0 : 46.0);
       vec2 cell = floor(grid);
@@ -77,6 +99,8 @@ vec3 sky(vec2 p, float stars) {
   float thick = cloudy(sheet * 1.35);
   float cover = smoothstep(0.43, 0.70, thick) * smoothstep(0.0, 0.10, up)
               * (1.0 - 0.62 * smoothstep(0.55, 1.0, up));
+  vec2 clear = p - crossAt() - vec2(0.02, 0.08);
+  cover *= 1.0 - 0.75 * exp(-dot(clear, clear) * 22.0);
   // Thinner towards the sun means that edge faces the light.
   float toSun = cloudy((sheet + vec2(-p.x * 0.55, 0.26)) * 1.35);
   float edge = clamp((thick - toSun) * 3.4 + 0.30, 0.0, 1.0);
@@ -93,6 +117,8 @@ vec3 sky(vec2 p, float stars) {
   // Darker where the swarm flies, so he always stands out.
   vec2 swarm = (p - vec2(0.0, 0.60)) / vec2(0.62, 0.36);
   colour *= 1.0 - 0.42 * exp(-dot(swarm, swarm) * 1.1);
+
+  if (stars > 0.0) colour += southernCross(p) * (1.0 - cover * 0.6);
 
   // Light spilling past the cloud. The gaps in it make the beams, so they shift as it drifts.
   float around = atan(p.x, p.y + 0.02);
