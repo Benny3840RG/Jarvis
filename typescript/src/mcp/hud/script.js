@@ -1209,6 +1209,7 @@
           var capEl = document.getElementById("voice-capability");
           if (capEl) capEl.textContent = caps.recognition ? "MIC AVAILABLE" : "TYPED ONLY";
           var enableBtn = document.getElementById("voice-enable");
+          var muteBtn = document.getElementById("voice-mute");
           var stopBtn = document.getElementById("voice-stop");
           if (enableBtn && !caps.recognition) {
             enableBtn.disabled = true;
@@ -1489,6 +1490,11 @@
             return command;
           }
           function updateMicrophoneControls() {
+            if (muteBtn) {
+              muteBtn.disabled = !state.recognition && (!caps.recognition || state.profilePending || state.profileFailed);
+              muteBtn.setAttribute("data-muted", String(!state.recognition));
+              muteBtn.setAttribute("aria-label", state.recognition ? "Mute microphone" : "Unmute microphone");
+            }
             if (enableBtn) enableBtn.disabled = !caps.recognition || (!!state.recognition && (!justTalk() || attentive())) || state.profilePending || state.profileFailed;
             // The phone Talk button glows while the microphone is on.
             if (document.body && document.body.dataset) document.body.dataset.nolanMic = !state.recognition ? "off" : justTalk() && !attentive() ? "waiting" : "on";
@@ -1595,12 +1601,18 @@
             });
           }
           /*hud:include scripts/15-recognition.js*/
-          if (enableBtn)
-            enableBtn.addEventListener("click", function () {
-              state.recognitionShortEnds = 0;
-              startRecognition();
-              if (state.recognition) openAttention();
+          function enableMicrophone() {
+            state.recognitionShortEnds = 0;
+            startRecognition();
+            if (state.recognition) openAttention();
+          }
+          if (enableBtn) enableBtn.addEventListener("click", enableMicrophone);
+          if (muteBtn)
+            muteBtn.addEventListener("click", function () {
+              if (state.recognition) interruptRecognition();
+              else enableMicrophone();
             });
+          updateMicrophoneControls();
           if (stopBtn)
             stopBtn.addEventListener("click", function () {
               retireSession(invalidateSession());
