@@ -735,6 +735,27 @@ describe("voice HUD clarification prompt (#567)", () => {
 });
 
 describe("voice HUD lifecycle (actual setupVoiceConsole and real session registry)", () => {
+  it("mutes only the mic, ignores late audio and resumes with a fresh listener", async () => {
+    const h = harness({ microphone: true });
+    const button = h.get("voice-mute");
+    const first = h.enable();
+    assert.equal(button.attributes.get("aria-label"), "Mute microphone");
+    h.get("voice-test-output").fire("click");
+    const cancels = h.speechCancels.count;
+    button.fire("click");
+    assert.equal(first.abortCalls, 1);
+    assert.equal(h.speechCancels.count, cancels);
+    assert.equal(button.attributes.get("aria-label"), "Unmute microphone");
+    first.emit("Nolan add milk to the shopping list");
+    await flush();
+    assert.equal(h.utterances().length, 0);
+    button.fire("click");
+    assert.equal(h.recognitions.length, 2);
+    assert.equal(button.attributes.get("aria-label"), "Mute microphone");
+    h.stop();
+    assert.equal(button.attributes.get("aria-label"), "Unmute microphone");
+  });
+
   it("tests local speech only on request and reports browser events without claiming audibility", async () => {
     const h = harness();
     await flush();
