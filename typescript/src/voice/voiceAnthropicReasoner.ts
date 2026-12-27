@@ -11,6 +11,7 @@ import type {
 import { JARVIS_INSTRUCTIONS } from "../mcp/persona.js";
 import {
   NOT_FOR_ME,
+  providerFailure,
   type ConversationReasonerInput,
   type VoiceConversationReasoner,
 } from "./voiceConversation.js";
@@ -372,6 +373,7 @@ export function createAnthropicVoiceReasoner(
         if (turn > 0 && !input.reserveNextCall()) {
           return { status: "unavailable", reason: "rate-limited" };
         }
+        let stage: "prepare" | "request" | "response" | "tool" = "prepare";
         try {
           const now = [
             doneNote(input.done),
@@ -411,6 +413,7 @@ export function createAnthropicVoiceReasoner(
           };
           // A stream's own timeout only covers connecting, so the deadline is a signal as well.
           deadline = AbortSignal.timeout(config.timeoutMs);
+          stage = "request";
           const response =
             input.onText && client.stream
               ? await readStream(
@@ -427,16 +430,14 @@ export function createAnthropicVoiceReasoner(
                   ...(input.signal ? { signal: input.signal } : {}),
                   maxRetries: 0,
                 });
+          stage = "response";
           // Never inspect content until the termination class has been accepted.
           if (response.stop_reason === "refusal")
             return { status: "unavailable", reason: "refused" };
-          if (response.stop_reason === "max_tokens")
-            return { status: "unavailable", reason: "provider-error" };
+          if (response.stop_reason === "max_tokens") return providerFailure("truncated");
           if (response.stop_reason === "end_turn") {
             const text = (spoken + finalText(response.content)).trim();
-            return text
-              ? { status: "answered", reply: text }
-              : { status: "unavailable", reason: "provider-error" };
+            return text ? { status: "answered", reply: text } : providerFailure("empty-answer");
           }
           searched ||= response.content.some((block) => block.type === "server_tool_use");
           if (response.stop_reason === "pause_turn") {
@@ -447,8 +448,8 @@ export function createAnthropicVoiceReasoner(
             });
             continue;
           }
-          if (response.stop_reason !== "tool_use")
-            return { status: "unavailable", reason: "provider-error" };
+          if (response.stop_reason !== "tool_use") return providerFailure("unexpected-stop");
+          stage = "tool";
           const uses = response.content.filter((block) => block.type === "tool_use");
           if (!uses.length) return { status: "unavailable", reason: "tool-limit" };
           if (uses.some((use) => use.name === PROPOSE_CHANGE_TOOL)) {
@@ -473,7 +474,7 @@ export function createAnthropicVoiceReasoner(
             const parsed = voiceProposalSchema.safeParse(proposals[0]!.input);
             if (!parsed.success) {
               input.rejectMalformedRequest();
-              return { status: "unavailable", reason: "provider-error" };
+              return providerFailure("invalid-proposal");
             }
             return { status: "proposed", proposal: parsed.data };
           }
@@ -518,7 +519,7 @@ export function createAnthropicVoiceReasoner(
             });
             toolCalls += 1;
           }
-          if (malformed) return { status: "unavailable", reason: "provider-error" };
+          if (malformed) return providerFailure("invalid-tool");
           // Words said before saving a memory are part of the answer, not a lead-in to a lookup.
           if (uses.every((use) => isMemoryTool(use.name))) {
             const said = finalText(response.content);
@@ -541,11 +542,9 @@ export function createAnthropicVoiceReasoner(
             return { status: "unavailable", reason: "timeout" };
           if (error instanceof Anthropic.APIUserAbortError)
             return { status: "unavailable", reason: "unavailable" };
-          if (error instanceof Anthropic.APIConnectionError)
-            return { status: "unavailable", reason: "provider-error" };
-          if (error instanceof Anthropic.APIError)
-            return { status: "unavailable", reason: "provider-error" };
-          return { status: "unavailable", reason: "provider-error" };
+          if (error instanceof Anthropic.APIConnectionError) return providerFailure("connection");
+          if (error instanceof Anthropic.APIError) return providerFailure("http", error.status);
+          return providerFailure(stage);
         }
       }
       return { status: "unavailable", reason: "tool-limit" };

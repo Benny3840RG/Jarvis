@@ -1,5 +1,12 @@
 # Jarvis TypeScript Roadmap
 
+## NOLAN voice reply diagnostics (#1002, 2026-12-27)
+
+- Benny assigned Codex to investigate the yellow reply warning. Claude is the independent reviewer.
+- The service logs a fixed cause for `provider-error` under `[VoiceReply]` and includes the HTTP status when available. It omits transcripts, replies, exception text and credentials. The HUD response stays the same.
+- Tests cover streaming, rejected requests, invalid tools, empty answers and a broken logging sink. The original iPhone failure remains unexplained because the old journal omitted the cause.
+- Next steps are independent review and the owner’s spoken check. If the warning recurs on an approved build, match its time to the service journal.
+
 ## Telegram conversation (2026-12-25)
 
 - Owner asked in chat on 2026-12-25 ("give him the same brain on Telegram"). Claude is the builder.

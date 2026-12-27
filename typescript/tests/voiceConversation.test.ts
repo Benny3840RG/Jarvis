@@ -470,3 +470,29 @@ it("reports its hourly call budget and when a turn was last refused for rate", a
   await providerLimited.respond({ session: session(), transcript: "hi" });
   assert.equal(providerLimited.usage().lastRateLimitedAt, 42);
 });
+
+it("does not expose local conversation failures or blank replies", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  for (const cause of ["conversation", "empty-answer"]) {
+    const service = new VoiceConversationService({
+      reasoner: {
+        reply: async () => {
+          if (cause === "conversation") throw new Error("private");
+          return { status: "answered", reply: "   " };
+        },
+      },
+      maxCallsPerHour: 2,
+      maxUtteranceLength: 100,
+      maxReplyLength: 100,
+    });
+    assert.deepEqual(await service.respond({ session: session(), transcript: "private" }), {
+      status: "unavailable",
+      reason: "provider-error",
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [[`[VoiceReply] provider-error cause=${cause}`]],
+    );
+    warn.mock.resetCalls();
+  }
+});

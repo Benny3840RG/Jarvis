@@ -17,6 +17,36 @@ export type ConversationReason =
   /** Heard without his name, and the model judged it was not meant for him. */
   | "not-addressed";
 
+// Keep the wire response stable. Only fixed causes and validated HTTP codes
+// belong in the service journal. SDK messages and headers may contain private data.
+export function providerFailure(
+  cause:
+    | "prepare"
+    | "request"
+    | "response"
+    | "tool"
+    | "connection"
+    | "http"
+    | "truncated"
+    | "empty-answer"
+    | "unexpected-stop"
+    | "invalid-proposal"
+    | "invalid-tool"
+    | "conversation",
+  status?: number,
+) {
+  const code =
+    typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
+      ? ` status=${status}`
+      : "";
+  try {
+    console.warn(`[VoiceReply] provider-error cause=${cause}${code}`);
+  } catch {
+    // A broken diagnostic sink must not change the result or trigger a retry.
+  }
+  return { status: "unavailable", reason: "provider-error" } as const;
+}
+
 export type ConversationResult =
   | Readonly<{ status: "answered"; reply: string }>
   | Readonly<{ status: "unavailable"; reason: ConversationReason }>
@@ -255,7 +285,7 @@ export class VoiceConversationService {
         signal,
       });
     } catch {
-      result = { status: "unavailable", reason: "provider-error" };
+      result = providerFailure("conversation");
     } finally {
       if (activeContext.controller === controller) activeContext.controller = undefined;
     }
@@ -329,7 +359,7 @@ export class VoiceConversationService {
  */
 export function speechDecision(reply: string, maxReplyLength: number): ConversationResult {
   const text = reply.trim();
-  if (!text) return { status: "unavailable", reason: "provider-error" };
+  if (!text) return providerFailure("empty-answer");
   if (text.length <= maxReplyLength) return { status: "answered", reply: text };
   const whole = /^[\s\S]*[.!?](?=\s)/.exec(text.slice(0, maxReplyLength + 1))?.[0];
   return whole

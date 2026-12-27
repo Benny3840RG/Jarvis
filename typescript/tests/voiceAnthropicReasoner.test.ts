@@ -489,3 +489,110 @@ it("refuses any change proposed after reading the web, in the same or a resumed 
     });
   }
 });
+
+it("records one safe diagnostic per provider failure without changing the reply", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const secret = "private-fixture-do-not-log";
+  const config = { apiKey: secret, model: secret, timeoutMs: 1000 };
+  const cases: [object, string][] = [
+    [
+      Anthropic.APIError.generate(
+        401,
+        { message: secret },
+        secret,
+        new Headers({ "request-id": secret }),
+      ),
+      "http status=401",
+    ],
+    [Anthropic.APIError.generate(503, {}, secret, new Headers()), "http status=503"],
+    [new Anthropic.APIConnectionError({ message: secret }), "connection"],
+    [new Error(secret), "request"],
+    [{ stop_reason: "max_tokens", content: [{ type: "text", text: secret }] }, "truncated"],
+    [{ stop_reason: "end_turn", content: [] }, "empty-answer"],
+    [{ stop_reason: secret, content: [] }, "unexpected-stop"],
+    [
+      {
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: secret, name: secret, input: { secret } }],
+      },
+      "invalid-tool",
+    ],
+    [
+      {
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: secret, name: "propose_change", input: { secret } }],
+      },
+      "invalid-proposal",
+    ],
+  ];
+  for (const [fixture, expected] of cases) {
+    const reasoner = createAnthropicVoiceReasoner(config, {
+      client:
+        fixture instanceof Error
+          ? {
+              parse: async () => {
+                throw fixture;
+              },
+            }
+          : client([fixture], []),
+    });
+    assert.deepEqual(await reasoner.reply(input({ transcript: secret })), {
+      status: "unavailable",
+      reason: "provider-error",
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [[`[VoiceReply] provider-error cause=${expected}`]],
+    );
+    warn.mock.resetCalls();
+  }
+});
+
+it("keeps normal replies, throttling and timeouts out of provider-error logs", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const config = { apiKey: "test-only", model: "test", timeoutMs: 1000 };
+  const reasoner = createAnthropicVoiceReasoner(config, {
+    client: client([{ stop_reason: "end_turn", content: [{ type: "text", text: "Fine." }] }], []),
+  });
+  assert.equal((await reasoner.reply(input())).status, "answered");
+  for (const error of [
+    new Anthropic.APIConnectionTimeoutError(),
+    Anthropic.APIError.generate(429, {}, "test", new Headers()),
+  ]) {
+    await createAnthropicVoiceReasoner(config, {
+      client: {
+        parse: async () => {
+          throw error;
+        },
+      },
+    }).reply(input());
+  }
+  assert.equal(warn.mock.callCount(), 0);
+});
+
+it("diagnoses streamed errors and keeps the fallback if logging itself fails", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {
+    throw new Error("logger unavailable");
+  });
+  const reasoner = createAnthropicVoiceReasoner(
+    { apiKey: "test-only", model: "test", timeoutMs: 1000 },
+    {
+      client: {
+        parse: async () => {
+          throw new Error("wrong mode");
+        },
+        stream: () => {
+          throw Anthropic.APIError.generate(403, {}, "private", new Headers());
+        },
+      },
+    },
+  );
+  assert.deepEqual(await reasoner.reply(input({ onText: () => {} })), {
+    status: "unavailable",
+    reason: "provider-error",
+  });
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [["[VoiceReply] provider-error cause=http status=403"]],
+  );
+});
