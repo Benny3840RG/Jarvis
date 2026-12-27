@@ -19,7 +19,7 @@ function swarmTarget(mode, bee, time, sky, history) {
   const { width, horizon, sun } = sky;
   const middle = width / 2;
   const level = history[0] || 0;
-  if (mode === "listening") {
+  if (mode === "listening" || mode === "muted") {
     const angle = bee.a * Math.PI * 2 + time * (0.4 + bee.b * 0.8);
     const wide =
       sun + 14 + bee.c * bee.c * (50 + 190 * level) + Math.sin(bee.a * 40 + time * 8) * 16 * level;
@@ -79,7 +79,7 @@ function swarmTarget(mode, bee, time, sky, history) {
 
 /**
  * The swarm, over the sky painted by sky.js. `read()` answers each frame with what NOLAN is doing
- * ("idle", "listening", "thinking" or "speaking") and how loud it is, from 0 to 1.
+ * ("idle", "listening", "muted", "thinking" or "speaking") and how loud it is, from 0 to 1.
  */
 function startSwarm(canvas, skyCanvas, sunButton, water, read) {
   const context = canvas.getContext("2d");

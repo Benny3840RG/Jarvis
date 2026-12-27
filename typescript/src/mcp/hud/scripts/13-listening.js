@@ -24,6 +24,7 @@
           }
           function renderListening(message) {
             var el = document.getElementById("voice-attention");
+            if (state.micMuted) message = "Microphone muted. Tap the mic to resume.";
             if (el) el.textContent = message || (!state.recognition ? closedBecause || (recordVoice ? "Microphone off. Tap Talk when you want me." : "Microphone off.") : state.recognition.starting ? "Turning the microphone on. Tap Allow if you’re asked." : attentive() ? "Listening. Just talk." : justTalk() ? "Waiting. Say “Nolan” or tap Talk." : "Say “Nolan” before every command.");
             updateMicrophoneControls();
           }

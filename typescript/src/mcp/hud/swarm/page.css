@@ -96,6 +96,7 @@ button {
 #sun-stop {
   fill: currentColor;
 }
+body[data-swarm="muted"] #sun,
 body[data-swarm="listening"] #sun {
   background: radial-gradient(circle at 50% 100%, #fff 0, #fff3da 50%, #ffdfa6 100%);
 }
