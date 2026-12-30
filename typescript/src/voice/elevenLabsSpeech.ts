@@ -10,8 +10,8 @@
  */
 
 const ELEVENLABS_API_ORIGIN = "https://api.elevenlabs.io";
-/** Low-latency model; the same one the NOLAN mobile prototype used. */
-export const ELEVENLABS_MODEL_ID = "eleven_flash_v2_5";
+/** The owner picked this by ear (30 Dec 2026): truer to his voice than eleven_flash_v2_5, same price, about 0.7 s slower. */
+export const ELEVENLABS_MODEL_ID = "eleven_v4_turbo";
 const OUTPUT_FORMAT = "mp3_44100_128";
 export const SPEECH_MAX_CHARS = 900;
 /** One reply is now several short calls, so this is about 100 replies. Characters are what cost. */
