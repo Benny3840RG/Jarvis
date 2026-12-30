@@ -280,19 +280,24 @@ export function classifyQuoteLabour(transcript: string): QuoteLabourUtterance {
   const plain = named ? undefined : CORRECT_PATTERN.exec(core);
   if (!named && !plain) return { status: "none" };
   let figure = ((named ? named[2] : plain?.[1]) as string).trim();
-  let unit: "hours" | "rate" | undefined =
-    named?.[1] === "hours" ? "hours" : named?.[1] === "rate" ? "rate" : undefined;
+  const namedUnit = named?.[1] as "hours" | "rate" | undefined;
+  let spokenUnit: "hours" | "rate" | undefined;
   const perHour = / (?:dollars )?(?:an|a|per) hour$/;
   if (perHour.test(figure)) {
     figure = figure.replace(perHour, "");
-    unit = unit === "hours" ? undefined : "rate";
+    spokenUnit = "rate";
   } else if (/ hours?$/.test(figure)) {
     figure = figure.replace(/ hours?$/, "");
-    unit = unit === "rate" ? undefined : "hours";
+    spokenUnit = "hours";
   } else if (/ dollars$/.test(figure) || figure.startsWith("$")) {
     figure = figure.replace(/ dollars$/, "");
-    unit = unit === "hours" ? undefined : "rate";
+    spokenUnit = "rate";
   }
+  // "Make the rate six hours" could mean either figure: ask, never pick one.
+  if (namedUnit && spokenUnit && namedUnit !== spokenUnit) {
+    return { status: "unreadable", kind: "correct" };
+  }
+  const unit = namedUnit ?? spokenUnit;
   const value = parseSpokenNumber(figure);
   if (value === undefined) return { status: "unreadable", kind: "correct" };
   return unit === undefined ? { status: "correct", value } : { status: "correct", value, unit };

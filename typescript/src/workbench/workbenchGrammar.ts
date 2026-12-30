@@ -44,10 +44,15 @@ function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”"]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** Clause boundaries: sentence punctuation, and the start of a new figure. */
+/**
+ * Clause boundaries: sentence punctuation, and the start of a new figure. A
+ * point with a digit after it is a decimal ("7.5 hours", "92.50 an hour").
+ */
 function splitClauses(text: string): string[] {
   return text
-    .split(/[.;!?]+|,\s*(?=(?:and\s+)?(?:allow|leave)\b)|\s+(?:and\s+)?(?=(?:allow|leave)\s)/i)
+    .split(
+      /(?:[;!?]|\.(?!\d))+|,\s*(?=(?:and\s+)?(?:allow|leave)\b)|\s+(?:and\s+)?(?=(?:allow|leave)\s)/i,
+    )
     .map((clause) => clause.replace(/^[\s,]+|[\s,]+$/g, ""))
     .filter((clause) => clause.length > 0);
 }

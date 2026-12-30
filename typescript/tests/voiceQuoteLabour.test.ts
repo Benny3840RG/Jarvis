@@ -190,6 +190,28 @@ describe("quote labour: grammar", () => {
     });
   });
 
+  it("asks again when the figure's unit contradicts the one named", () => {
+    for (const said of [
+      "make the rate six hours",
+      "change the rate to 6 hours",
+      "make the hours 120 an hour",
+      "make the hours $120",
+      "make the hours 120 dollars",
+    ]) {
+      assert.deepEqual(classifyQuoteLabour(said), { status: "unreadable", kind: "correct" }, said);
+    }
+    assert.deepEqual(classifyQuoteLabour("make the hours 6 hours"), {
+      status: "correct",
+      value: 6,
+      unit: "hours",
+    });
+    assert.deepEqual(classifyQuoteLabour("make the rate $120 an hour"), {
+      status: "correct",
+      value: 120,
+      unit: "rate",
+    });
+  });
+
   it("reports a figure it could not read, and ignores other speech", () => {
     assert.equal(
       classifyQuoteLabour("on quote 1042 allow lots of hours at a hundred an hour").status,

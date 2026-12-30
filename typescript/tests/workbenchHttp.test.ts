@@ -245,6 +245,33 @@ describe("NOLAN acceptance scenario over HTTP: workbench context + quote path fi
     }
   });
 
+  it("carries decimal hours and rates, and never guesses a contradictory unit", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "workbench-http-"));
+    const quotes = new VoiceQuoteRepositoryFake();
+    quotes.seed({ quoteId: "q-deck", number: "BTQ-0001", projectId: "p-deck" });
+    try {
+      const { say } = await boot(quotes, path.join(dir, "jarvis-workbench.json"));
+      await say("Nolan, what did we settle on for that deck?");
+      for (const [sentence, expected] of [
+        ["Nolan, allow 7.5 hours at 100 an hour.", /labour 7\.5 hours at \$100 an hour = \$750 ex/],
+        ["Nolan, allow 8 hours at 92.50 an hour.", /labour 8 hours at \$92\.50 an hour = \$740 ex/],
+        [
+          "Nolan, make the screen vertical. Allow 7.5 hours at 92.50 an hour. Leave materials open.",
+          /labour 7\.5 hours at \$92\.50 an hour = \$693\.75 ex/,
+        ],
+      ] as const) {
+        const heard = await say(sentence);
+        assert.equal(heard.decision, "awaiting-confirmation", sentence);
+        assert.match(heard.capture?.quoteLabour?.readBack ?? "", expected);
+      }
+      const contradictory = await say("Nolan, make the rate six hours");
+      assert.equal(contradictory.decision, "completion-unresolved");
+      assert.deepEqual(quotes.calls, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps another quote's change off this job, and says when its own was undone", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "workbench-http-"));
     const file = path.join(dir, "jarvis-workbench.json");
