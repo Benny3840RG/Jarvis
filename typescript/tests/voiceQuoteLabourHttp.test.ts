@@ -115,7 +115,10 @@ async function open(options: { direct: boolean }) {
     payload: { profile: "client" },
   });
   const sessionId = created.json().sessionId as string;
-  const say = async (transcript: string, extra: { addressed?: string } = {}) => {
+  const say = async (
+    transcript: string,
+    extra: { addressed?: string; alternatives?: string[] } = {},
+  ) => {
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/voice/sessions/${sessionId}/utterances`,
@@ -197,17 +200,47 @@ describe("quote labour over the typed-voice HTTP path", () => {
     assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
   });
 
-  it("while listening, a plain yes saves the read-back and a plain no drops it", async () => {
+  it("overheard speech can drop a quote change but never save one", async () => {
     const { quotes, say } = await open({ direct: true });
     const before = JSON.stringify(await quotes.getQuote("q-1042"));
     const change = "on quote 1042 allow eight hours at a hundred an hour";
     const listening = { addressed: "open-mic" };
     assert.equal((await say(change, listening)).dispatch.decision, "awaiting-confirmation");
+    for (const overheard of ["yeah", "yes", "confirm"]) {
+      const heard = await say(overheard, listening);
+      assert.equal(heard.dispatch.decision, "completion-unresolved", overheard);
+      assert.match(heard.dispatch.reason, /Nolan, yes/);
+      assert.equal(heard.pending?.command.id, "client.quote-labour", "still waiting for Benny");
+      assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
+    }
     assert.equal((await say("no", listening)).dispatch.decision, "cancelled");
     assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
-    assert.equal((await say(change, listening)).dispatch.decision, "awaiting-confirmation");
-    assert.equal((await say("yeah", listening)).dispatch.decision, "saved");
-    assert.notEqual(JSON.stringify(await quotes.getQuote("q-1042")), before);
+  });
+
+  it("a yes with his name, or typed, saves the read-back", async () => {
+    for (const [answer, extra] of [
+      ["Nolan, yes", {}],
+      ["yes", { addressed: "named" }],
+      ["yes", { addressed: "typed" }],
+    ] as const) {
+      const { quotes, say } = await open({ direct: true });
+      const before = JSON.stringify(await quotes.getQuote("q-1042"));
+      await say("Nolan, on quote 1042 allow eight hours at a hundred an hour");
+      assert.equal((await say(answer, extra)).dispatch.decision, "saved", answer);
+      assert.notEqual(JSON.stringify(await quotes.getQuote("q-1042")), before);
+    }
+  });
+
+  it("a yes the recogniser also heard as something else does not save", async () => {
+    for (const other of ["no", "cancel", "make that six"]) {
+      const { quotes, say } = await open({ direct: true });
+      const before = JSON.stringify(await quotes.getQuote("q-1042"));
+      await say("Nolan, on quote 1042 allow eight hours at a hundred an hour");
+      const heard = await say("Nolan, yes", { alternatives: ["Nolan, yeah", `Nolan, ${other}`] });
+      assert.equal(heard.dispatch.decision, "ambiguous", other);
+      assert.equal(heard.pending, null);
+      assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
+    }
   });
 });
 
@@ -335,7 +368,7 @@ describe("quote labour: what the HUD says", () => {
   it("speaks the server's read-back word for word, then asks for confirm", () => {
     const ask = describeVoiceDispatch({ decision: "awaiting-confirmation", command, capture });
     assert.equal(ask.tone, "pending");
-    assert.equal(ask.speech, `${readBack} Say confirm to save it, or cancel.`);
+    assert.equal(ask.speech, `${readBack} Say my name and yes to save it, or cancel.`);
   });
 
   it("says it was saved on the draft and sent nowhere, and how undo reads", () => {

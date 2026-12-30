@@ -84,7 +84,7 @@ said in that time needs "Nolan" in front. Typed messages never need it. After a
 quiet 30 seconds he waits for his name again; "hey Nolan" and common mishearings
 such as "Nolen" count. If he hears speech he does not act on, the voice panel says
 so. Pauses are joined into one sentence, his own voice is ignored, and talking over
-him or saying "stop" stops him. A plain "yes" or "no" answers a read-back. Speech
+him or saying "stop" stops him. A plain "yes" or "no" answers a read-back, except that a quote change is only saved when you use his name ("Nolan, yes") or type it, because anyone near the microphone could say "yeah". Speech
 picked up without his name goes to Anthropic like any other conversation, so a TV
 in the room can be sent during those 30 seconds; NOLAN is told to ignore it, and he
 stops listening when he does. The crawler, workshop and trailer profiles are

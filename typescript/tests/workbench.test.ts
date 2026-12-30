@@ -171,6 +171,7 @@ describe("NOLAN job workbench: context only, figures in the quote register", () 
       // The quote path saves after "Nolan confirm"; the workbench records the read-back.
       now += 60_000;
       await first.recordQuoteChange(
+        "q-deck",
         "Quote BTQ-0001: labour 6 hours at $100 an hour = $600 ex GST, down $200 from $800.",
       );
       now += 60_000;

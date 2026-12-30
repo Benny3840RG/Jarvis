@@ -14932,7 +14932,12 @@
                         "type": "string",
                         "description": "The read-back of the last quote change saved by voice after Nolan confirm."
                       },
-                      "at": { "type": "integer", "description": "Epoch milliseconds." }
+                      "at": { "type": "integer", "description": "Epoch milliseconds." },
+                      "undone": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "Present when that change was reversed with Nolan undo."
+                      }
                     }
                   }
                 ]

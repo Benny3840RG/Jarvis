@@ -11,7 +11,7 @@
         function describeQuoteLabour(dispatch, capture) {
           var readBack = capture.quoteLabour && typeof capture.quoteLabour.readBack === "string" ? capture.quoteLabour.readBack : "";
           if (dispatch.decision === "awaiting-confirmation" && readBack) {
-            return { label: readBack + " Say “Nolan confirm” to save it, or “Nolan cancel”.", speech: readBack + " Say confirm to save it, or cancel.", tone: "pending" };
+            return { label: readBack + " Say “Nolan confirm” to save it, or “Nolan cancel”.", speech: readBack + " Say my name and yes to save it, or cancel.", tone: "pending" };
           }
           if (dispatch.decision === "saved") {
             var spoken = "Saved on the draft of quote " + capture.title + ". Nothing was sent.";

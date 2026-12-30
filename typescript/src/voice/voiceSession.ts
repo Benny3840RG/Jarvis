@@ -134,6 +134,11 @@ const CANCEL_PHRASES = new Set(VOICE_CONTROL_PHRASES.cancel.map(normalizeUtteran
 
 type VoiceControlIntent = "confirm" | "cancel";
 
+/** "Confirm", said on its own, in any form the session accepts. */
+export function isVoiceConfirmPhrase(transcript: string): boolean {
+  return controlIntent(normalizeUtterance(transcript)) === "confirm";
+}
+
 function controlIntent(normalized: string): VoiceControlIntent | undefined {
   if (CONFIRM_PHRASES.has(normalized)) return "confirm";
   if (CANCEL_PHRASES.has(normalized)) return "cancel";

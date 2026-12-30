@@ -69,7 +69,7 @@ export type WorkbenchView = {
     activeQuoteNumber: string | null;
     notedChanges: string[];
     held: boolean;
-    lastQuoteChange: { readBack: string; at: number } | null;
+    lastQuoteChange: { readBack: string; at: number; undone?: true } | null;
     lastActivityAt: number | null;
     lastReply: string | null;
     pendingChoice: string[] | null;
@@ -243,6 +243,10 @@ function describeQuote(quote: WorkbenchQuoteView): string {
   return `Quote ${quote.number} is ${state}.${labour}`;
 }
 
+function describeLastChange(change: NonNullable<WorkbenchContext["lastQuoteChange"]>): string {
+  return `${change.undone ? "Last change, since undone" : "Last saved"}: ${change.readBack}`;
+}
+
 function clipNote(text: string): string {
   return text.length <= NOTED_CHANGE_MAX_CHARS
     ? text
@@ -320,18 +324,43 @@ export class WorkbenchService {
     };
   }
 
-  /** After "Nolan confirm" saved a quote change: remember it for "where did we get to". */
-  async recordQuoteChange(readBack: string): Promise<void> {
+  /**
+   * After a confirmed quote change was saved: remember it for "where did we get
+   * to", only when it is this job's quote. Another quote's change is not ours.
+   */
+  async recordQuoteChange(quoteId: string, readBack: string): Promise<void> {
     const now = this.#clock();
-    await this.#deps.store.update((doc) => ({
-      ...doc,
-      context: {
-        ...doc.context,
-        lastQuoteChange: { readBack, at: now },
-        lastActivityAt: now,
-        lastReply: `Saved. ${readBack}`,
-      },
-    }));
+    await this.#deps.store.update((doc) =>
+      doc.context.activeQuote?.quoteId === quoteId
+        ? {
+            ...doc,
+            context: {
+              ...doc.context,
+              lastQuoteChange: { readBack, at: now },
+              lastActivityAt: now,
+              lastReply: `Saved. ${readBack}`,
+            },
+          }
+        : doc,
+    );
+  }
+
+  /** After "Nolan undo" reversed that same change: stop calling it saved. */
+  async recordQuoteUndo(quoteId: string, readBack: string): Promise<void> {
+    const now = this.#clock();
+    await this.#deps.store.update((doc) => {
+      const { activeQuote, lastQuoteChange } = doc.context;
+      if (activeQuote?.quoteId !== quoteId || lastQuoteChange?.readBack !== readBack) return doc;
+      return {
+        ...doc,
+        context: {
+          ...doc.context,
+          lastQuoteChange: { ...lastQuoteChange, undone: true },
+          lastActivityAt: now,
+          lastReply: `Undone. The labour on quote ${activeQuote.number} is back how it was.`,
+        },
+      };
+    });
   }
 
   /**
@@ -404,7 +433,7 @@ export class WorkbenchService {
             now,
           );
         }
-        return this.#say(`Last saved: ${context.lastQuoteChange.readBack}`, now);
+        return this.#say(describeLastChange(context.lastQuoteChange), now);
       case "read-quote": {
         if (!job) return this.#say("We're not on a job yet. Tell me which job.", now);
         const quote = await this.#readQuote(context);
@@ -486,7 +515,7 @@ export class WorkbenchService {
     const parts = [
       `${capitalise(when)}, about ${spokenTime(context.lastActivityAt, this.#timezone)}, we were on ${context.activeProjectTitle ?? "a job"}${context.activeQuote ? `, quote ${context.activeQuote.number}` : ""}.`,
     ];
-    if (context.lastQuoteChange) parts.push(`Last saved: ${context.lastQuoteChange.readBack}`);
+    if (context.lastQuoteChange) parts.push(describeLastChange(context.lastQuoteChange));
     const quote = await this.#readQuote(context);
     if (quote && quote !== "unavailable" && quote.status !== "finalized") {
       parts.push(`Draft revision ${quote.revision} isn't finalized yet.`);

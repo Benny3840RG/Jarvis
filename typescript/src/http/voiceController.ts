@@ -27,7 +27,7 @@ import {
   stageVoiceSafeWrite,
   voiceUtteranceForSession,
 } from "../voice/voiceSafeWrite.js";
-import type { VoiceDispatch } from "../voice/voiceSession.js";
+import { isVoiceConfirmPhrase, type VoiceDispatch } from "../voice/voiceSession.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
 import { smallTalkReply } from "../voice/voiceSmallTalk.js";
 import {
@@ -59,6 +59,8 @@ import {
   HTTP_VOICE_WRITE_TARGET,
 } from "./tokens.js";
 
+const VOICE_QUOTE_NEEDS_NAME_REASON =
+  "I only change a quote when you use my name. Say “Nolan, yes” to save it, or “Nolan cancel”.";
 const VOICE_QUOTE_EDIT_UNSAVED_PREFIX = "Nothing was saved:";
 
 function invalid(detail: string): JarvisProblem {
@@ -219,9 +221,32 @@ export class VoiceController implements OnModuleDestroy {
       parsed.isFinal && session.profile === "client" && prepared.wakeAuthorized && session.pending()
         ? plainAnswer(prepared.transcript)
         : undefined;
+    // Quote money (#973): the read-back is only saved on a yes known to be for NOLAN.
+    const pendingQuote = session.pending();
+    const confirmsQuote =
+      parsed.isFinal &&
+      pendingQuote !== undefined &&
+      isConfirmedVoiceWrite(pendingQuote.command) &&
+      (answer === "confirm" || isVoiceConfirmPhrase(prepared.transcript));
+    if (confirmsQuote && addressed === "open-mic") {
+      // Anyone near the microphone can say "yeah". The read-back stays armed for Benny.
+      return {
+        dispatch: {
+          decision: "completion-unresolved" as const,
+          command: pendingQuote.command,
+          reason: VOICE_QUOTE_NEEDS_NAME_REASON,
+        },
+        pending: pendingQuote,
+      };
+    }
     if (answer) {
       prepared.transcript = answer;
-      delete prepared.alternatives;
+      // A yes that may have been a no, or another figure, must not save a price.
+      if (confirmsQuote && prepared.alternatives) {
+        prepared.alternatives = prepared.alternatives.map((other) => plainAnswer(other) ?? other);
+      } else {
+        delete prepared.alternatives;
+      }
     }
     if (
       this.directWriter &&
@@ -231,6 +256,12 @@ export class VoiceController implements OnModuleDestroy {
       isVoiceUndoPhrase(prepared.transcript)
     ) {
       const undone = await this.directWriter.undo(session);
+      const undoneQuote = undone.status === "undone" ? undone.capture : undefined;
+      if (this.workbench && undoneQuote?.targetId && undoneQuote.quoteLabour) {
+        await this.workbench
+          .recordQuoteUndo(undoneQuote.targetId, undoneQuote.quoteLabour.readBack)
+          .catch(() => undefined);
+      }
       return {
         dispatch:
           undone.status === "undone"
@@ -650,8 +681,9 @@ export class VoiceController implements OnModuleDestroy {
     // The workbench remembers the saved change for "where did we get to". It
     // is context only: a failure to record it never undoes the save.
     const readBack = dispatch.capture.quoteLabour?.readBack;
-    if (this.workbench && readBack) {
-      await this.workbench.recordQuoteChange(readBack).catch(() => undefined);
+    const quoteId = dispatch.capture.targetId;
+    if (this.workbench && readBack && quoteId) {
+      await this.workbench.recordQuoteChange(quoteId, readBack).catch(() => undefined);
     }
     return {
       dispatch: {

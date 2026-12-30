@@ -245,6 +245,46 @@ describe("NOLAN acceptance scenario over HTTP: workbench context + quote path fi
     }
   });
 
+  it("keeps another quote's change off this job, and says when its own was undone", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "workbench-http-"));
+    const file = path.join(dir, "jarvis-workbench.json");
+    const quotes = new VoiceQuoteRepositoryFake();
+    quotes.seed({ quoteId: "q-deck", number: "BTQ-0001", projectId: "p-deck" });
+    quotes.seed({ quoteId: "q-other", number: "BTQ-0002" });
+    try {
+      const { app, say } = await boot(quotes, file);
+      await say("Nolan, what did we settle on for that deck?");
+
+      await say("Nolan, on quote 0002 allow three hours at ninety an hour");
+      assert.equal((await say("Nolan confirm")).decision, "saved");
+      assert.doesNotMatch((await say("Nolan, where did we get to?")).reply ?? "", /BTQ-0002/);
+      assert.equal((await say("Nolan undo")).decision, "undone");
+      assert.doesNotMatch((await say("Nolan, where did we get to?")).reply ?? "", /BTQ-0002/);
+
+      await say("Nolan, allow eight hours at a hundred an hour");
+      assert.equal((await say("Nolan confirm")).decision, "saved");
+      assert.match((await say("Nolan, where did we get to?")).reply ?? "", /Last saved: .*\$800/);
+      assert.equal((await say("Nolan undo")).decision, "undone");
+
+      await app.close();
+      open.splice(open.indexOf(app), 1);
+      const restarted = await boot(quotes, file);
+      const resumed = (await restarted.say("Nolan, where did we get to?")).reply ?? "";
+      assert.doesNotMatch(resumed, /Last saved/);
+      assert.match(resumed, /Last change, since undone: .*\$800/);
+      const view = await restarted.app.inject({
+        method: "GET",
+        url: "/api/v1/workbench",
+        headers: AUTH,
+      });
+      const validate = validator("WorkbenchResponse");
+      assert.ok(validate(view.json()), JSON.stringify(validate.errors));
+      assert.equal(view.json().data.context.lastQuoteChange.undone, true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("names the job waiting on the owner in the morning brief", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "workbench-http-"));
     try {

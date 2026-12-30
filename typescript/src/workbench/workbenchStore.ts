@@ -39,7 +39,7 @@ export type WorkbenchContext = {
   /** "Hold off sending." Nothing is sent from here anyway; this records the owner's word. */
   held?: boolean;
   /** The read-back of the last quote change saved by voice ("Nolan confirm"). */
-  lastQuoteChange?: { readBack: string; at: number };
+  lastQuoteChange?: { readBack: string; at: number; undone?: true };
   lastActivityAt?: number;
   /** The last thing NOLAN said on the workbench, for the phone view. */
   lastReply?: string;
@@ -125,10 +125,19 @@ function parseContext(value: unknown): WorkbenchContext {
   }
   if (value.lastQuoteChange !== undefined) {
     const change = value.lastQuoteChange;
-    if (!isRecord(change) || typeof change.readBack !== "string" || !isFiniteNumber(change.at)) {
+    if (
+      !isRecord(change) ||
+      typeof change.readBack !== "string" ||
+      !isFiniteNumber(change.at) ||
+      (change.undone !== undefined && change.undone !== true)
+    ) {
       malformed();
     }
-    context.lastQuoteChange = { readBack: change.readBack, at: change.at };
+    context.lastQuoteChange = {
+      readBack: change.readBack,
+      at: change.at,
+      ...(change.undone ? { undone: true } : {}),
+    };
   }
   const lastActivityAt = optionalNumber(value.lastActivityAt);
   if (lastActivityAt !== undefined) context.lastActivityAt = lastActivityAt;

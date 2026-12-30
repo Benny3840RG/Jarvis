@@ -28,7 +28,7 @@
             lines.append(jobDraftLine("GST", typeof quote.taxRate === "number" ? Math.round(quote.taxRate * 100) + "% as recorded on the quote" : "not recorded"));
           }
           if (lines) (Array.isArray(context.notedChanges) ? context.notedChanges : []).forEach((note) => lines.append(jobDraftLine("Noted, not on the quote", note)));
-          if (lines && context.lastQuoteChange && typeof context.lastQuoteChange.readBack === "string") lines.append(jobDraftLine("Last saved", context.lastQuoteChange.readBack));
+          if (lines && context.lastQuoteChange && typeof context.lastQuoteChange.readBack === "string") lines.append(jobDraftLine(context.lastQuoteChange.undone ? "Last change, undone" : "Last saved", context.lastQuoteChange.readBack));
           if (open) text(open, view.needsDecision ? "Waiting on you: review and finalize the quote on the quote page when it's right." : "");
           if (said) text(said, typeof context.lastReply === "string" ? "NOLAN: " + context.lastReply : "");
         }
