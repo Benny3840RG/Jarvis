@@ -480,11 +480,12 @@
                     <div class="voice-controls">
                       <div class="voice-profiles" id="voice-profiles"></div>
                       <div class="voice-actions">
-                        <button type="button" class="voice-btn" id="voice-enable">Enable microphone</button>
+                        <button type="button" class="voice-btn" id="voice-enable">Talk</button>
                         <button type="button" class="voice-btn" id="voice-stop">Stop</button>
                         <button type="button" class="voice-btn" id="voice-test-output">Test spoken output</button>
                       </div>
-                      <p class="voice-hint">Say “<strong>Nolan</strong>” then what you want, like “Nolan, add milk to the shopping list” or “Nolan, what’s on today?”. If I get it wrong, say “Nolan undo”.</p>
+                      <p class="voice-hint" id="voice-how">Tap Talk and just talk. Ask me anything, or say “add milk to the shopping list”. After a quiet spell, say “<strong>Nolan</strong>” or tap Talk to get me back. If I get it wrong, say “Nolan undo”.</p>
+                      <p class="voice-hint" id="voice-attention" role="status">Microphone off.</p>
                       <div class="voice-live"><small>HEARD</small><p id="voice-transcript">—</p></div>
                       <div class="voice-pending" id="voice-pending" hidden></div>
                       <div class="voice-result" id="voice-result" data-tone="muted">Ready when you are.</div>
@@ -945,6 +946,13 @@
       </section>
     </main>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <button type="button" id="voice-mute" aria-label="Unmute microphone" data-muted="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <rect x="9" y="2" width="6" height="12" rx="3" />
+        <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
+        <path class="mic-slash" d="M3 3l18 18" />
+      </svg>
+    </button>
     <script><!--hud:include script.js--></script>
   </body>
 </html>

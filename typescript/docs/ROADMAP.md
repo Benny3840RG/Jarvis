@@ -1,5 +1,38 @@
 # Jarvis TypeScript Roadmap
 
+## NOLAN voice reply diagnostics (#1002, 2026-12-27)
+
+- Benny assigned Codex to investigate the yellow reply warning. Claude is the independent reviewer.
+- The service logs a fixed cause for `provider-error` under `[VoiceReply]` and includes the HTTP status when available. It omits transcripts, replies, exception text and credentials. The HUD response stays the same.
+- Tests cover streaming, rejected requests, invalid tools, empty answers and a broken logging sink. The original iPhone failure remains unexplained because the old journal omitted the cause.
+- Next steps are independent review and the owner’s spoken check. If the warning recurs on an approved build, match its time to the service journal.
+
+## Telegram conversation (2026-12-25)
+
+- Owner asked in chat on 2026-12-25 ("give him the same brain on Telegram"). Claude is the builder.
+- Completed:
+  - Any message that is not a shortcut goes to the voice conversation service on the client profile, with `addressed: "text"`. He answers in writing, with web search, record lookups and memory.
+  - A change asked for by text is only staged, on the voice project. The direct writer is never used, and no question is left armed, so no text can confirm or approve anything. Memory (`remember`, `forget`) is the exception.
+  - A reply that fails to send is resent, not asked again.
+  - Tests: `tests/telegramConversation.test.ts`, and "text messages (Telegram)" in `tests/voiceDirectWrite.test.ts`.
+- Decision: this replaces "no AI model reads your messages". The operator doc says what now leaves the machine.
+
+## Telegram decision notices (2026-12-24)
+
+- Owner asked in chat on 2026-12-24 ("start the Telegram approval notifications"). Claude is the builder.
+- Completed:
+  - The listener watches each proposal it stages (state `proposed`) and, after every poll, reads its state through the existing `GET /api/v1/projects/{projectId}/tool-actions/{actionId}`.
+  - When the state becomes approved, rejected, expired or revoked, it sends one message (`formatDecisionNotice`) and stops watching. An approval notice does not claim the change was made: the state records approval, not the run.
+  - A failed read or send is retried next round. A missing proposal (404) or an unknown state is dropped quietly. At most 20 are watched, for at most 7 days.
+  - Docs: "When you decide" in `docs/operators/telegram-brief.md`.
+  - Tests: `tests/telegramApprovalNotice.test.ts`.
+- Decisions:
+  - The watch list is in memory, not persisted: no new stored state or backup change. After a restart, earlier proposals get no notice. This is documented.
+  - No contract change: the GET route already exists and is read-only.
+- Next:
+  1. Report whether an approved change actually ran (needs an execution read the listener can see).
+  2. Per-session MCP grants.
+
 ## NOLAN milestone 1, slice 1: a draft quote's labour by voice (#973, 2026-12-15)
 
 - Benny assigned it in issue #973. Claude is the builder; the automated `jarvis-pr-maintenance/review` (Codex) is the reviewer. Draft PR only. Benny's spoken check on the Lenovo is required before merge.

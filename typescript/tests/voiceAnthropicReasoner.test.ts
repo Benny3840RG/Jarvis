@@ -53,7 +53,7 @@ it("sends a bounded low-effort request with the read-only enum tool and, on clie
   });
   const params = calls[0]!.params as Record<string, unknown>;
   assert.equal(params.model, "claude-opus-5-5");
-  assert.equal(params.max_tokens, 2000);
+  assert.equal(params.max_tokens, 8000);
   assert.deepEqual(params.output_config, { effort: "low" });
   assert.deepEqual(params.tool_choice, { type: "auto" });
   for (const key of ["temperature", "top_p", "top_k", "thinking"])
@@ -66,7 +66,7 @@ it("sends a bounded low-effort request with the read-only enum tool and, on clie
   }[];
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["propose_change", "voice_query"],
+    ["propose_change", "voice_query", "web_search"],
   );
   const query = tools[1]!;
   assert.ok(query.input_schema.properties.commandId.enum.includes("client.unpaid-invoices"));
@@ -94,7 +94,7 @@ it("offers only the read-only query tool off the client profile", async () => {
   const tools = (calls[0]!.params as { tools: { name: string }[] }).tools;
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["voice_query"],
+    ["voice_query", "web_search"],
   );
 });
 
@@ -183,7 +183,7 @@ it("returns one validated proposal and never executes or queries for it", async 
   assert.equal(queries, 0);
 });
 
-it("sends the unavailable source as a tool result and never relays a guessed count", async () => {
+it("tells the model a source is down, as a failed tool result", async () => {
   const calls: { params: unknown; options: unknown }[] = [];
   const tool = {
     type: "tool_use",
@@ -197,7 +197,10 @@ it("sends the unavailable source as a tool result and never relays a guessed cou
       client: client(
         [
           { stop_reason: "tool_use", content: [tool] },
-          { stop_reason: "end_turn", content: [{ type: "text", text: "A guessed count." }] },
+          {
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "I can't check invoices right now." }],
+          },
         ],
         calls,
       ),
@@ -209,7 +212,7 @@ it("sends the unavailable source as a tool result and never relays a guessed cou
         query: async () => ({ status: "unavailable", reason: "Invoice records are unavailable." }),
       }),
     ),
-    { status: "answered", reply: "Invoice records are unavailable." },
+    { status: "answered", reply: "I can't check invoices right now." },
   );
   assert.equal(calls.length, 2);
   const messages = (calls[1]!.params as { messages: { role: string; content: unknown }[] })
@@ -217,7 +220,12 @@ it("sends the unavailable source as a tool result and never relays a guessed cou
   assert.deepEqual(messages.at(-1), {
     role: "user",
     content: [
-      { type: "tool_result", tool_use_id: "t1", content: "Invoice records are unavailable." },
+      {
+        type: "tool_result",
+        tool_use_id: "t1",
+        content: "Invoice records are unavailable.",
+        is_error: true,
+      },
     ],
   });
 });
@@ -286,7 +294,7 @@ it("handles refusal, truncated output, tool-loop limit, timeout and rate-limit e
   };
   const loop = createAnthropicVoiceReasoner(config, {
     client: client(
-      Array.from({ length: 4 }, () => ({ stop_reason: "tool_use", content: [tool] })),
+      Array.from({ length: 8 }, () => ({ stop_reason: "tool_use", content: [tool] })),
       [],
     ),
   });
@@ -363,7 +371,7 @@ it("forwards a disallowed voice_query id to the service instead of provider-erro
     }),
   );
   assert.deepEqual(seen, ["trailer.status"]);
-  assert.deepEqual(result, { status: "answered", reply: "Voice query unavailable." });
+  assert.deepEqual(result, { status: "answered", reply: "x" });
 });
 
 function malformedHarness(content: object[]) {
@@ -422,4 +430,197 @@ it("counts a malformed request alongside a valid one without reading the malform
   await h.run();
   assert.deepEqual(h.seen, ["client.unpaid-invoices"]);
   assert.equal(h.malformed(), 1);
+});
+
+const search = { type: "server_tool_use", id: "s1", name: "web_search", input: { query: "x" } };
+const found = { type: "web_search_tool_result", tool_use_id: "s1", content: [] };
+
+it("resumes a paused web search unchanged and speaks only the final answer", async () => {
+  const calls: { params: unknown; options: unknown }[] = [];
+  const paused = [{ type: "text", text: "Let me look." }, search];
+  const reasoner = createAnthropicVoiceReasoner(
+    { apiKey: "test-only", model: "claude-opus-5-5", timeoutMs: 100 },
+    {
+      client: client(
+        [
+          { stop_reason: "pause_turn", content: paused },
+          {
+            stop_reason: "end_turn",
+            content: [
+              found,
+              { type: "text", text: "Twenty-four degrees" },
+              { type: "text", text: ", and dry." },
+            ],
+          },
+        ],
+        calls,
+      ),
+    },
+  );
+  assert.deepEqual(await reasoner.reply(input()), {
+    status: "answered",
+    reply: "Twenty-four degrees, and dry.",
+  });
+  const { messages } = calls[1]!.params as { messages: unknown[] };
+  assert.deepEqual(messages.at(-1), { role: "assistant", content: paused });
+});
+
+it("refuses any change proposed after reading the web, in the same or a resumed response", async () => {
+  const change = {
+    type: "tool_use",
+    id: "p1",
+    name: "propose_change",
+    input: { action: "add_errand", title: "Milk" },
+  };
+  for (const responses of [
+    [{ stop_reason: "tool_use", content: [search, found, change] }],
+    [
+      { stop_reason: "pause_turn", content: [search] },
+      { stop_reason: "tool_use", content: [found, change] },
+    ],
+  ]) {
+    const reasoner = createAnthropicVoiceReasoner(
+      { apiKey: "test-only", model: "claude-opus-5-5", timeoutMs: 100 },
+      { client: client(responses, []) },
+    );
+    assert.deepEqual(await reasoner.reply(input()), {
+      status: "unavailable",
+      reason: "tool-limit",
+    });
+  }
+});
+
+it("records one safe diagnostic per provider failure without changing the reply", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const secret = "private-fixture-do-not-log";
+  const config = { apiKey: secret, model: secret, timeoutMs: 1000 };
+  const cases: [object, string][] = [
+    [
+      Anthropic.APIError.generate(
+        401,
+        { message: secret },
+        secret,
+        new Headers({ "request-id": secret }),
+      ),
+      "http status=401",
+    ],
+    [Anthropic.APIError.generate(503, {}, secret, new Headers()), "http status=503"],
+    [new Anthropic.APIConnectionError({ message: secret }), "connection"],
+    [new Error(secret), "request"],
+    [{ stop_reason: "max_tokens", content: [{ type: "text", text: secret }] }, "truncated"],
+    [{ stop_reason: "end_turn", content: [] }, "empty-answer"],
+    [{ stop_reason: secret, content: [] }, "unexpected-stop"],
+    [
+      {
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: secret, name: secret, input: { secret } }],
+      },
+      "invalid-tool",
+    ],
+    [
+      {
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: secret, name: "propose_change", input: { secret } }],
+      },
+      "invalid-proposal",
+    ],
+  ];
+  for (const [fixture, expected] of cases) {
+    const reasoner = createAnthropicVoiceReasoner(config, {
+      client:
+        fixture instanceof Error
+          ? {
+              parse: async () => {
+                throw fixture;
+              },
+            }
+          : client([fixture], []),
+    });
+    assert.deepEqual(await reasoner.reply(input({ transcript: secret })), {
+      status: "unavailable",
+      reason: "provider-error",
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [[`[VoiceReply] provider-error cause=${expected}`]],
+    );
+    warn.mock.resetCalls();
+  }
+});
+
+it("tells an empty Anthropic balance apart from other rejected requests", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const body = (type: string, message: string) => ({ type: "error", error: { type, message } });
+  const low =
+    "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+  const cases: Array<[number, object, string]> = [
+    [400, body("invalid_request_error", low), "out-of-credit"],
+    [402, body("billing_error", "Billing problem"), "out-of-credit"],
+    [400, body("invalid_request_error", "messages: field required"), "provider-error"],
+    [500, body("api_error", low), "provider-error"],
+  ];
+  for (const [status, payload, reason] of cases) {
+    const fail = () => {
+      throw Anthropic.APIError.generate(status, payload, undefined, new Headers());
+    };
+    const reasoner = createAnthropicVoiceReasoner(
+      { apiKey: "test-only", model: "test", timeoutMs: 1000 },
+      { client: { parse: async () => fail(), stream: fail } },
+    );
+    for (const request of [input(), input({ onText: () => {} })]) {
+      assert.deepEqual(await reasoner.reply(request), { status: "unavailable", reason });
+      assert.deepEqual(warn.mock.calls.at(-1)?.arguments, [
+        `[VoiceReply] provider-error cause=http status=${status}`,
+      ]);
+    }
+  }
+});
+
+it("keeps normal replies, throttling and timeouts out of provider-error logs", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const config = { apiKey: "test-only", model: "test", timeoutMs: 1000 };
+  const reasoner = createAnthropicVoiceReasoner(config, {
+    client: client([{ stop_reason: "end_turn", content: [{ type: "text", text: "Fine." }] }], []),
+  });
+  assert.equal((await reasoner.reply(input())).status, "answered");
+  for (const error of [
+    new Anthropic.APIConnectionTimeoutError(),
+    Anthropic.APIError.generate(429, {}, "test", new Headers()),
+  ]) {
+    await createAnthropicVoiceReasoner(config, {
+      client: {
+        parse: async () => {
+          throw error;
+        },
+      },
+    }).reply(input());
+  }
+  assert.equal(warn.mock.callCount(), 0);
+});
+
+it("diagnoses streamed errors and keeps the fallback if logging itself fails", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {
+    throw new Error("logger unavailable");
+  });
+  const reasoner = createAnthropicVoiceReasoner(
+    { apiKey: "test-only", model: "test", timeoutMs: 1000 },
+    {
+      client: {
+        parse: async () => {
+          throw new Error("wrong mode");
+        },
+        stream: () => {
+          throw Anthropic.APIError.generate(403, {}, "private", new Headers());
+        },
+      },
+    },
+  );
+  assert.deepEqual(await reasoner.reply(input({ onText: () => {} })), {
+    status: "unavailable",
+    reason: "provider-error",
+  });
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [["[VoiceReply] provider-error cause=http status=403"]],
+  );
 });

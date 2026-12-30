@@ -115,12 +115,12 @@ async function open(options: { direct: boolean }) {
     payload: { profile: "client" },
   });
   const sessionId = created.json().sessionId as string;
-  const say = async (transcript: string) => {
+  const say = async (transcript: string, extra: { addressed?: string } = {}) => {
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/voice/sessions/${sessionId}/utterances`,
       headers,
-      payload: { transcript, isFinal: true },
+      payload: { transcript, isFinal: true, ...extra },
     });
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json();
@@ -181,6 +181,33 @@ describe("quote labour over the typed-voice HTTP path", () => {
     assert.match(out.dispatch.reason, /Nothing was saved/);
     assert.equal(out.dispatch.toolActionId, undefined);
     assert.deepEqual(quotes.calls, []);
+  });
+
+  it("a text message can neither save a quote change nor leave one waiting for a yes", async () => {
+    const { quotes, say } = await open({ direct: true });
+    const before = JSON.stringify(await quotes.getQuote("q-1042"));
+    const asked = await say("on quote 1042 allow eight hours at a hundred an hour", {
+      addressed: "text",
+    });
+    assert.equal(asked.dispatch.decision, "proposed");
+    assert.match(asked.dispatch.reason, /can't be done by text/);
+    assert.equal(asked.pending, null);
+    await say("yes", { addressed: "text" });
+    await say("Nolan confirm");
+    assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
+  });
+
+  it("while listening, a plain yes saves the read-back and a plain no drops it", async () => {
+    const { quotes, say } = await open({ direct: true });
+    const before = JSON.stringify(await quotes.getQuote("q-1042"));
+    const change = "on quote 1042 allow eight hours at a hundred an hour";
+    const listening = { addressed: "open-mic" };
+    assert.equal((await say(change, listening)).dispatch.decision, "awaiting-confirmation");
+    assert.equal((await say("no", listening)).dispatch.decision, "cancelled");
+    assert.equal(JSON.stringify(await quotes.getQuote("q-1042")), before);
+    assert.equal((await say(change, listening)).dispatch.decision, "awaiting-confirmation");
+    assert.equal((await say("yeah", listening)).dispatch.decision, "saved");
+    assert.notEqual(JSON.stringify(await quotes.getQuote("q-1042")), before);
   });
 });
 

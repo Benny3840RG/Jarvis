@@ -11,7 +11,6 @@ import type { HttpAppConfig } from "../src/http/config.js";
 import type { PersistenceProvider } from "../src/persistence/persistence.js";
 import { captureCredentials, type CredentialsRuntime } from "../src/settings/credentialsStatus.js";
 import {
-  NOT_DONE_REPLY,
   VoiceConversationService,
   type VoiceConversationReasoner,
 } from "../src/voice/voiceConversation.js";
@@ -134,6 +133,15 @@ describe("voice HTTP boundary", () => {
     assert.equal(unwoken.dispatch.decision, "unrecognized");
   });
 
+  it("on an equipment profile, a greeting before the wake word is not an instruction", async () => {
+    const app = await makeApp();
+    const sessionId = await openSession(app, "crawler");
+    const decide = async (transcript: string) =>
+      (await utter(app, sessionId, { transcript, isFinal: true })).json().dispatch.decision;
+    assert.notEqual(await decide("Nolan crawler halt"), "unrecognized");
+    assert.equal(await decide("Hey Nolan crawler halt"), "unrecognized");
+  });
+
   it("hands only final wake-authorised unrecognised speech to conversation", async () => {
     const calls: string[] = [];
     const reasoner: VoiceConversationReasoner = {
@@ -151,8 +159,121 @@ describe("voice HTTP boundary", () => {
     assert.equal((await send("Nolan any unpaid invoices")).dispatch.decision, "answered");
     assert.equal((await send("Nolan confirm")).dispatch.decision, "confirmation-not-pending");
     assert.equal((await send("Nolan cancel")).dispatch.decision, "confirmation-not-pending");
-    assert.equal((await send("Nolan tell me a joke")).dispatch.reply, NOT_DONE_REPLY);
+    assert.equal((await send("Nolan tell me a joke")).dispatch.reply, "Hello.");
     assert.deepEqual(calls, ["tell me a joke"]);
+  });
+
+  it("takes the page's word that speech was for NOLAN on the client profile only", async () => {
+    const seen: (boolean | undefined)[] = [];
+    let reply = "Hello.";
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ overheard }) => {
+        seen.push(overheard);
+        return { status: "answered", reply };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const client = await openSession(app, "client");
+    const send = async (session: string, transcript: string, addressed?: string) =>
+      (
+        await utter(app, session, {
+          transcript,
+          isFinal: true,
+          ...(addressed ? { addressed } : {}),
+        } as Parameters<typeof utter>[2])
+      ).json();
+    assert.equal((await send(client, "tell me a joke")).dispatch.decision, "unrecognized");
+    for (const addressed of ["typed", "named", "open-mic"])
+      assert.equal(
+        (await send(client, "tell me a joke", addressed)).dispatch.decision,
+        "conversation",
+      );
+    assert.deepEqual(seen, [undefined, undefined, true]);
+    assert.equal((await send(client, "tell me a joke", "shouted")).status, 422);
+
+    reply = "[not for me]";
+    assert.equal(
+      (await send(client, "here is the news", "open-mic")).dispatch.conversationReason,
+      "not-addressed",
+    );
+
+    const trailer = await openSession(app, "trailer");
+    assert.equal(
+      (await send(trailer, "tell me a joke", "named")).dispatch.decision,
+      "unrecognized",
+      "equipment profiles ignore it",
+    );
+  });
+
+  it("takes a plain yes or no for a waiting read-back, on the client profile only", async () => {
+    const app = await makeApp();
+    const client = await openSession(app, "client");
+    const say = async (session: string, transcript: string) =>
+      (
+        await utter(app, session, {
+          transcript,
+          isFinal: true,
+          addressed: "open-mic",
+        } as Parameters<typeof utter>[2])
+      ).json();
+    assert.equal((await say(client, "yeah")).dispatch.decision, "unrecognized");
+    const armed = await say(client, "add a task: order bar oil");
+    assert.equal(armed.dispatch.decision, "awaiting-confirmation");
+    assert.equal((await say(client, "nah")).dispatch.decision, "cancelled");
+    await say(client, "add a task: order bar oil");
+    assert.notEqual((await say(client, "yeah mate")).dispatch.decision, "unrecognized");
+
+    const trailer = await openSession(app, "trailer");
+    const winch = (
+      await utter(app, trailer, { transcript: "Nolan winch up", isFinal: true })
+    ).json();
+    assert.equal(winch.dispatch.decision, "awaiting-confirmation");
+    assert.equal(
+      (await utter(app, trailer, { transcript: "Nolan yes", isFinal: true })).json().dispatch
+        .decision,
+      "unrecognized",
+    );
+  });
+
+  it("streams a conversation in speakable pieces only to a client that asks for it", async () => {
+    const reply = "Gum trees drop limbs to save water. It happens on hot, still days.";
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ onText }) => {
+        onText?.(reply);
+        return { status: "answered", reply };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const sessionId = await openSession(app, "client");
+    const ask = (transcript: string, accept: string) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/voice/sessions/${sessionId}/utterances`,
+        headers: { ...AUTH, accept },
+        payload: { transcript, isFinal: true },
+      });
+    const streamed = await ask("Nolan tell me a joke", "application/x-ndjson, application/json");
+    assert.equal(streamed.statusCode, 200);
+    assert.match(String(streamed.headers["content-type"]), /application\/x-ndjson/);
+    assert.deepEqual(
+      streamed.body
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+      [
+        { say: "Gum trees drop limbs to save water." },
+        { say: "It happens on hot, still days." },
+        { result: { dispatch: { decision: "conversation", reply }, pending: null } },
+      ],
+    );
+    const plain = await ask("Nolan tell me a joke", "application/json");
+    assert.deepEqual(plain.json(), {
+      dispatch: { decision: "conversation", reply },
+      pending: null,
+    });
+    // Fixed commands are unchanged, whatever the client accepts.
+    const command = await ask("Nolan any unpaid invoices", "application/x-ndjson");
+    assert.equal(command.json().dispatch.decision, "answered");
   });
 
   it("never hands a refused dictation to conversation, but still converses otherwise", async () => {
@@ -181,6 +302,37 @@ describe("voice HTTP boundary", () => {
     assert.deepEqual(calls, [], "a refused dictation never reaches the reasoner");
     assert.equal((await send("Nolan tell me a joke")).dispatch.decision, "conversation");
     assert.deepEqual(calls, ["tell me a joke"]);
+  });
+
+  it("hands a question the command grammar trips over to conversation, but never a request", async () => {
+    const calls: string[] = [];
+    const reasoner: VoiceConversationReasoner = {
+      reply: async ({ transcript }) => {
+        calls.push(transcript);
+        return { status: "answered", reply: "Hello." };
+      },
+    };
+    const app = await makeApp("10.0.0.5", new VoiceConversationService({ reasoner }));
+    const sessionId = await openSession(app, "client");
+    const questions = [
+      "which quotes are still waiting on an answer?",
+      "what have I got on this week and what should I do first?",
+    ];
+    for (const question of questions) {
+      const result = (
+        await utter(app, sessionId, { transcript: `Nolan, ${question}`, isFinal: true })
+      ).json();
+      assert.equal(result.dispatch.decision, "conversation", question);
+      assert.equal(result.pending, null);
+    }
+    assert.equal(calls.length, questions.length);
+
+    const plain = await makeApp();
+    const plainSession = await openSession(plain, "client");
+    const without = (
+      await utter(plain, plainSession, { transcript: `Nolan, ${questions[1]}`, isFinal: true })
+    ).json();
+    assert.equal(without.dispatch.decision, "ambiguous", "unchanged with no conversation service");
   });
 
   it("does not converse while confirmation is pending or after a profile switch", async () => {
@@ -253,6 +405,7 @@ describe("voice HTTP boundary", () => {
   it("maps every reasoner failure to a fixed public code", async () => {
     const reasons = [
       "provider-error",
+      "out-of-credit",
       "refused",
       "rate-limited",
       "too-long",

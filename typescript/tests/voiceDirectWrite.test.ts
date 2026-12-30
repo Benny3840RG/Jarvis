@@ -374,13 +374,13 @@ async function open(options: {
     payload: { profile: "client" },
   });
   const sessionId = created.json().sessionId as string;
-  const say = async (transcript: string) =>
+  const say = async (transcript: string, addressed?: string) =>
     (
       await app.inject({
         method: "POST",
         url: `/api/v1/voice/sessions/${sessionId}/utterances`,
         headers,
-        payload: { transcript, isFinal: true },
+        payload: { transcript, isFinal: true, ...(addressed ? { addressed } : {}) },
       })
     ).json();
   return { actions, ...stores, say };
@@ -437,6 +437,51 @@ describe("direct voice writes over HTTP", () => {
     const { tasks, say } = await open({ direct: true, commissioned: false });
     const heard = await say("Nolan, add a work task: Order bar oil");
     assert.equal(heard.dispatch.decision, "awaiting-confirmation");
+    assert.equal(tasks.rows.size, 0);
+  });
+});
+
+describe("text messages (Telegram)", () => {
+  it("only ever stages a change, however it is worded, and leaves nothing to say yes to", async () => {
+    const { actions, tasks, errands, say } = await open({
+      direct: true,
+      reasoner: {
+        async reply({ text }) {
+          assert.equal(text, true);
+          return { status: "proposed", proposal: { action: "add_errand", title: "Bar oil" } };
+        },
+      },
+    });
+    for (const words of ["Nolan, add a work task: Sharpen chainsaw", "we're out of bar oil mate"]) {
+      const heard = await say(words, "text");
+      assert.equal(heard.dispatch.decision, "proposed");
+      assert.equal(typeof heard.dispatch.toolActionId, "string");
+      assert.equal(typeof heard.dispatch.projectId, "string");
+      assert.equal(heard.pending, null);
+    }
+    assert.equal(actions.rows.length, 2);
+    assert.equal(tasks.rows.size, 0);
+    assert.equal((await errands.list()).length, 0);
+  });
+
+  it("answers in writing, and a yes, an approval or a quote send does nothing", async () => {
+    const { actions, tasks, say } = await open({
+      direct: true,
+      reasoner: { reply: async () => ({ status: "answered", reply: "x".repeat(2000) + "." }) },
+    });
+    // Armed by voice on the same session: a text must not be able to confirm it.
+    await say("Nolan send the quote");
+    for (const words of ["yes", "confirm", "approve it", "undo", "add a task"]) {
+      const { dispatch, pending } = await say(words, "text");
+      assert.notEqual(dispatch.decision, "saved", words);
+      assert.equal(dispatch.toolActionId, undefined, words);
+      assert.equal(pending, null, words);
+    }
+    const sent = await say("send the quote", "text");
+    assert.equal(sent.dispatch.toolActionId, undefined);
+    assert.equal(sent.pending, null);
+    assert.equal((await say("what is a cambium layer", "text")).dispatch.reply.length, 2001);
+    assert.equal(actions.rows.length, 0);
     assert.equal(tasks.rows.size, 0);
   });
 });

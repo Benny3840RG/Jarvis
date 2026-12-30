@@ -37,15 +37,15 @@ payloads, or a provider key as model content. The SDK uses its process key for
 API authentication; the key is never returned to the HUD, logged, or stored by
 the conversation feature. No conversation history is saved to JSON or Convex.
 
-The model can request only the existing read-only voice queries for the active
-profile. It cannot write, stage, approve, confirm, cancel, actuate, or switch
-profiles. If asked to do work, it must say it has not done it and give the
-catalogue phrase instead. Model-initiated actions require a later, separate
-reviewed change.
+NOLAN answers general questions in the model's own words and can search the web
+for anything current. For business facts the model can request only the existing
+read-only voice queries for the active profile. It cannot approve, confirm,
+cancel, actuate, or switch profiles. It can propose one change to a task,
+reminder or errand, which goes through the same path as saying it yourself.
 
 Defaults: 120 model calls per rolling hour per server process, 500 characters
-per utterance, 600 characters per spoken reply, 12 recent user/assistant
-messages per voice session, four model turns per utterance, and a 20-second
+per utterance, 900 characters per spoken reply, 12 recent user/assistant
+messages per voice session, eight model turns per utterance, and a 45-second
 request timeout. The first five limits can be adjusted with
 `JARVIS_VOICE_CONVERSATION_MAX_CALLS_PER_HOUR`,
 `JARVIS_VOICE_CONVERSATION_MAX_UTTERANCE_CHARS`,
@@ -53,14 +53,11 @@ request timeout. The first five limits can be adjusted with
 `JARVIS_VOICE_CONVERSATION_HISTORY_MESSAGES`, and
 `JARVIS_VOICE_CONVERSATION_TIMEOUT_MS`. Invalid limits disable conversation.
 History is discarded when the voice session ends, expires (an expiry sweep runs
-at least once a minute), is evicted, or switches profile. Spoken text is never
-model-authored: with no read-only query the fixed "I haven't done anything. Ask
-a catalogue question or say a catalogue command." is spoken; with exactly one
-successful query its exact answer is spoken. Several queries, an unavailable
-source, or an answer longer than the reply limit give a plain
-conversation-unavailable notice (`tool-limit`, `unavailable`, `reply-too-long`);
-the answer is never truncated. A later utterance, or a confirmation
-armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice; the
+at least once a minute), is evicted, or switches profile. A reply over
+the limit ends at its last whole sentence. Longer answers use more of the
+ElevenLabs character allowance, and web searches are billed by Anthropic. A later utterance, or a confirmation
+armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice. If the
+Anthropic account is out of credit, the notice says so; top it up under Billing at platform.claude.com. The
 browser does not speak a fabricated answer.
 
 ## NOLAN's spoken voice (ElevenLabs)
@@ -68,13 +65,40 @@ browser does not speak a fabricated answer.
 Set `ELEVENLABS_API_KEY` and `JARVIS_ELEVENLABS_VOICE_ID` (a 20-character
 ElevenLabs voice id) for the server, and the HUD speaks NOLAN's replies in
 that voice. The page posts the reply text to `POST /api/v1/hud/speech`
-(loopback, same-origin only), which calls ElevenLabs (`eleven_flash_v2_5`,
+(loopback, same-origin only), which calls ElevenLabs (`eleven_v4_turbo`,
 MP3) and returns the audio. Only the text is sent. Text is limited to 900
-characters and calls to 120 an hour; the last 24 phrases are cached in
+characters and calls to 400 an hour; the last 24 phrases are cached in
 memory. Without either variable the route answers 503 and the HUD uses the
 browser voice, as before. If ElevenLabs fails or refuses a call (for example
 an account limit), that reply is spoken in the browser voice and the HUD
 stays on it for 5 minutes before trying ElevenLabs again.
+
+A conversation is spoken as it is written: NOLAN starts on the first sentence
+while the rest is still coming, and says "Let me look that up." when a web
+search starts. Each piece is one speech call, so a reply uses several. Stop
+ends the reply and requests no further pieces.
+
+On the **Client** profile you can just talk (25 Dec 2026). Tapping Talk, saying his
+name or hearing him finish a reply opens his attention for 30 seconds, and nothing
+said in that time needs "Nolan" in front. Typed messages never need it. After a
+quiet 30 seconds he waits for his name again; "hey Nolan" and common mishearings
+such as "Nolen" count. If he hears speech he does not act on, the voice panel says
+so. Pauses are joined into one sentence, his own voice is ignored, and talking over
+him or saying "stop" stops him. A plain "yes" or "no" answers a read-back. Speech
+picked up without his name goes to Anthropic like any other conversation, so a TV
+in the room can be sent during those 30 seconds; NOLAN is told to ignore it, and he
+stops listening when he does. The crawler, workshop and trailer profiles are
+unchanged: every command there must start with the wake word, with no greeting before it.
+
+NOLAN remembers lasting facts Benny tells him, across conversations and restarts:
+"I never work Sundays", "Dazza's got a tipper I can borrow". Ask "what do you
+remember about me?" to hear them, and say "forget …" to delete one. He saves
+them without asking for confirmation. He holds up to 200, each up to 300
+characters, and refuses passwords, PINs, keys and card numbers. Everything
+remembered, and any other saved preference, is sent to Anthropic with every
+conversation. The records are ordinary preferences with the category
+`nolan-memory`, listed and deleted through `/api/v1/preferences`; a change made
+there can take a minute to reach him.
 
 The character allowance left on the ElevenLabs plan appears on Settings →
 Limits as "NOLAN voice characters (ElevenLabs)", read from
@@ -161,7 +185,7 @@ Typed checks (synthetic quote only, for example one created on the HUD **New quo
 Only run these when the browser reports speech recognition support and the operator explicitly presses **Enable microphone**.
 
 1. Speak `Nolan any unpaid invoices` (and the legacy `Jarvis any unpaid invoices`). Both must dispatch from the microphone; `Nolanx …` must not. Before the 2026-11-15 fix the HUD microphone path only woke on `Jarvis`, so spoken `Nolan` commands were silently dropped in the browser even though the server accepted them.
-2. Speak a command without the wake word. It must not dispatch. A safe write spoken without the wake word must not stage a task or reminder.
+2. On the crawler, workshop and trailer profiles, speak a command without the wake word. It must not dispatch. On Client, wait until the panel says `Waiting`, then speak without the wake word: nothing may dispatch or be written, and the panel must say it heard you.
 3. Speak `Jarvis crawler status` after selecting **Crawler**. Only a final recognition result may dispatch.
 4. Arm a critical command with `Jarvis crawler halt`, then use `Jarvis cancel`; confirm it disarms.
 5. Arm it again and use `Jarvis confirm`; with no hardware adapter the result must still fail closed. `Jarvis confirmed` is accepted as the same confirmation, because browsers often transcribe a spoken "confirm" that way. Sound-alikes such as `Jarvis concern` must be rejected and leave the confirmation pending.

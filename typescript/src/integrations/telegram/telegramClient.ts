@@ -126,6 +126,19 @@ export async function sendTelegramMessage(
   return { messageId };
 }
 
+/** Show "typing…" in the owner's chat for about five seconds. Best effort: it never throws. */
+export async function sendTelegramTyping(
+  config: TelegramBriefConfig,
+  options: TelegramCallOptions = {},
+): Promise<void> {
+  await callTelegram(
+    config,
+    "sendChatAction",
+    { chat_id: config.ownerChatId, action: "typing" },
+    { ...options, maxBytes: TELEGRAM_RESPONSE_MAX_BYTES },
+  ).catch(() => undefined);
+}
+
 /** The parts of a Telegram update this integration reads. Everything else is ignored. */
 export interface TelegramUpdate {
   update_id: number;

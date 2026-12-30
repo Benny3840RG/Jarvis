@@ -41,6 +41,17 @@ describe("NOLAN identity and guarded voice compatibility", () => {
       assert.equal(heard.restCased.toLowerCase(), "add a task", input);
     }
     assert.equal(splitVoiceWakeWord("Morning Nolanx add a task").heard, false);
+    // Equipment profiles pass greeting: false, so the wake word must come first.
+    const halt = {
+      transcript: "Hey Nolan crawler halt",
+      heardTranscript: "Hey Nolan crawler halt",
+    };
+    assert.equal(voiceUtteranceForSession({ ...halt, greeting: false }).wakeAuthorized, false);
+    assert.equal(
+      voiceUtteranceForSession({ transcript: "Nolan crawler halt", greeting: false })
+        .wakeAuthorized,
+      true,
+    );
     assert.equal(splitVoiceWakeWord("Morning everyone, Nolan add a task").heard, false);
     assert.equal(splitVoiceWakeWord("Morning").heard, false);
     assert.equal(voiceUtteranceForSession({ transcript: "Morning, Nolan" }).wakeAuthorized, false);

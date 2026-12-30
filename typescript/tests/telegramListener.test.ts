@@ -101,7 +101,9 @@ describe("parseTelegramIntent", () => {
     assert.equal(parseTelegramIntent("/brief"), "brief");
     assert.equal(parseTelegramIntent("what's on today"), "brief");
     assert.equal(parseTelegramIntent("/start"), "help");
-    assert.equal(parseTelegramIntent("delete everything"), "help");
+    assert.equal(parseTelegramIntent("delete everything"), "chat");
+    assert.equal(parseTelegramIntent("will it rain tomorrow?"), "chat");
+    assert.equal(parseTelegramIntent("what did I quote today?"), "chat");
   });
 });
 
@@ -155,7 +157,7 @@ describe("answerTelegramText", () => {
     assert.match(text, /• Stump grind, Kirsten/);
   });
 
-  it("answers anything else with help and reads nothing", async () => {
+  it("answers anything else with help when the conversation is not connected", async () => {
     const jarvis = reader();
     const text = await answerTelegramText("hello", jarvis, NOW);
     assert.match(text, /brief/);

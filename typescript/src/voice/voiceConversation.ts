@@ -1,10 +1,13 @@
 import { VOICE_COMMANDS, type VoiceCommand, type VoiceProfile } from "./voiceCommands.js";
 import { proposalUtterance, type VoiceProposal } from "./voiceProposal.js";
+import type { VoiceMemory, VoiceMemoryChange, VoiceMemoryTurn } from "./voiceMemory.js";
 import type { VoiceQueryAnswer } from "./voiceQuery.js";
 import type { VoiceDispatch, VoiceSession } from "./voiceSession.js";
 
 export type ConversationReason =
   | "provider-error"
+  /** The Anthropic account has no credit left. Trying again cannot help until the owner tops it up. */
+  | "out-of-credit"
   | "refused"
   | "rate-limited"
   | "too-long"
@@ -12,7 +15,39 @@ export type ConversationReason =
   | "unavailable"
   | "timeout"
   | "tool-limit"
-  | "ungrounded";
+  | "ungrounded"
+  /** Heard without his name, and the model judged it was not meant for him. */
+  | "not-addressed";
+
+// Keep the wire response stable. Only fixed causes and validated HTTP codes
+// belong in the service journal. SDK messages and headers may contain private data.
+export function providerFailure(
+  cause:
+    | "prepare"
+    | "request"
+    | "response"
+    | "tool"
+    | "connection"
+    | "http"
+    | "truncated"
+    | "empty-answer"
+    | "unexpected-stop"
+    | "invalid-proposal"
+    | "invalid-tool"
+    | "conversation",
+  status?: number,
+) {
+  const code =
+    typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
+      ? ` status=${status}`
+      : "";
+  try {
+    console.warn(`[VoiceReply] provider-error cause=${cause}${code}`);
+  } catch {
+    // A broken diagnostic sink must not change the result or trigger a retry.
+  }
+  return { status: "unavailable", reason: "provider-error" } as const;
+}
 
 export type ConversationResult =
   | Readonly<{ status: "answered"; reply: string }>
@@ -58,10 +93,24 @@ export type ConversationReasonerInput = Readonly<{
   profile: VoiceProfile;
   catalog: readonly VoiceCommand[];
   history: readonly ConversationMessage[];
+  /** The owner clock, so "tomorrow" and "this week" mean something. */
+  clock?: Readonly<{ now: number; timezone: string }>;
+  /** Picked up while listening, without his name in it. */
+  overheard?: boolean;
+  /** A written message: the answer is read on a phone, not spoken. */
+  text?: boolean;
+  /** What NOLAN already knows about Benny, and the only two ways to change it. */
+  memory?: VoiceMemoryTurn;
+  /** Lookups and memory changes already made in this conversation; the history holds words only. */
+  done?: readonly string[];
   query: (commandId: string) => Promise<VoiceQueryAnswer>;
   /** Count a malformed provider tool request (no read is made) toward attempt precedence. */
   rejectMalformedRequest: () => void;
   reserveNextCall: () => boolean;
+  /** The reply text so far, whenever it grows; it starts again after a tool. Absent: no streaming. */
+  onText?: (textSoFar: string) => void;
+  /** A web search has started, so the answer will take a few seconds. */
+  onSearch?: () => void;
   signal?: AbortSignal;
 }>;
 
@@ -72,12 +121,14 @@ export interface VoiceConversationReasoner {
 type SessionContext = {
   profile: VoiceProfile;
   messages: ConversationMessage[];
+  done: string[];
   active: boolean;
   controller?: AbortController;
 };
 
 export type VoiceConversationOptions = Readonly<{
   reasoner: VoiceConversationReasoner;
+  memory?: VoiceMemory;
   maxCallsPerHour?: number;
   maxUtteranceLength?: number;
   maxReplyLength?: number;
@@ -88,6 +139,7 @@ export type VoiceConversationOptions = Readonly<{
 /** Advisory, read-only conversation attached to existing voice sessions. */
 export class VoiceConversationService {
   readonly #reasoner: VoiceConversationReasoner;
+  readonly #memory: VoiceMemory | undefined;
   readonly #maxCallsPerHour: number;
   readonly #maxUtteranceLength: number;
   readonly #maxReplyLength: number;
@@ -99,9 +151,10 @@ export class VoiceConversationService {
 
   constructor(options: VoiceConversationOptions) {
     this.#reasoner = options.reasoner;
+    this.#memory = options.memory;
     this.#maxCallsPerHour = options.maxCallsPerHour ?? 120;
     this.#maxUtteranceLength = options.maxUtteranceLength ?? 500;
-    this.#maxReplyLength = options.maxReplyLength ?? 600;
+    this.#maxReplyLength = options.maxReplyLength ?? 900;
     this.#historyLimit = options.historyLimit ?? 12;
     this.#clock = options.clock ?? Date.now;
   }
@@ -131,15 +184,20 @@ export class VoiceConversationService {
     transcript: string;
     signal?: AbortSignal;
     live?: () => boolean;
+    overheard?: boolean;
+    text?: boolean;
+    /** Receives the reply in speakable pieces as it is written. */
+    onSay?: (text: string) => void;
   }): Promise<ConversationResult> {
     const { session, transcript } = input;
-    if (transcript.length > this.#maxUtteranceLength) {
+    const maxReplyLength = input.text ? TEXT_REPLY_LENGTH : this.#maxReplyLength;
+    if (transcript.length > (input.text ? TEXT_MESSAGE_LENGTH : this.#maxUtteranceLength)) {
       return { status: "unavailable", reason: "too-long" };
     }
     let context = this.#contexts.get(session);
     if (!context || context.profile !== session.profile) {
       if (context) this.clear(session);
-      context = { profile: session.profile, messages: [], active: true };
+      context = { profile: session.profile, messages: [], done: [], active: true };
       this.#contexts.set(session, context);
     }
     if (context.controller) return { status: "unavailable", reason: "rate-limited" };
@@ -162,15 +220,42 @@ export class VoiceConversationService {
       this.#contexts.get(session) === activeContext &&
       session.profile === activeContext.profile &&
       input.live?.() !== false;
-    // Every query attempt this turn and its outcome. Only a lone successful one can supply speech.
+    // Every query attempt this turn: a proposal may never ride along with one.
     const attempts: VoiceQueryAnswer[] = [];
+    const earlier = [...activeContext.done];
+    const record = (note: string) => {
+      activeContext.done.push(note);
+      activeContext.done.splice(0, Math.max(0, activeContext.done.length - this.#historyLimit));
+    };
+    const clock = session.spokenDueContext();
+    const speaker = input.onSay ? new ReplySpeaker(input.onSay, maxReplyLength) : undefined;
     let result: ReasonerResult;
     try {
+      const memory = await this.#memory?.turn(stillLive);
+      const noted = async (change: Promise<VoiceMemoryChange>, note: string) => {
+        const outcome = await change;
+        if (outcome.ok) record(`${note} (${outcome.message})`);
+        return outcome;
+      };
       result = await this.#reasoner.reply({
         transcript,
         profile: session.profile,
         catalog,
         history: [...context.messages],
+        done: earlier,
+        ...(input.overheard ? { overheard: true } : {}),
+        ...(input.text ? { text: true } : {}),
+        ...(clock ? { clock } : {}),
+        ...(memory
+          ? {
+              memory: {
+                items: memory.items,
+                remember: (topic: string, fact: string) =>
+                  noted(memory.remember(topic, fact), `remembered "${topic}: ${fact}"`),
+                forget: (topic: string) => noted(memory.forget(topic), `forgot "${topic}"`),
+              },
+            }
+          : {}),
         query: async (commandId) => {
           let answer: VoiceQueryAnswer;
           if (!stillLive()) {
@@ -179,6 +264,7 @@ export class VoiceConversationService {
             answer = { status: "unavailable", reason: "Voice query unavailable." };
           } else {
             answer = await session.readOnlyQuery(commandId);
+            if (answer.status === "answered") record(`checked ${commandId}`);
           }
           attempts.push(answer);
           return answer;
@@ -187,10 +273,21 @@ export class VoiceConversationService {
           attempts.push({ status: "unavailable", reason: "Malformed tool request." });
         },
         reserveNextCall: () => stillLive() && this.#reserveCall(),
+        ...(speaker
+          ? {
+              onText: (textSoFar: string) => {
+                if (stillLive()) speaker.text(textSoFar);
+              },
+              onSearch: () => {
+                record("searched the web");
+                if (stillLive()) speaker.search();
+              },
+            }
+          : {}),
         signal,
       });
     } catch {
-      result = { status: "unavailable", reason: "provider-error" };
+      result = providerFailure("conversation");
     } finally {
       if (activeContext.controller === controller) activeContext.controller = undefined;
     }
@@ -198,8 +295,6 @@ export class VoiceConversationService {
       this.#lastRateLimitedAt = this.#clock();
     }
     if (!stillLive()) return { status: "unavailable", reason: "unavailable" };
-    // Attempt count outranks every reasoner outcome (provider-error, unavailable, order).
-    if (attempts.length > 1) return { status: "unavailable", reason: "tool-limit" };
     if (result.status === "proposed") {
       // A proposal must be the turn's only tool use: no query may ride along.
       if (attempts.length > 0) return { status: "unavailable", reason: "tool-limit" };
@@ -217,9 +312,12 @@ export class VoiceConversationService {
       return { status: "proposed", utterance };
     }
     if (result.status !== "answered") return result;
-    const decision = speechDecision(attempts, this.#maxReplyLength);
+    if (input.overheard && result.reply.trim().startsWith(NOT_FOR_ME))
+      return { status: "unavailable", reason: "not-addressed" };
+    const decision = speechDecision(result.reply, maxReplyLength);
     if (decision.status !== "answered") return decision;
     const reply = decision.reply;
+    speaker?.finish(reply);
     activeContext.messages.push(
       { role: "user", content: transcript },
       { role: "assistant", content: reply },
@@ -256,30 +354,83 @@ export class VoiceConversationService {
   }
 }
 
-/** Fixed reply when no authoritative query was made; the model's own text is never spoken. */
-export const NOT_DONE_REPLY =
-  "Sorry, I can't help with that one yet, so I haven't done anything. You can ask what's on today, or tell me something to add.";
+/**
+ * The speech boundary. NOLAN speaks the model's own answer (owner decision,
+ * 25 Dec 2026). The limit matches what the voice service reads in one go; a
+ * reply that overruns it ends at its last complete sentence, never mid-thought.
+ */
+export function speechDecision(reply: string, maxReplyLength: number): ConversationResult {
+  const text = reply.trim();
+  if (!text) return providerFailure("empty-answer");
+  if (text.length <= maxReplyLength) return { status: "answered", reply: text };
+  const whole = /^[\s\S]*[.!?](?=\s)/.exec(text.slice(0, maxReplyLength + 1))?.[0];
+  return whole
+    ? { status: "answered", reply: whole }
+    : { status: "unavailable", reason: "reply-too-long" };
+}
 
 /**
- * The whole speech boundary. Model text is never spoken; it only chooses read-only queries.
- *
- * - No query attempted: the fixed NOT_DONE_REPLY.
- * - More than one attempt (the sequence is ambiguous): unavailable, `tool-limit`.
- * - The single attempt was unavailable or refused: unavailable, `unavailable`.
- * - One successful query: its exact answer, or unavailable `reply-too-long` when it exceeds
- *   `maxReplyLength`. An authoritative answer is never truncated or reworded.
+ * True for speech that asks something ("which quotes are still waiting?").
+ * Requests phrased as questions ("can you add…") are deliberately excluded, so
+ * they keep going through the guarded command grammar.
  */
-export function speechDecision(
-  attempts: readonly VoiceQueryAnswer[],
-  maxReplyLength: number,
-): ConversationResult {
-  if (attempts.length === 0) return { status: "answered", reply: NOT_DONE_REPLY };
-  if (attempts.length > 1) return { status: "unavailable", reason: "tool-limit" };
-  const only = attempts[0]!;
-  if (only.status !== "answered") return { status: "unavailable", reason: "unavailable" };
-  if (only.answer.length === 0) return { status: "unavailable", reason: "unavailable" };
-  if (only.answer.length > maxReplyLength) {
-    return { status: "unavailable", reason: "reply-too-long" };
+export function isSpokenQuestion(transcript: string): boolean {
+  return /^(?:(?:and|so|but|ok|okay|hey|well)[\s,]+)*(?:who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|has|have|should)(?:['’]?s|['’]?re|['’]?d)?\b/i.test(
+    transcript.trim(),
+  );
+}
+
+/** Written messages have more room than speech; Telegram itself stops at 4096. */
+const TEXT_MESSAGE_LENGTH = 2000;
+const TEXT_REPLY_LENGTH = 3500;
+
+/** The whole reply to overheard speech that was not for him. Never spoken. */
+export const NOT_FOR_ME = "[not for me]";
+
+/** Said once when a web search starts, so the owner is not left in silence. */
+export const SEARCHING_LINE = "Let me look that up.";
+/** The first piece goes as soon as it is worth saying; later ones are grouped so speech flows. */
+const FIRST_PIECE_CHARS = 30;
+const NEXT_PIECE_CHARS = 160;
+
+/**
+ * Turns a reply being written into pieces to speak. A piece always ends at a
+ * sentence, and is only released once the model has carried on past it: a lone
+ * line before a tool call ("Adding that now.") is therefore never spoken.
+ */
+export class ReplySpeaker {
+  #said = "";
+  #started = false;
+
+  constructor(
+    private readonly say: (text: string) => void,
+    private readonly maxLength: number,
+  ) {}
+
+  #emit(text: string): void {
+    this.#started = true;
+    this.say(text.trim());
   }
-  return { status: "answered", reply: only.answer };
+
+  search(): void {
+    if (!this.#started) this.#emit(SEARCHING_LINE);
+  }
+
+  text(textSoFar: string): void {
+    const text = textSoFar.trimStart();
+    if (!text.startsWith(this.#said)) this.#said = "";
+    const piece = /^[\s\S]*[.!?]\s+(?=\S)/.exec(text.slice(this.#said.length))?.[0];
+    if (!piece || piece.length < (this.#said ? NEXT_PIECE_CHARS : FIRST_PIECE_CHARS)) return;
+    if (this.#said.length + piece.trimEnd().length > this.maxLength) return;
+    this.#said += piece;
+    this.#emit(piece);
+  }
+
+  /** Say whatever is left. Does nothing if no piece was spoken: the caller speaks it whole. */
+  finish(reply: string): void {
+    if (!this.#started) return;
+    const said = this.#said.trimEnd();
+    const rest = reply.startsWith(said) ? reply.slice(said.length) : reply;
+    if (rest.trim()) this.#emit(rest);
+  }
 }

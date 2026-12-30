@@ -18,6 +18,7 @@ it("validates inferred voice dispatch metadata against its decision and confiden
     { decision: "unrecognized" },
     { decision: "conversation", reply: "G'day." },
     { decision: "conversation-unavailable", conversationReason: "provider-error" },
+    { decision: "conversation-unavailable", conversationReason: "out-of-credit" },
     { decision: "conversation-unavailable", conversationReason: "ungrounded" },
     { decision: "conversation-unavailable", conversationReason: "reply-too-long" },
     // The largest reply JARVIS_VOICE_CONVERSATION_MAX_REPLY_CHARS may permit.

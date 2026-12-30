@@ -107,7 +107,10 @@ export type VoiceWriteCapture = Readonly<{
  * for matching; `restCased` is the same span with the speaker's casing kept
  * (it equals `rest` whenever the two forms cannot be aligned safely).
  */
-export function splitVoiceWakeWord(raw: string): {
+export function splitVoiceWakeWord(
+  raw: string,
+  options: { greeting?: boolean } = {},
+): {
   heard: boolean;
   rest: string;
   restCased: string;
@@ -120,7 +123,7 @@ export function splitVoiceWakeWord(raw: string): {
     return slice.toLowerCase() === rest ? slice : rest;
   };
   // "Morning, Nolan. …": one short greeting may come before the wake word.
-  const greeting = WAKE_GREETING.exec(text);
+  const greeting = options.greeting === false ? null : WAKE_GREETING.exec(text);
   for (const offset of greeting ? [0, greeting[0].length] : [0]) {
     const spoken = text.slice(offset);
     for (const wakeWord of WAKE_WORDS) {
@@ -156,15 +159,18 @@ export function voiceUtteranceForSession(input: {
   transcript: string;
   heardTranscript?: string;
   alternatives?: readonly string[];
+  /** False on equipment profiles, where the wake word must be the first word heard. */
+  greeting?: boolean;
 }): { wakeAuthorized: boolean; transcript: string; alternatives?: string[] } {
-  const direct = splitVoiceWakeWord(input.transcript);
+  const wake = { greeting: input.greeting !== false };
+  const direct = splitVoiceWakeWord(input.transcript, wake);
   const commandTranscript = direct.heard ? direct.rest : normalizeUtterance(input.transcript);
   // The session matches on its own lower-cased normalisation; it receives the
   // speaker's casing so a dictated title keeps it ("Call Dave", not "Call dave").
   const casedCommand = direct.restCased;
   let wakeAuthorized = direct.heard && commandTranscript.length > 0;
   if (!wakeAuthorized && input.heardTranscript !== undefined) {
-    const heard = splitVoiceWakeWord(input.heardTranscript);
+    const heard = splitVoiceWakeWord(input.heardTranscript, wake);
     wakeAuthorized =
       heard.heard && heard.rest === commandTranscript && commandTranscript.length > 0;
   }
@@ -175,7 +181,7 @@ export function voiceUtteranceForSession(input: {
   // control characters is passed through stripped-but-unnormalised so the
   // session sees it and fails closed. Benign alternatives are unchanged.
   const alternatives = input.alternatives?.map((alternative) => {
-    const split = splitVoiceWakeWord(alternative);
+    const split = splitVoiceWakeWord(alternative, wake);
     return unnormalisedDictation(alternative, split.heard) ?? split.restCased;
   });
   return {
@@ -416,7 +422,7 @@ export async function stageVoiceSafeWrite(input: {
   capture?: VoiceWriteCapture;
   /** The owner's dedicated voice project, used when the request names no project. */
   target?: VoiceWriteTarget | null;
-}): Promise<{ toolActionId: string } | { reason: string } | undefined> {
+}): Promise<{ toolActionId: string; projectId: string } | { reason: string } | undefined> {
   if (!isSafeVoiceWrite(input.command) || !input.command.proposes) return undefined;
   if (!input.wakeAuthorized) return { reason: VOICE_WRITE_NO_WAKE_REASON };
   if (!input.service) return { reason: VOICE_WRITE_UNCOMMISSIONED_REASON };
@@ -470,5 +476,5 @@ export async function stageVoiceSafeWrite(input: {
     idempotencyKey: actionId,
     proposedBy: "user",
   });
-  return { toolActionId: staged.actionId };
+  return { toolActionId: staged.actionId, projectId };
 }

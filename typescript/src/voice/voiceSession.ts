@@ -338,6 +338,13 @@ export type VoiceSessionInput = Readonly<{
    * parser path is unaffected by this field.
    */
   wakeAuthorized?: boolean;
+  /**
+   * True when a conversational responder is waiting and this is a question. The
+   * command grammar then leaves anything it cannot answer outright as plain
+   * `unrecognized`, instead of refusing it or asking which command was meant.
+   * It never widens what can be armed or dispatched.
+   */
+  conversationalQuestion?: boolean;
   /** Deterministic clock override for a single call (tests). */
   now?: number;
 }>;
@@ -676,6 +683,17 @@ export class VoiceSession {
         this.#invalidatePending();
         const candidates = intent.candidates;
         if (
+          input.conversationalQuestion === true &&
+          candidates.every((id) => {
+            const candidate = COMMAND_BY_ID.get(id);
+            return candidate !== undefined && isReadOnlyQuery(candidate);
+          }) &&
+          controlAlternativeCandidates(input.alternatives).length === 0
+        ) {
+          this.#record(now, normalizedTranscript, "unrecognized");
+          return { decision: "unrecognized", normalizedTranscript };
+        }
+        if (
           candidates.length > 0 &&
           candidates.length <= VOICE_COMMANDS.length &&
           new Set(candidates).size === candidates.length &&
@@ -715,6 +733,10 @@ export class VoiceSession {
       // Unsafe or malformed dictation: fail closed here. It must not arm a
       // pending confirmation and must not fall through to inference.
       this.#invalidatePending();
+      if (input.conversationalQuestion === true) {
+        this.#record(now, normalizedTranscript, "unrecognized");
+        return { decision: "unrecognized", normalizedTranscript };
+      }
       this.#lastTurnRejectedDictation = true;
       this.#record(now, normalizedTranscript, "dictation-rejected");
       return { decision: "unrecognized", normalizedTranscript };
