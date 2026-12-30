@@ -349,6 +349,15 @@ export function voiceConversationTools(input: ConversationReasonerInput): VoiceC
   ];
 }
 
+/**
+ * Anthropic reports an empty prepaid balance as a plain 400, so only its
+ * message tells it apart from a bad request. 402 is its documented billing error.
+ */
+function isOutOfCredit(error: InstanceType<typeof Anthropic.APIError>): boolean {
+  if (error.status === 402 || error.type === "billing_error") return true;
+  return error.status === 400 && /credit balance is too low/i.test(error.message);
+}
+
 export function createAnthropicVoiceReasoner(
   config: AnthropicVoiceConfig,
   deps: { client?: AnthropicVoiceMessages } = {},
@@ -543,7 +552,10 @@ export function createAnthropicVoiceReasoner(
           if (error instanceof Anthropic.APIUserAbortError)
             return { status: "unavailable", reason: "unavailable" };
           if (error instanceof Anthropic.APIConnectionError) return providerFailure("connection");
-          if (error instanceof Anthropic.APIError) return providerFailure("http", error.status);
+          if (error instanceof Anthropic.APIError) {
+            const failure = providerFailure("http", error.status);
+            return isOutOfCredit(error) ? { ...failure, reason: "out-of-credit" } : failure;
+          }
           return providerFailure(stage);
         }
       }

@@ -396,6 +396,7 @@ describe("voice HTTP boundary", () => {
   it("maps every reasoner failure to a fixed public code", async () => {
     const reasons = [
       "provider-error",
+      "out-of-credit",
       "refused",
       "rate-limited",
       "too-long",

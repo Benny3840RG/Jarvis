@@ -1115,6 +1115,7 @@
           if (dispatch && dispatch.decision === "conversation-unavailable") {
             var notices = {
               "provider-error": "Sorry, I couldn't think that through just now. Try again?",
+              "out-of-credit": "I'm out of Anthropic credit, so I can't think anything through until it's topped up.",
               refused: "Sorry, I can't help with that one.",
               "rate-limited": "I've hit my limit for a bit. Try again a little later.",
               "too-long": "That's a bit long for me. Can you say it shorter?",

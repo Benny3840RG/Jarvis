@@ -398,6 +398,19 @@ describe("voice HUD clarification prompt (#567)", () => {
     assert.equal(h.spoken.length, 0);
   });
 
+  it("says plainly when he is out of credit, without asking for another try", async () => {
+    const h = harness({
+      conversationDispatch: {
+        decision: "conversation-unavailable",
+        conversationReason: "out-of-credit",
+      },
+    });
+    h.type("Nolan explain my business");
+    await flush();
+    assert.match(h.get("voice-result").textContent, /out of Anthropic credit/);
+    assert.doesNotMatch(h.get("voice-result").textContent, /try again/i);
+  });
+
   it("shows a reply-too-long notice without speaking any part of the answer", async () => {
     const h = harness({
       conversationDispatch: {
