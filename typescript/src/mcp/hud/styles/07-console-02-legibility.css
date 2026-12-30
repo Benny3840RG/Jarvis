@@ -106,4 +106,35 @@
         body[data-console-view="focus"] .analyzer-plate { height: 200px; }
         body[data-console-view="focus"] #totality-bar-label { font-size: 10px; line-height: 1.2; }
       }
-    
+          /* Operations and the quote workspace on a laptop screen (owner report,
+         24 Dec 2026: "Can't read quote section"). The base layer set its buttons
+         at 8px and its labels at 11px; here text reads at arm's length and every
+         button is a full-size target. Scoped to this view only. */
+      body #view-operations .panel-header > span,
+      body #view-operations .mini-stat span,
+      body #view-operations .empty,
+      body #view-operations small,
+      body #view-operations span,
+      body #view-operations p,
+      body #view-operations label {
+        font-size: 14px;
+      }
+      body #view-operations b,
+      body #view-operations strong {
+        font-size: 16px;
+      }
+      body #view-operations .panel-header h2 {
+        font-size: 16px;
+      }
+      body #view-operations .ghost {
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 14px;
+        letter-spacing: 0.04em;
+      }
+      body #view-operations input,
+      body #view-operations select,
+      body #view-operations textarea {
+        min-height: 40px;
+        font-size: 15px;
+      }

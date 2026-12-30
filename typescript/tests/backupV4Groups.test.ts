@@ -16,6 +16,7 @@ import {
   parseArchiveV4,
   readArchiveV4File,
   sealVerifiedArchive,
+  STANDING_EXCLUSIONS,
   writeArchiveV4File,
   type ArchiveV4,
 } from "../src/backup/v4/archive.js";
@@ -401,8 +402,11 @@ describe("archive v4 — a JSON-only archive is unmistakably partial", () => {
     assert.deepEqual(manifest.coverage.present, ["core", "memory", "businessRecords"]);
     assert.deepEqual(manifest.coverage.absent, ABSENT_GROUPS);
     assert.deepEqual(manifest.coverage.required, [...ARCHIVE_GROUPS]);
-    // Absence is not an exclusion: nothing here claims a recovery method.
-    assert.deepEqual(manifest.exclusions, []);
+    // Absence is not an exclusion: the uncaptured groups claim no recovery
+    // method. The only exclusion is the standing one for the job workbench file.
+    assert.deepEqual(manifest.exclusions, [...STANDING_EXCLUSIONS]);
+    assert.ok(manifest.exclusions.every((exclusion) => exclusion.recoveryMethod.length > 0));
+    assert.match(manifest.exclusions[0].subject, /jarvis-workbench\.json/);
   });
 
   it("is refused by the full-recovery path", async () => {

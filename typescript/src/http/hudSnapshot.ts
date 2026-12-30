@@ -14,6 +14,7 @@ import { publicReminder, publicTask } from "../persistence/publicRecords.js";
 import type { AssetStore } from "../assets/asset.js";
 import type { EnquiryStore } from "../enquiries/enquiry.js";
 import type { ErrandStore } from "../errands/errand.js";
+import type { WorkbenchView } from "../workbench/workbenchService.js";
 import type { InvoiceStore } from "../invoices/invoice.js";
 import type { ProjectStore } from "../projects/project.js";
 import type { QuoteStore } from "../quotes/quote.js";
@@ -61,6 +62,8 @@ export type HudSnapshotSources = {
   /** NETWORK INTEGRITY: internet, Convex, Wi-Fi, LAN and Tailscale. */
   network?: (() => Promise<HudNetworkTelemetry>) | null;
   toolActions: ToolActionService | null;
+  /** NOLAN job workbench view; a failed read is left off (unknown). */
+  workbench?: (() => Promise<WorkbenchView>) | null;
 };
 
 async function readApprovals(service: ToolActionService | null): Promise<HudApprovalsSummary> {
@@ -154,10 +157,11 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
   const liveWork = input.liveWork
     ? await readLiveWorkPipeline({ source: input.liveWork })
     : { status: "unavailable" as const, reason: LIVE_WORK_UNAVAILABLE };
-  const [host, development, network] = await Promise.all([
+  const [host, development, network, workbench] = await Promise.all([
     input.host ? readOptional(input.host) : null,
     input.development ? readOptional(input.development) : null,
     input.network ? readOptional(input.network) : null,
+    input.workbench ? readOptional(input.workbench) : null,
   ]);
   return {
     status: await input.status.inspect(),
@@ -174,6 +178,7 @@ export async function readHudSnapshot(input: HudSnapshotSources): Promise<Dashbo
     ...(host ? { host } : {}),
     ...(development ? { development } : {}),
     ...(network ? { network } : {}),
+    ...(workbench ? { workbench } : {}),
     counts: {
       activeTasks: tasks.filter((task) => !task.completed).length,
       completedTasks: tasks.filter((task) => task.completed).length,

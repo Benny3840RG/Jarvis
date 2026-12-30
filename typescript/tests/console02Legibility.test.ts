@@ -32,6 +32,21 @@ describe("Console 02 legibility", () => {
     );
   });
 
+  it("makes the Operations quote workspace readable on a laptop (owner report, 24 Dec 2026)", () => {
+    assert.ok(legibility);
+    const ops = legibility.split("/* Operations and the quote workspace")[1];
+    assert.ok(ops, "The Operations legibility rules are missing");
+    assert.match(
+      ops,
+      /body #view-operations \.ghost\s*\{[^}]*min-height:\s*44px;[^}]*font-size:\s*14px;/,
+    );
+    assert.match(ops, /body #view-operations small,[\s\S]*?\{\s*font-size:\s*14px;/);
+    assert.match(
+      ops,
+      /body #view-operations b,\s*body #view-operations strong\s*\{\s*font-size:\s*16px;/,
+    );
+  });
+
   it("moves plate corner brackets clear of the text they frame", () => {
     assert.ok(legibility);
     assert.match(

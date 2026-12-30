@@ -133,6 +133,15 @@ describe("voice HTTP boundary", () => {
     assert.equal(unwoken.dispatch.decision, "unrecognized");
   });
 
+  it("on an equipment profile, a greeting before the wake word is not an instruction", async () => {
+    const app = await makeApp();
+    const sessionId = await openSession(app, "crawler");
+    const decide = async (transcript: string) =>
+      (await utter(app, sessionId, { transcript, isFinal: true })).json().dispatch.decision;
+    assert.notEqual(await decide("Nolan crawler halt"), "unrecognized");
+    assert.equal(await decide("Hey Nolan crawler halt"), "unrecognized");
+  });
+
   it("hands only final wake-authorised unrecognised speech to conversation", async () => {
     const calls: string[] = [];
     const reasoner: VoiceConversationReasoner = {

@@ -30,6 +30,7 @@ import { ConvexControlledTaskStore } from "../persistence/convexControlledTasks.
 import { resolvePersistenceProviderName } from "../persistence/providerSelection.js";
 import { normalizeUtterance, type VoiceCommand } from "./voiceCommands.js";
 import { safeWriteArguments, type VoiceWriteCapture } from "./voiceSafeWrite.js";
+import { writeQuoteLabour, type QuoteLabourWriteArguments } from "./voiceQuoteEdit.js";
 
 export const VOICE_DIRECT_SOURCE = "voice-direct";
 export const DEFAULT_VOICE_UNDO_WINDOW_MS = 10 * 60 * 1000;
@@ -46,6 +47,14 @@ const DIRECT_WRITES = new Set([
   "quotes:recordOutcome",
 ]);
 
+/**
+ * Writes this writer also performs, but only after the owner heard the
+ * read-back and said "Nolan confirm" (#973). They are never saved at once:
+ * `isDirectVoiceWrite` is false for them, so the session keeps them armed.
+ * The edit stays on a draft revision and sends nothing; "Nolan undo" reverses it.
+ */
+const CONFIRMED_WRITES = new Set(["quotes:setLabour"]);
+
 /** Phrases that ask to reverse the last direct write (after the wake word). */
 const UNDO_PHRASES = new Set(
   ["undo", "undo that", "scratch that", "take that back", "never mind", "nevermind"].map(
@@ -60,6 +69,12 @@ export function isVoiceUndoPhrase(transcript: string): boolean {
 export function isDirectVoiceWrite(command: VoiceCommand): boolean {
   if (command.kind !== "propose" || !command.proposes) return false;
   return DIRECT_WRITES.has(`${command.proposes.tool}:${command.proposes.operation}`);
+}
+
+/** A write that is saved by this writer once the owner has said "Nolan confirm". */
+export function isConfirmedVoiceWrite(command: VoiceCommand): boolean {
+  if (command.kind !== "propose" || !command.proposes) return false;
+  return CONFIRMED_WRITES.has(`${command.proposes.tool}:${command.proposes.operation}`);
 }
 
 export type VoiceDirectWriteResult =
@@ -85,11 +100,18 @@ export const VOICE_DIRECT_MISSING_REASON = "I couldn't find that item any more."
 export const VOICE_QUOTE_SEND_REFUSED_REASON = "I couldn't record that quote as sent.";
 export const VOICE_QUOTE_OUTCOME_REFUSED_REASON = "I couldn't record that quote's answer.";
 
-type QuoteSendStore = Pick<
-  QuoteRepository,
-  "getQuote" | "recordExternalSend" | "clearExternalSend"
-> &
-  Partial<Pick<QuoteRepository, "recordCommercialOutcome" | "reopenCommercialOutcome">>;
+type QuoteSendStore = Pick<QuoteRepository, "getQuote"> &
+  Partial<
+    Pick<
+      QuoteRepository,
+      | "recordExternalSend"
+      | "clearExternalSend"
+      | "recordCommercialOutcome"
+      | "reopenCommercialOutcome"
+      | "updateDraft"
+      | "createRevisionFromFinalized"
+    >
+  >;
 
 export class VoiceDirectWriter {
   readonly #tasks: ControlledTaskStore;
@@ -125,7 +147,10 @@ export class VoiceDirectWriter {
     command: VoiceCommand;
     capture: VoiceWriteCapture;
   }): Promise<VoiceDirectWriteResult> {
-    if (!isDirectVoiceWrite(input.command) || !input.command.proposes) {
+    if (
+      (!isDirectVoiceWrite(input.command) && !isConfirmedVoiceWrite(input.command)) ||
+      !input.command.proposes
+    ) {
       return { status: "refused", reason: VOICE_DIRECT_INCOMPLETE_REASON };
     }
     const args = safeWriteArguments(input.command, input.capture);
@@ -240,6 +265,10 @@ export class VoiceDirectWriter {
         });
         return true;
       };
+    } else if (key === "quotes:setLabour") {
+      const saved = await writeQuoteLabour(this.#quotes, args as QuoteLabourWriteArguments);
+      if (saved.status === "refused") return saved;
+      reverse = saved.reverse;
     } else if (key === "errands:complete") {
       const errandId = args.errandId as string;
       const before = await this.#errands.get(errandId);

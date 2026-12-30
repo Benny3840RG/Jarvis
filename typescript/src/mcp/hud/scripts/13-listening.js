@@ -80,7 +80,7 @@
           // His name as people say it and as the recogniser spells it. Undefined when it is not there.
           function afterLooseName(raw) {
             var text = voicePhrasePreservingCase(raw) || normalizeVoicePhrase(raw);
-            var start = /^(?:(?:hey|hi|hello|ok|okay|so|and|um|uh|well|right|alright|yeah|g['’]?day)[\s,]+)*(?:nolan|nolen|nolin|nollan|nowlan|knowlan|jarvis)(?![\w'’])[\s.,!?;:]*(.*)$/i.exec(text);
+            var start = /^(?:(?:hey|hi|hello|oi|ok|okay|so|and|um|uh|well|right|righto|alright|yeah|mate|g['’]?day|(?:good )?(?:morning|afternoon|evening|arvo))[\s.,!]+)*(?:nolan|nolen|nolin|nollan|nowlan|knowlan|jarvis)(?![\w'’])[\s.,!?;:]*(.*)$/i.exec(text);
             if (start) return start[1];
             // "What's on today, Nolan?" Questions only: "remind me to call Nolan" is about someone else.
             return /^(?:who|what|when|where|why|how|which|is|are|do|does|did|can|could|will|would|should)\b.*[\s,](?:nolan|nolen|jarvis)$/i.test(text) ? text : undefined;

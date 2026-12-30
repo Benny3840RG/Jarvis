@@ -19,12 +19,25 @@ import {
 } from "./voiceDictation.js";
 import { normalizeUtterance, type VoiceCommand } from "./voiceCommands.js";
 import { describeVoiceDictation } from "./voiceDictation.js";
+import {
+  labourCents,
+  validLabourHours,
+  validLabourRateCents,
+  type QuoteLabourCapture,
+} from "./voiceQuoteLabour.js";
 import type { VoiceWriteTarget } from "./voiceWriteTarget.js";
 
 /** NOLAN is the approved public wake word. Keep Jarvis temporarily for legacy clients. */
 const WAKE_WORDS = ["nolan", "jarvis"] as const;
 /** Punctuation or whitespace that may sit between the wake word and the command. */
 const WAKE_SEPARATOR = /^[\s.,!?;:]+/;
+/**
+ * A short greeting that may come before the wake word ("Morning, Nolan",
+ * "G'day Nolan", "Hey Nolan"). A closed list: any other leading words still
+ * leave the wake word unheard ("I asked Nolan …").
+ */
+const WAKE_GREETING =
+  /^(?:(?:good )?(?:morning|afternoon|evening|arvo)|g'?day|hey|hi|hello|oi|righto|ok|okay)(?: mate)?[\s.,!?;:]+/;
 
 /** Executors that exist on ToolExecutionService for the spoken safe writes. */
 const SAFE_EXECUTORS = new Set([
@@ -81,6 +94,12 @@ export type VoiceWriteCapture = Readonly<{
   sentAt?: number;
   /** "Quote 1042 was accepted" only: the outcome heard. */
   outcome?: "accepted" | "declined";
+  /**
+   * "On quote 1042 allow eight hours at a hundred an hour" only (#973): the
+   * labour change and its exact read-back. Built by the server from the
+   * quote record; never accepted from a request.
+   */
+  quoteLabour?: QuoteLabourCapture;
 }>;
 
 /**
@@ -88,7 +107,10 @@ export type VoiceWriteCapture = Readonly<{
  * for matching; `restCased` is the same span with the speaker's casing kept
  * (it equals `rest` whenever the two forms cannot be aligned safely).
  */
-export function splitVoiceWakeWord(raw: string): {
+export function splitVoiceWakeWord(
+  raw: string,
+  options: { greeting?: boolean } = {},
+): {
   heard: boolean;
   rest: string;
   restCased: string;
@@ -100,18 +122,23 @@ export function splitVoiceWakeWord(raw: string): {
     const slice = cased.slice(start).trim();
     return slice.toLowerCase() === rest ? slice : rest;
   };
-  for (const wakeWord of WAKE_WORDS) {
-    if (text === wakeWord) return { heard: true, rest: "", restCased: "" };
-    if (!text.startsWith(wakeWord)) continue;
-    const after = text.slice(wakeWord.length);
-    const separator = WAKE_SEPARATOR.exec(after);
-    if (separator) {
-      const rest = after.slice(separator[0].length).trim();
-      return {
-        heard: true,
-        rest,
-        restCased: casedSlice(wakeWord.length + separator[0].length, rest),
-      };
+  // "Morning, Nolan. …": one short greeting may come before the wake word.
+  const greeting = options.greeting === false ? null : WAKE_GREETING.exec(text);
+  for (const offset of greeting ? [0, greeting[0].length] : [0]) {
+    const spoken = text.slice(offset);
+    for (const wakeWord of WAKE_WORDS) {
+      if (spoken === wakeWord) return { heard: true, rest: "", restCased: "" };
+      if (!spoken.startsWith(wakeWord)) continue;
+      const after = spoken.slice(wakeWord.length);
+      const separator = WAKE_SEPARATOR.exec(after);
+      if (separator) {
+        const rest = after.slice(separator[0].length).trim();
+        return {
+          heard: true,
+          rest,
+          restCased: casedSlice(offset + wakeWord.length + separator[0].length, rest),
+        };
+      }
     }
   }
   return { heard: false, rest: text, restCased: casedSlice(0, text) };
@@ -132,15 +159,18 @@ export function voiceUtteranceForSession(input: {
   transcript: string;
   heardTranscript?: string;
   alternatives?: readonly string[];
+  /** False on equipment profiles, where the wake word must be the first word heard. */
+  greeting?: boolean;
 }): { wakeAuthorized: boolean; transcript: string; alternatives?: string[] } {
-  const direct = splitVoiceWakeWord(input.transcript);
+  const wake = { greeting: input.greeting !== false };
+  const direct = splitVoiceWakeWord(input.transcript, wake);
   const commandTranscript = direct.heard ? direct.rest : normalizeUtterance(input.transcript);
   // The session matches on its own lower-cased normalisation; it receives the
   // speaker's casing so a dictated title keeps it ("Call Dave", not "Call dave").
   const casedCommand = direct.restCased;
   let wakeAuthorized = direct.heard && commandTranscript.length > 0;
   if (!wakeAuthorized && input.heardTranscript !== undefined) {
-    const heard = splitVoiceWakeWord(input.heardTranscript);
+    const heard = splitVoiceWakeWord(input.heardTranscript, wake);
     wakeAuthorized =
       heard.heard && heard.rest === commandTranscript && commandTranscript.length > 0;
   }
@@ -151,7 +181,7 @@ export function voiceUtteranceForSession(input: {
   // control characters is passed through stripped-but-unnormalised so the
   // session sees it and fails closed. Benign alternatives are unchanged.
   const alternatives = input.alternatives?.map((alternative) => {
-    const split = splitVoiceWakeWord(alternative);
+    const split = splitVoiceWakeWord(alternative, wake);
     return unnormalisedDictation(alternative, split.heard) ?? split.restCased;
   });
   return {
@@ -171,6 +201,9 @@ export function safeWriteArguments(
   capture: VoiceWriteCapture | undefined,
 ): Record<string, unknown> | undefined {
   const key = `${command.proposes?.tool}:${command.proposes?.operation}`;
+  // Quote labour fields belong to "on quote 1042 allow …" alone.
+  if (key === "quotes:setLabour") return quoteLabourArguments(capture);
+  if (capture?.quoteLabour !== undefined) return undefined;
   // Only a completion acts on an existing record; a create never carries one.
   if (!COMPLETION_EXECUTORS.has(key) && capture?.targetId !== undefined) return undefined;
   // Quote-send fields belong to "I sent quote …" alone.
@@ -293,6 +326,60 @@ export function safeWriteArguments(
     return createErrandArgumentsSchema.safeParse(candidate).success ? candidate : undefined;
   }
   return undefined;
+}
+
+function quoteLabourArguments(
+  capture: VoiceWriteCapture | undefined,
+): Record<string, unknown> | undefined {
+  const labour = capture?.quoteLabour;
+  const quoteId = capture?.targetId?.trim() ?? "";
+  const revision = capture?.targetRevision;
+  if (
+    !labour ||
+    !Number.isSafeInteger(labour.revisionVersion) ||
+    labour.revisionVersion < 1 ||
+    !capture?.title?.trim() ||
+    quoteId.length < 1 ||
+    quoteId.length > 200 ||
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    capture.category !== undefined ||
+    capture.dueRaw !== undefined ||
+    capture.dueAt !== undefined ||
+    capture.dueTimezone !== undefined ||
+    capture.recipient !== undefined ||
+    capture.sentAt !== undefined ||
+    capture.outcome !== undefined ||
+    !validLabourHours(labour.hours) ||
+    !validLabourRateCents(labour.rateCents) ||
+    labour.amountCents !== labourCents(labour.hours, labour.rateCents) ||
+    typeof labour.fork !== "boolean" ||
+    typeof labour.readBack !== "string" ||
+    labour.readBack.trim().length < 1 ||
+    labour.readBack.length > 1000 ||
+    (labour.line !== undefined && (!Number.isSafeInteger(labour.line) || labour.line < 0)) ||
+    (labour.line === undefined) !== (labour.before === undefined) ||
+    (labour.before !== undefined &&
+      (!Number.isFinite(labour.before.hours) ||
+        labour.before.hours < 0 ||
+        !Number.isSafeInteger(labour.before.rateCents) ||
+        labour.before.rateCents < 0))
+  ) {
+    return undefined;
+  }
+  return {
+    quoteId,
+    revision,
+    revisionVersion: labour.revisionVersion,
+    hours: labour.hours,
+    rateCents: labour.rateCents,
+    fork: labour.fork,
+    ...(labour.line === undefined ? {} : { line: labour.line }),
+    ...(labour.before === undefined
+      ? {}
+      : { before: { hours: labour.before.hours, rateCents: labour.before.rateCents } }),
+  };
 }
 
 /**

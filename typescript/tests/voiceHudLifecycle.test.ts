@@ -1345,6 +1345,8 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
     assert.match(h.get("voice-attention").textContent, /wasn't sure you meant me/);
     for (const [heard, sent] of [
       ["hey Nolan any unpaid invoices", "any unpaid invoices"],
+      ["Morning, Nolan. What needs me today", "What needs me today"],
+      ["Good morning Nolan, what needs me today", "what needs me today"],
       ["Nolen any unpaid invoices", "any unpaid invoices"],
       ["what is on today Nolan", "what is on today Nolan"],
     ] as const) {
@@ -1355,7 +1357,12 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
       h.finishSpeaking();
     }
     const before = h.utterances().length;
-    for (const other of ["remind me to call Nolan", "Nolanx any unpaid invoices", "Nolan's truck"])
+    for (const other of [
+      "remind me to call Nolan",
+      "Nolanx any unpaid invoices",
+      "Nolan's truck",
+      "Morning everyone, Nolan give me the rundown",
+    ])
       mic.emit(other);
     await flush();
     assert.equal(h.utterances().length, before, "someone else's Nolan is not him");
@@ -1437,7 +1444,12 @@ describe("voice HUD lifecycle (actual setupVoiceConsole and real session registr
     h.profile("crawler");
     await flush();
     const mic = h.enable();
-    for (const words of ["crawler halt", "hey Nolan crawler halt", "Nolen crawler halt"])
+    for (const words of [
+      "crawler halt",
+      "hey Nolan crawler halt",
+      "Morning Nolan crawler halt",
+      "Nolen crawler halt",
+    ])
       mic.emit(words);
     await flush();
     assert.equal(h.utterances().length, 0);

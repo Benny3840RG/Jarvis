@@ -72,6 +72,15 @@ describe("voice HUD console logic (extracted from dashboard-v1.html)", () => {
       assert.equal(gate.isFinal, true);
     });
 
+    it("needs the wake word first: a greeting before it is for the Client profile's listener", () => {
+      for (const heard of [
+        "Morning, Nolan. What actually needs me today?",
+        "Hey Nolan",
+        "I asked Nolan to send it",
+      ])
+        assert.equal(logic.voiceWakeGate(heard, true).status, "idle", heard);
+    });
+
     it("does not treat a word merely containing the wake word as awake", () => {
       assert.equal(logic.voiceWakeGate("jarvisland tour", true).status, "idle");
       assert.equal(logic.voiceWakeGate("Jarvisx add a task", true).status, "idle");

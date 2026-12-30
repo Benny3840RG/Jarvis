@@ -27,7 +27,7 @@ import {
   stageVoiceSafeWrite,
   voiceUtteranceForSession,
 } from "../voice/voiceSafeWrite.js";
-import type { VoiceDispatch } from "../voice/voiceSession.js";
+import { isVoiceConfirmPhrase, type VoiceDispatch } from "../voice/voiceSession.js";
 import type { VoiceSessionRegistry } from "../voice/voiceSessionRegistry.js";
 import { smallTalkReply } from "../voice/voiceSmallTalk.js";
 import {
@@ -36,12 +36,14 @@ import {
   isSpokenQuestion,
 } from "../voice/voiceConversation.js";
 import {
+  isConfirmedVoiceWrite,
   isDirectVoiceWrite,
   isVoiceUndoPhrase,
   type VoiceDirectWriter,
 } from "../voice/voiceDirectWrite.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
 import { LocalLoopbackRoute } from "./localLoopbackRoute.js";
+import type { WorkbenchService } from "../workbench/workbenchService.js";
 import { JarvisProblem } from "./problemDetails.js";
 import {
   parseCreateVoiceSession,
@@ -52,9 +54,14 @@ import {
   HTTP_TOOL_ACTIONS,
   HTTP_VOICE_CONVERSATION,
   HTTP_VOICE_DIRECT_WRITER,
+  HTTP_WORKBENCH,
   HTTP_VOICE_REGISTRY,
   HTTP_VOICE_WRITE_TARGET,
 } from "./tokens.js";
+
+const VOICE_QUOTE_NEEDS_NAME_REASON =
+  "I only change a quote when you use my name. Say “Nolan, yes” to save it, or “Nolan cancel”.";
+const VOICE_QUOTE_EDIT_UNSAVED_PREFIX = "Nothing was saved:";
 
 function invalid(detail: string): JarvisProblem {
   return new JarvisProblem(
@@ -140,6 +147,9 @@ export class VoiceController implements OnModuleDestroy {
     @Optional()
     @Inject(HTTP_VOICE_DIRECT_WRITER)
     private readonly directWriter?: VoiceDirectWriter | null,
+    @Optional()
+    @Inject(HTTP_WORKBENCH)
+    private readonly workbench?: WorkbenchService | null,
   ) {
     if (this.conversation) this.registry.onRemove((session) => this.conversation?.clear(session));
   }
@@ -195,7 +205,10 @@ export class VoiceController implements OnModuleDestroy {
       return this.answerText(session, sessionId, parsed, request, reply);
     }
     const hadPending = session.pending() !== undefined || session.hasPendingClarification();
-    const heard = voiceUtteranceForSession(parsed);
+    const heard = voiceUtteranceForSession({
+      ...parsed,
+      greeting: session.profile === "client",
+    });
     // Without the exact wake word, the page may say why the words were still for NOLAN. That
     // counts on the client profile only: equipment profiles always need the wake word itself.
     const addressed =
@@ -208,9 +221,32 @@ export class VoiceController implements OnModuleDestroy {
       parsed.isFinal && session.profile === "client" && prepared.wakeAuthorized && session.pending()
         ? plainAnswer(prepared.transcript)
         : undefined;
+    // Quote money (#973): the read-back is only saved on a yes known to be for NOLAN.
+    const pendingQuote = session.pending();
+    const confirmsQuote =
+      parsed.isFinal &&
+      pendingQuote !== undefined &&
+      isConfirmedVoiceWrite(pendingQuote.command) &&
+      (answer === "confirm" || isVoiceConfirmPhrase(prepared.transcript));
+    if (confirmsQuote && addressed === "open-mic") {
+      // Anyone near the microphone can say "yeah". The read-back stays armed for Benny.
+      return {
+        dispatch: {
+          decision: "completion-unresolved" as const,
+          command: pendingQuote.command,
+          reason: VOICE_QUOTE_NEEDS_NAME_REASON,
+        },
+        pending: pendingQuote,
+      };
+    }
     if (answer) {
       prepared.transcript = answer;
-      delete prepared.alternatives;
+      // A yes that may have been a no, or another figure, must not save a price.
+      if (confirmsQuote && prepared.alternatives) {
+        prepared.alternatives = prepared.alternatives.map((other) => plainAnswer(other) ?? other);
+      } else {
+        delete prepared.alternatives;
+      }
     }
     if (
       this.directWriter &&
@@ -220,6 +256,12 @@ export class VoiceController implements OnModuleDestroy {
       isVoiceUndoPhrase(prepared.transcript)
     ) {
       const undone = await this.directWriter.undo(session);
+      const undoneQuote = undone.status === "undone" ? undone.capture : undefined;
+      if (this.workbench && undoneQuote?.targetId && undoneQuote.quoteLabour) {
+        await this.workbench
+          .recordQuoteUndo(undoneQuote.targetId, undoneQuote.quoteLabour.readBack)
+          .catch(() => undefined);
+      }
       return {
         dispatch:
           undone.status === "undone"
@@ -228,14 +270,29 @@ export class VoiceController implements OnModuleDestroy {
         pending: session.pending() ?? null,
       };
     }
+    // "Allow eight hours at a hundred an hour" with no quote named: the
+    // workbench names the quote of the job we're on, so the quote path (#973)
+    // reads it back and saves it on "Nolan confirm". Change notes said with it
+    // are kept as context. Alternatives get the same rewrite, so a recogniser
+    // disagreement on a figure still makes the turn ambiguous.
+    const quoteContext =
+      this.workbench && parsed.isFinal && prepared.wakeAuthorized
+        ? await this.workbench.prepareUtterance(prepared.transcript, prepared.alternatives ?? [])
+        : null;
     const dispatch = await session.handle({
-      transcript: prepared.transcript,
+      transcript: quoteContext?.transcript ?? prepared.transcript,
       isFinal: parsed.isFinal,
       wakeAuthorized: prepared.wakeAuthorized,
       ...(this.conversation && !hadPending && isSpokenQuestion(prepared.transcript)
         ? { conversationalQuestion: true }
         : {}),
-      ...(prepared.alternatives ? { alternatives: prepared.alternatives } : {}),
+      ...(quoteContext
+        ? quoteContext.alternatives.length > 0
+          ? { alternatives: quoteContext.alternatives }
+          : {}
+        : prepared.alternatives
+          ? { alternatives: prepared.alternatives }
+          : {}),
     });
     if (
       dispatch.decision === "unrecognized" &&
@@ -244,6 +301,18 @@ export class VoiceController implements OnModuleDestroy {
       !hadPending &&
       !session.lastTurnRejectedDictation()
     ) {
+      // The job workbench ("what did we settle on for the deck", "hold off
+      // sending", "where did we get to") answers from its own record of what
+      // we were working on. It is deterministic and never sends anything.
+      if (this.workbench) {
+        const worked = await this.workbench.handle(prepared.transcript);
+        if (worked) {
+          return {
+            dispatch: { decision: "workbench" as const, reply: worked.reply.slice(0, 2000) },
+            pending: session.pending() ?? null,
+          };
+        }
+      }
       // "Thanks mate" gets a friendly fixed reply, not the model and not a refusal.
       const smallTalk = smallTalkReply(prepared.transcript, ownerClock());
       if (smallTalk) {
@@ -303,6 +372,9 @@ export class VoiceController implements OnModuleDestroy {
     if (direct) return direct;
     if (dispatch.decision !== "proposed") {
       return { dispatch, pending: session.pending() ?? null };
+    }
+    if (isConfirmedVoiceWrite(dispatch.command)) {
+      return this.saveConfirmed(session, sessionId, dispatch, prepared.wakeAuthorized);
     }
     const staged = await stageVoiceSafeWrite({
       service: this.toolActions,
@@ -567,6 +639,57 @@ export class VoiceController implements OnModuleDestroy {
         decision: "saved" as const,
         command,
         capture: confirmed.capture,
+        ...(saved.undoExpiresAt > 0 ? { undoExpiresAt: saved.undoExpiresAt } : {}),
+      },
+      pending: session.pending() ?? null,
+    };
+  }
+
+  /**
+   * A quote change the owner heard read back and confirmed with "Nolan
+   * confirm" (#973). It is saved on a draft revision by the direct writer,
+   * with "Nolan undo", and is never staged as a ToolAction or sent anywhere.
+   * Without a writer nothing is saved and the reply says so.
+   */
+  private async saveConfirmed(
+    session: NonNullable<ReturnType<VoiceSessionRegistry["get"]>>,
+    sessionId: string,
+    dispatch: Extract<VoiceDispatch, { decision: "proposed" }>,
+    wakeAuthorized: boolean,
+  ) {
+    const unsaved = (reason: string) => ({
+      dispatch: { ...dispatch, reason },
+      pending: session.pending() ?? null,
+    });
+    if (!wakeAuthorized)
+      return unsaved(`${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} the wake word was not heard.`);
+    if (!this.directWriter || dispatch.capture === undefined) {
+      return unsaved(
+        `${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} quote changes by voice are not connected here.`,
+      );
+    }
+    const saved = await this.directWriter.write({
+      session,
+      sessionId,
+      // Quote edits act on the quote record only; no project is involved.
+      projectId: "voice-quote",
+      command: dispatch.command,
+      capture: dispatch.capture,
+    });
+    if (saved.status === "refused")
+      return unsaved(`${VOICE_QUOTE_EDIT_UNSAVED_PREFIX} ${saved.reason}`);
+    // The workbench remembers the saved change for "where did we get to". It
+    // is context only: a failure to record it never undoes the save.
+    const readBack = dispatch.capture.quoteLabour?.readBack;
+    const quoteId = dispatch.capture.targetId;
+    if (this.workbench && readBack && quoteId) {
+      await this.workbench.recordQuoteChange(quoteId, readBack).catch(() => undefined);
+    }
+    return {
+      dispatch: {
+        decision: "saved" as const,
+        command: dispatch.command,
+        capture: dispatch.capture,
         ...(saved.undoExpiresAt > 0 ? { undoExpiresAt: saved.undoExpiresAt } : {}),
       },
       pending: session.pending() ?? null,

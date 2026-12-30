@@ -88,6 +88,8 @@ import type { PhotoQuoteAnalyzer } from "../quotes/photoQuoteAnalyzer.js";
 import { PhotoQuoteDraftController } from "./photoQuoteDraftController.js";
 import type { VoiceConversationStatus } from "../voice/voiceConversationFactory.js";
 import type { VoiceDirectWriter } from "../voice/voiceDirectWrite.js";
+import type { WorkbenchService } from "../workbench/workbenchService.js";
+import { WorkbenchController } from "./workbenchController.js";
 import type { VoiceWriteTarget } from "../voice/voiceWriteTarget.js";
 import type { SecurityHaltStatus } from "../security/haltSupervisor.js";
 import {
@@ -131,6 +133,7 @@ import {
   HTTP_VOICE_CONVERSATION_STATUS,
   HTTP_VOICE_WRITE_TARGET,
   HTTP_VOICE_DIRECT_WRITER,
+  HTTP_WORKBENCH,
   HTTP_SECURITY_HALT_STATUS,
   HTTP_REMINDER_DELIVERY_STORE,
 } from "./tokens.js";
@@ -182,6 +185,8 @@ export type JarvisHttpModuleOptions = {
   voiceWriteTarget?: VoiceWriteTarget | null;
   /** Owner-approved direct voice writes with spoken undo; null keeps every write staged. */
   voiceDirectWriter?: VoiceDirectWriter | null;
+  /** NOLAN job workbench (drafts by voice, "where did we get to"); null leaves it off. */
+  workbench?: WorkbenchService | null;
   /** Reminder delivery records for the OK endpoint; null answers 503. */
   reminderDeliveryStore?: ReminderDeliveryStore | null;
 };
@@ -233,6 +238,7 @@ export class JarvisHttpModule {
         SituationController,
         ApprovalsPageController,
         VoiceController,
+        WorkbenchController,
       ],
       providers: [
         { provide: HTTP_APP_CONFIG, useValue: options.config },
@@ -316,6 +322,7 @@ export class JarvisHttpModule {
         { provide: HTTP_SECURITY_HALT_STATUS, useValue: options.securityHaltStatus },
         { provide: HTTP_VOICE_WRITE_TARGET, useValue: options.voiceWriteTarget ?? null },
         { provide: HTTP_VOICE_DIRECT_WRITER, useValue: options.voiceDirectWriter ?? null },
+        { provide: HTTP_WORKBENCH, useValue: options.workbench ?? null },
         SystemStatusService,
         { provide: APP_GUARD, useClass: ServiceTokenGuard },
         { provide: APP_INTERCEPTOR, useClass: RequestIdInterceptor },

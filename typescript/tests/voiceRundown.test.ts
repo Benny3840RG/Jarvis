@@ -314,3 +314,60 @@ describe("voice tomorrow rundown", () => {
     assert.match(partial.answer, /No jobs\.$/);
   });
 });
+
+describe("NOLAN morning brief (handover step 1)", () => {
+  const quiet = (extra: Partial<AuthoritativeVoiceQuerySources> = {}) =>
+    sources({
+      tasks: { listTasks: async () => [] },
+      reminders: { listReminders: async () => [reminder("Call Testerson", NOW - HOUR)] },
+      projects: {
+        list: async () => [
+          project("Example St fence", "2026-10-05"),
+          project("Testerson back deck", "2026-10-07"),
+        ],
+      },
+      errands: { list: async () => [] },
+      ...extra,
+    });
+
+  it("hears 'what actually needs me today' as the rundown", () => {
+    for (const phrase of [
+      "What actually needs me today?",
+      "what needs me today",
+      "what needs my attention",
+    ]) {
+      assert.equal(matchVoiceRundown(phrase, "client")?.id, DAILY_RUNDOWN_COMMAND_ID, phrase);
+    }
+  });
+
+  it("puts a job past its booked day first and names decisions waiting on the owner", async () => {
+    const out = await rundown(
+      quiet({
+        awaitingDecisions: async () => [
+          "2 staged changes to approve on the Approvals page",
+          "the Testerson back deck draft, still open: materials",
+        ],
+      }),
+    );
+    assert.equal(out.status, "answered");
+    assert.ok(out.status === "answered");
+    assert.match(
+      out.answer,
+      /^Here's your day\. One job past its booked day and not done: Example St fence\./,
+    );
+    assert.match(out.answer, /One job booked: Testerson back deck\./);
+    assert.match(out.answer, /One reminder's overdue: Call Testerson\./);
+    assert.match(
+      out.answer,
+      /Waiting on you: 2 staged changes to approve on the Approvals page; the Testerson back deck draft, still open: materials\./,
+    );
+  });
+
+  it("names a failed decisions read instead of guessing", async () => {
+    const out = await rundown(
+      quiet({ awaitingDecisions: () => Promise.reject(new Error("down")) }),
+    );
+    assert.ok(out.status === "answered");
+    assert.match(out.answer, /Decisions waiting on you are unavailable\./);
+  });
+});

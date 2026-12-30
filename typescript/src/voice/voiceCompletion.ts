@@ -88,6 +88,33 @@ function quoteKey(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+/**
+ * The quotes whose number the owner said: the whole number wins ("Q-1042"),
+ * otherwise its digits must match ("1042"). Undefined when no digit was said.
+ * Shared by "I sent quote 1042" and "on quote 1042 allow …".
+ */
+export function quoteNumberMatches<T extends Readonly<{ number: string }>>(
+  rows: readonly T[],
+  reference: string,
+): T[] | undefined {
+  const spoken = quoteKey(reference);
+  const spokenDigits = spoken.replace(/\D+/g, "");
+  if (!spokenDigits) return undefined;
+  let best = 0;
+  let matches: T[] = [];
+  for (const row of rows) {
+    const key = quoteKey(row.number);
+    const rank = key === spoken ? 2 : key.replace(/\D+/g, "") === spokenDigits ? 1 : 0;
+    if (rank === 0 || rank < best) continue;
+    if (rank > best) {
+      best = rank;
+      matches = [];
+    }
+    matches.push(row);
+  }
+  return matches;
+}
+
 function noun(kind: VoiceCompletionKind): string {
   if (kind === "any") return "task or errand";
   return kind;
@@ -257,22 +284,8 @@ export class AuthoritativeVoiceCompletionResolver implements VoiceCompletionReso
     } catch {
       return { status: "unresolved", reason: "Quote records are unavailable." };
     }
-    const spoken = quoteKey(reference);
-    const spokenDigits = spoken.replace(/\D+/g, "");
-    if (!spokenDigits)
-      return { status: "unresolved", reason: `No quote number in “${reference}”.` };
-    let best = 0;
-    let matches: RegisterQuoteSummary[] = [];
-    for (const row of rows) {
-      const key = quoteKey(row.number);
-      const rank = key === spoken ? 2 : key.replace(/\D+/g, "") === spokenDigits ? 1 : 0;
-      if (rank === 0 || rank < best) continue;
-      if (rank > best) {
-        best = rank;
-        matches = [];
-      }
-      matches.push(row);
-    }
+    const matches = quoteNumberMatches(rows, reference);
+    if (!matches) return { status: "unresolved", reason: `No quote number in “${reference}”.` };
     if (matches.length === 0) {
       return { status: "unresolved", reason: `No quote numbered ${reference} is on the register.` };
     }

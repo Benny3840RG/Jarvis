@@ -50,6 +50,12 @@ export type AuthoritativeVoiceQuerySources = {
    * unavailable rather than guessed from the daily-brief quote file.
    */
   quoteRegister?: () => Promise<readonly RegisterQuoteSummary[]>;
+  /**
+   * Decisions waiting on the owner, as short spoken items ("2 staged changes
+   * to approve", "the Smith deck draft: materials"). Absent leaves them out of
+   * the rundown; a failed read is named, never guessed.
+   */
+  awaitingDecisions?: () => Promise<readonly string[]>;
 };
 
 const HIGHLIGHT_LIMIT = 5;
@@ -598,6 +604,16 @@ async function fromRundown(
   if (isUnavailable(projects)) add(projects, "jobs");
   else {
     const scheduled = composeSlice(now, timezone, { projects }).scheduled;
+    // A booked job whose day has passed and isn't done needs you first.
+    if (scheduled.overdueCount > 0) {
+      said.push(
+        withList(
+          `${capitalise(spokenCount(scheduled.overdueCount, "job"))} past ${scheduled.overdueCount === 1 ? "its" : "their"} booked day and not done`,
+          scheduled.overdue.map((project) => project.title),
+          scheduled.overdueCount,
+        ),
+      );
+    }
     add(
       scheduled.todayCount === 0
         ? null
@@ -615,6 +631,15 @@ async function fromRundown(
       rundownRemindersAnswer(composeSlice(now, timezone, { reminders }).reminders, now, timezone),
       "reminders",
     );
+  const readDecisions = sources.awaitingDecisions;
+  if (readDecisions) {
+    try {
+      const decisions = await readDecisions();
+      if (decisions.length > 0) said.push(`Waiting on you: ${decisions.join("; ")}.`);
+    } catch {
+      said.push("Decisions waiting on you are unavailable.");
+    }
+  }
   if (isUnavailable(tasks)) add(tasks, "tasks");
   else {
     const open = composeSlice(now, timezone, { tasks }).tasks;
