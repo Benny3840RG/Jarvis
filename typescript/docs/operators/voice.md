@@ -56,7 +56,8 @@ History is discarded when the voice session ends, expires (an expiry sweep runs
 at least once a minute), is evicted, or switches profile. A reply over
 the limit ends at its last whole sentence. Longer answers use more of the
 ElevenLabs character allowance, and web searches are billed by Anthropic. A later utterance, or a confirmation
-armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice; the
+armed meanwhile, cancels a reply still in progress. A limit or provider failure appears as a plain notice. If the
+Anthropic account is out of credit, the notice says so; top it up under Billing at platform.claude.com. The
 browser does not speak a fabricated answer.
 
 ## NOLAN's spoken voice (ElevenLabs)

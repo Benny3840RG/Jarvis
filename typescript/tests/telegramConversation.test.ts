@@ -101,6 +101,13 @@ describe("Telegram conversation", () => {
       /^Staged for your approval: Add errand “Bar oil”\./,
     );
     assert.match(formatConversationReply(STAGED), /Nothing changes until you approve it/);
+    assert.match(
+      formatConversationReply({
+        decision: "conversation-unavailable",
+        conversationReason: "out-of-credit",
+      }),
+      /out of Anthropic credit/,
+    );
     assert.equal(
       formatConversationReply({ decision: "proposed", reason: "Use the HUD." }),
       "Nothing was changed. Use the HUD.",

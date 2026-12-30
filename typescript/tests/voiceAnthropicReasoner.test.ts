@@ -548,6 +548,34 @@ it("records one safe diagnostic per provider failure without changing the reply"
   }
 });
 
+it("tells an empty Anthropic balance apart from other rejected requests", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const body = (type: string, message: string) => ({ type: "error", error: { type, message } });
+  const low =
+    "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+  const cases: Array<[number, object, string]> = [
+    [400, body("invalid_request_error", low), "out-of-credit"],
+    [402, body("billing_error", "Billing problem"), "out-of-credit"],
+    [400, body("invalid_request_error", "messages: field required"), "provider-error"],
+    [500, body("api_error", low), "provider-error"],
+  ];
+  for (const [status, payload, reason] of cases) {
+    const fail = () => {
+      throw Anthropic.APIError.generate(status, payload, undefined, new Headers());
+    };
+    const reasoner = createAnthropicVoiceReasoner(
+      { apiKey: "test-only", model: "test", timeoutMs: 1000 },
+      { client: { parse: async () => fail(), stream: fail } },
+    );
+    for (const request of [input(), input({ onText: () => {} })]) {
+      assert.deepEqual(await reasoner.reply(request), { status: "unavailable", reason });
+      assert.deepEqual(warn.mock.calls.at(-1)?.arguments, [
+        `[VoiceReply] provider-error cause=http status=${status}`,
+      ]);
+    }
+  }
+});
+
 it("keeps normal replies, throttling and timeouts out of provider-error logs", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
   const config = { apiKey: "test-only", model: "test", timeoutMs: 1000 };

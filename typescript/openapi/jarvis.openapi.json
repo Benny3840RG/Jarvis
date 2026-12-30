@@ -9839,6 +9839,7 @@
             "type": "string",
             "enum": [
               "provider-error",
+              "out-of-credit",
               "refused",
               "rate-limited",
               "too-long",

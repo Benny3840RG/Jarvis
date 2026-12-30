@@ -313,6 +313,8 @@ async function stageFromTelegram(
 }
 
 const CONVERSATION_NOTICES: Record<string, string> = {
+  "out-of-credit":
+    "I'm out of Anthropic credit, so I can't think anything through until it's topped up.",
   refused: "Sorry, I can't help with that one.",
   "rate-limited": "I've hit my limit for a bit. Try again a little later.",
   "too-long": TELEGRAM_MESSAGE_TOO_LONG_REPLY,

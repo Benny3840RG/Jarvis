@@ -6,6 +6,8 @@ import type { VoiceDispatch, VoiceSession } from "./voiceSession.js";
 
 export type ConversationReason =
   | "provider-error"
+  /** The Anthropic account has no credit left. Trying again cannot help until the owner tops it up. */
+  | "out-of-credit"
   | "refused"
   | "rate-limited"
   | "too-long"
