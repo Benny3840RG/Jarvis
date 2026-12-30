@@ -263,6 +263,7 @@ function harness(
           },
         }),
   };
+  const dataset: Record<string, string> = {};
   new Function(
     "window",
     "document",
@@ -283,7 +284,7 @@ function harness(
       )}\nsetupVoiceConsole();`,
   )(
     window,
-    { getElementById: get, createElement: () => new Element() },
+    { body: { dataset }, getElementById: get, createElement: () => new Element() },
     fetch,
     class {
       constructor(readonly text: string) {}
@@ -292,6 +293,7 @@ function harness(
 
   return {
     get,
+    dataset,
     requests,
     registry,
     spoken,
@@ -735,6 +737,20 @@ describe("voice HUD clarification prompt (#567)", () => {
 });
 
 describe("voice HUD lifecycle (actual setupVoiceConsole and real session registry)", () => {
+  it("distinguishes mute from Stop and returns to listening on unmute", () => {
+    const h = harness({ microphone: true });
+    const mic = h.get("voice-mute");
+    h.enable();
+    mic.fire("click");
+    assert.equal(h.dataset.nolanMic, "muted");
+    assert.match(h.get("voice-attention").textContent, /Microphone muted/);
+    mic.fire("click");
+    assert.equal(h.dataset.nolanMic, "on");
+    mic.fire("click");
+    h.stop();
+    assert.equal(h.dataset.nolanMic, "off");
+  });
+
   it("mutes only the mic, ignores late audio and resumes with a fresh listener", async () => {
     const h = harness({ microphone: true });
     const button = h.get("voice-mute");

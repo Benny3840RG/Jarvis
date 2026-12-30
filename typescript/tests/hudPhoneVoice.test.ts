@@ -67,7 +67,10 @@ describe("HUD bottom bar on a phone", () => {
 
   it("starts or stops the microphone from the Talk button in the same tap", () => {
     assert.match(html, /byId\(micOn \? "voice-stop" : "voice-enable"\)/);
-    assert.match(html, /document\.body\.dataset\.nolanMic = !state\.recognition \? "off" : /);
+    assert.match(
+      html,
+      /document\.body\.dataset\.nolanMic = state\.micMuted \? "muted" : !state\.recognition \? "off" : /,
+    );
   });
 
   it("opens from the Home Screen in Safari, where speech recognition works", () => {

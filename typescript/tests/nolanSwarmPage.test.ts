@@ -74,7 +74,7 @@ describe("NOLAN swarm page", () => {
       { width: 1000, height: 480, horizon: 300, sun: 100, top: 42 },
     ];
     for (const sky of skies)
-      for (const mode of ["idle", "listening", "thinking", "speaking"])
+      for (const mode of ["idle", "listening", "muted", "thinking", "speaking"])
         for (let i = 0; i < 400; i += 1) {
           const bee = {
             a: i / 400,
@@ -259,6 +259,24 @@ describe("NOLAN swarm sun button", () => {
     assert.equal(byId("sun-label").textContent, "Talk");
     sun.click();
     assert.equal(byId("voice-enable").clicks, 1);
+  });
+
+  it("keeps Stop and the active swarm while muted, including after a reply", () => {
+    const voice = { mic: "on", busy: false };
+    const h = page(voice);
+    assert.equal(h.read().mode, "listening");
+    h.dataset.nolanMic = "muted";
+    assert.equal(h.read().mode, "muted");
+    assert.equal(h.byId("sun-label").textContent, "Stop");
+    voice.busy = true;
+    assert.equal(h.read().mode, "thinking");
+    h.hooks.audio?.({ paused: false, ended: false, currentTime: 0 }, {});
+    assert.equal(h.read().mode, "speaking");
+    voice.busy = false;
+    assert.equal(h.read().mode, "muted");
+    h.sun.click();
+    assert.deepEqual(h.calls, ["hush"]);
+    assert.equal(h.byId("voice-enable").clicks, 0);
   });
 
   it("gets his attention back when the microphone is on but waiting for his name", () => {

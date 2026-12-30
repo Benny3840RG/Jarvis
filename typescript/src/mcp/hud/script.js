@@ -1204,7 +1204,7 @@
           var state = {
             profile: "client", sessionId: null, sessionPromise: null, generation: 0,
             profilePending: false, profileFailed: false, commandQueue: Promise.resolve(),
-            recognition: null, recognitionGeneration: 0, recognitionShortEnds: 0, catalog: [],
+            recognition: null, micMuted: false, recognitionGeneration: 0, recognitionShortEnds: 0, catalog: [],
           };
           var capEl = document.getElementById("voice-capability");
           if (capEl) capEl.textContent = caps.recognition ? "MIC AVAILABLE" : "TYPED ONLY";
@@ -1497,9 +1497,11 @@
             }
             if (enableBtn) enableBtn.disabled = !caps.recognition || (!!state.recognition && (!justTalk() || attentive())) || state.profilePending || state.profileFailed;
             // The phone Talk button glows while the microphone is on.
-            if (document.body && document.body.dataset) document.body.dataset.nolanMic = !state.recognition ? "off" : justTalk() && !attentive() ? "waiting" : "on";
+            if (document.body && document.body.dataset) document.body.dataset.nolanMic = state.micMuted ? "muted" : !state.recognition ? "off" : justTalk() && !attentive() ? "waiting" : "on";
           }
-          function interruptRecognition() {
+          function interruptRecognition(muted) {
+            // Both paths release the mic. Only a deliberate mute keeps the HUD active.
+            state.micMuted = muted === true;
             var recognition = state.recognition;
             state.recognition = null;
             state.recognitionGeneration += 1;
@@ -1602,6 +1604,7 @@
           }
           /*hud:include scripts/15-recognition.js*/
           function enableMicrophone() {
+            state.micMuted = false;
             state.recognitionShortEnds = 0;
             startRecognition();
             if (state.recognition) openAttention();
@@ -1609,7 +1612,7 @@
           if (enableBtn) enableBtn.addEventListener("click", enableMicrophone);
           if (muteBtn)
             muteBtn.addEventListener("click", function () {
-              if (state.recognition) interruptRecognition();
+              if (state.recognition) interruptRecognition(true);
               else enableMicrophone();
             });
           updateMicrophoneControls();

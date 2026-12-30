@@ -57,6 +57,7 @@
       return { mode: "thinking", level: 0.25 };
     }
     if (hudVoice && hudVoice.thinking()) return { mode: "thinking", level: 0.25 };
+    if (mic === "muted") return { mode: "muted", level: 0 };
     if (mic === "on") return { mode: "listening", level: Math.max(heard, 0.12) };
     return { mode: "idle", level: 0.1 };
   }
@@ -66,7 +67,7 @@
     if (document.body.dataset.swarm === mode) return;
     document.body.dataset.swarm = mode;
     if (mode === "thinking") byId("voice-result").setAttribute("data-old", "");
-    const stops = mode === "listening" || mode === "thinking" || mode === "speaking";
+    const stops = mode !== "idle";
     byId("sun-label").textContent = stops ? "Stop" : "Talk";
     byId("sun-mic").toggleAttribute("hidden", stops);
     byId("sun-stop").toggleAttribute("hidden", !stops);
@@ -76,7 +77,7 @@
   sun.addEventListener("click", () => {
     const mode = read().mode;
     if (mode === "thinking") byId("voice-stop").click();
-    else if (mode === "speaking" || mode === "listening") hudVoice.hush();
+    else if (mode !== "idle") hudVoice.hush();
     else if (document.body.dataset.nolanMic === "waiting") hudVoice.listen();
     else byId("voice-enable").click();
     showMode(read().mode);
