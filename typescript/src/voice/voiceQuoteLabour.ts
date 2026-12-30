@@ -359,6 +359,14 @@ export function isLabourLine(item: QuoteRevisionLineItem): boolean {
   return LABOUR_LINE.test(item.description);
 }
 
+/** Goods named on the same line: its price is not hours x rate alone. */
+const GOODS_ON_LINE = /\b(?:materials?|suppl(?:y|ies|ied)|parts?)\b/i;
+
+/** "Labour and materials": repricing it as hours x rate would drop the goods' price. */
+export function isMixedLabourLine(item: QuoteRevisionLineItem): boolean {
+  return isLabourLine(item) && GOODS_ON_LINE.test(item.description);
+}
+
 function lineCents(item: QuoteRevisionLineItem): number {
   return Math.round(item.quantity * item.unitPrice * 100);
 }
@@ -403,6 +411,12 @@ export function planQuoteLabour(input: {
   }
   const line = labourLines[0];
   const existing = line === undefined ? undefined : quote.lineItems[line];
+  if (existing && isMixedLabourLine(existing)) {
+    return {
+      status: "unresolved",
+      reason: `The labour line on ${quote.number} covers more than labour, so I didn't change anything. Split it into separate lines first.`,
+    };
+  }
   const before = existing
     ? { hours: existing.quantity, rateCents: Math.round(existing.unitPrice * 100) }
     : undefined;

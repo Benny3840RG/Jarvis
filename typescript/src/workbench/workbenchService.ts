@@ -15,7 +15,12 @@
 import type { Project } from "../projects/project.js";
 import type { QuoteSnapshot } from "../quotes/quoteLifecycle.js";
 import type { QuoteRepository } from "../quotes/quoteRepository.js";
-import { isLabourLine, labourCents, spokenDollars } from "../voice/voiceQuoteLabour.js";
+import {
+  isLabourLine,
+  isMixedLabourLine,
+  labourCents,
+  spokenDollars,
+} from "../voice/voiceQuoteLabour.js";
 import type { ApprovedScope, ApprovedScopeSource } from "./approvedScope.js";
 import {
   NAMES_A_QUOTE,
@@ -201,7 +206,9 @@ function capitalise(text: string): string {
 function quoteView(snapshot: QuoteSnapshot): WorkbenchQuoteView {
   const { aggregate, revision } = snapshot;
   const labourLines = revision.lineItems.filter(isLabourLine);
-  const line = labourLines.length === 1 ? labourLines[0] : undefined;
+  const only = labourLines.length === 1 ? labourLines[0] : undefined;
+  // "Labour and materials" is not hours at a rate, so it is not shown as such.
+  const line = only && !isMixedLabourLine(only) ? only : undefined;
   const rateCents = line ? Math.round(line.unitPrice * 100) : 0;
   return {
     quoteId: aggregate.quoteId,

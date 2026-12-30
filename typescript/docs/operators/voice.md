@@ -160,7 +160,7 @@ NOLAN milestone 1, slice 1. Client profile, wake word required, no model call.
 - **Asks, never guesses.** Each of these saves and arms nothing, and the HUD says `Nothing changed.` with one short question:
   - no open quote matches (`I can't find an open quote for 9999. Which quote?`);
   - two match (`2 open quotes match 1042. Which one?`);
-  - the quote has two labour lines;
+  - the quote has two labour lines, or one line that covers more than labour ("Labour and materials");
   - a figure can't be read;
   - a recogniser alternative heard a different figure or quote (`I heard two different versions of that. Say it again?`).
   - A `Nolan confirm` whose alternative is a quote change is ambiguous and voids the read-back.

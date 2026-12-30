@@ -374,6 +374,26 @@ describe("quote labour: naming the quote", () => {
     assert.equal(two.session.pending(), undefined);
   });
 
+  it("never reprices a line that covers more than labour, and says why", async () => {
+    for (const description of [
+      "Labour and materials",
+      "Labour & material supply",
+      "Supply and install, incl. labour",
+      "Labour + parts",
+    ]) {
+      const mixed = fixture();
+      mixed.quotes.seed({
+        quoteId: "q-1042",
+        number: "Q-1042",
+        lineItems: [{ description, quantity: 1, unitPrice: 1500 }],
+      });
+      const out = await mixed.say(SET_1042);
+      assert.equal(out.decision, "completion-unresolved", description);
+      assert.match(reason(out), /covers more than labour/);
+      assert.equal(mixed.session.pending(), undefined);
+    }
+  });
+
   it("is not available without the quote register, or without the wake word", async () => {
     const offline = new VoiceSession({ profile: "client", provider: new AbsentHardwareProvider() });
     const out = await offline.handle({ transcript: SET_1042, isFinal: true, wakeAuthorized: true });
