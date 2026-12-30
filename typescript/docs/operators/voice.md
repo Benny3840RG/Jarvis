@@ -64,7 +64,7 @@ browser does not speak a fabricated answer.
 Set `ELEVENLABS_API_KEY` and `JARVIS_ELEVENLABS_VOICE_ID` (a 20-character
 ElevenLabs voice id) for the server, and the HUD speaks NOLAN's replies in
 that voice. The page posts the reply text to `POST /api/v1/hud/speech`
-(loopback, same-origin only), which calls ElevenLabs (`eleven_flash_v2_5`,
+(loopback, same-origin only), which calls ElevenLabs (`eleven_v4_turbo`,
 MP3) and returns the audio. Only the text is sent. Text is limited to 900
 characters and calls to 400 an hour; the last 24 phrases are cached in
 memory. Without either variable the route answers 503 and the HUD uses the

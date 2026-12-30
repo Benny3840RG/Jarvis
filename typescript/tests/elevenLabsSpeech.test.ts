@@ -40,6 +40,7 @@ describe("NOLAN's ElevenLabs voice", () => {
     );
     assert.equal(calls[0]!.headers["xi-api-key"], "key");
     assert.deepEqual(calls[0]!.body, { text: "G'day Benny.", model_id: ELEVENLABS_MODEL_ID });
+    assert.equal(ELEVENLABS_MODEL_ID, "eleven_v4_turbo", "the model the owner chose by ear");
   });
 
   it("serves a repeated phrase from cache without another call", async () => {
